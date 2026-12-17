@@ -1,0 +1,156 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+
+  consumer:
+    name: Verify the tagged module from a fresh Go consumer
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GOWORK: "off"
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Require a stable root module tag on main
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[01]\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          git merge-base --is-ancestor HEAD origin/main
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Check the GitHub tag, SDK import and Server installation
+        run: |
+          consumer=$(mktemp -d)
+          cd "$consumer"
+          go mod init example.com/flare-consumer
+          module="github.com/$GITHUB_REPOSITORY"
+
+          # Check the new first-party module against this exact commit before
+          # the public checksum database has seen the tag. Verify all dependencies.
+          export GONOSUMDB="$module"
+          GOPROXY=direct go mod download -json "$module@$GITHUB_REF_NAME" |
+            jq -e --arg commit "$GITHUB_SHA" --arg ref "$GITHUB_REF" \
+              '.Origin.Hash == $commit and .Origin.Ref == $ref' >/dev/null
+          go get "$module/sdk@$GITHUB_REF_NAME"
+          go build "$module/sdk"
+          test "$(go list -m -f '{{.Version}}' "$module")" = "$GITHUB_REF_NAME"
+          GOBIN="$consumer/bin" go install "$module/server/cmd/flare@$GITHUB_REF_NAME"
+          if output=$(bin/flare unexpected 2>&1) || [[ "$output" != *'flare accepts no command-line arguments'* ]]; then
+            echo 'Installed flare binary did not reject an unexpected argument.'
+            exit 1
+          fi
+
+  image:
+    name: Publish and verify the Linux image
+    needs: consumer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      tag: ${{ steps.image.outputs.tag }}
+      pinned: ${{ steps.check.outputs.pinned }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@d7f5e7f509e45cec5c76c4d5afdd7de93d0b3df5 # v4.1.0
+
+      - uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Resolve the GHCR tag
+        id: image
+        run: echo "tag=ghcr.io/${GITHUB_REPOSITORY,,}:$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Publish the verified revision
+        id: publish
+        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.image.outputs.tag }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ github.ref_name }}
+
+      - name: Check the published tag and both platforms
+        id: check
+        env:
+          IMAGE: ${{ steps.image.outputs.tag }}
+          DIGEST: ${{ steps.publish.outputs.digest }}
+        run: |
+          pinned="${IMAGE%:*}@$DIGEST"
+          docker buildx imagetools inspect --raw "$pinned" > "$RUNNER_TEMP/index.json"
+          docker buildx imagetools inspect --raw "$IMAGE" | cmp "$RUNNER_TEMP/index.json" -
+          jq -e '[.manifests[].platform | select(.os == "linux") | .architecture] |
+            sort == ["amd64", "arm64"]' "$RUNNER_TEMP/index.json"
+          echo "pinned=$pinned" >> "$GITHUB_OUTPUT"
+          printf 'Verified %s\n\n%s\n' "$IMAGE" "$pinned" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+
+      - name: Exercise the published image against Hitch
+        env:
+          FLARE_TEST_IMAGE: ${{ steps.check.outputs.pinned }}
+        run: scripts/check-hitch.sh
+
+  release:
+    name: Publish a GitHub Release
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      IMAGE: ${{ needs.image.outputs.tag }}
+      PINNED: ${{ needs.image.outputs.pinned }}
+    steps:
+      - name: Publish SDK, Server and pinned image references
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            exit 0
+          fi
+          docs="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME"
+          {
+            printf 'Flare %s provides Hitch-backed Pub/Sub with Pull and Push subscriptions.\n\n' "$GITHUB_REF_NAME"
+            printf '```sh\n'
+            printf 'go get github.com/%s/sdk@%s\n' "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME"
+            printf 'go install github.com/%s/server/cmd/flare@%s\n' "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME"
+            printf 'docker pull %s\n```\n\n' "$IMAGE"
+            printf 'Linux amd64 and arm64 image index\n\n    %s\n\n' "$PINNED"
+            printf '[Setup](%s/README.md) · [Specification](%s/docs/specification.md) · [Verification](%s/docs/verification.md)\n' "$docs" "$docs" "$docs"
+          } | gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "$GITHUB_REF_NAME" --notes-file -

@@ -1,0 +1,219 @@
+// Package broker coordinates durable delivery. A successful settlement is
+// always durable before the independent native transport ACK.
+package broker
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"sort"
+	"time"
+
+	pb "github.com/anaregdesign/flare/pb/flare/v1"
+	"github.com/anaregdesign/flare/server/internal/storage"
+	"github.com/anaregdesign/hitch/sdk"
+)
+
+var (
+	ErrInvalid   = errors.New("invalid request")
+	ErrDenied    = errors.New("access denied")
+	ErrMissing   = errors.New("record not found")
+	ErrStale     = errors.New("stale or conflicting decision")
+	ErrUsed      = errors.New("ID already used with different content")
+	errInvariant = errors.New("inconsistent persistent state")
+)
+
+const (
+	normal       = pb.Lane_LANE_NORMAL
+	redrive      = pb.Lane_LANE_REDRIVE
+	ready        = pb.State_STATE_READY
+	active       = pb.State_STATE_ACTIVE
+	waiting      = pb.State_STATE_RETRY_WAITING
+	acknowledged = pb.State_STATE_ACKNOWLEDGED
+	held         = pb.State_STATE_DEAD_LETTERED
+	queued       = pb.State_STATE_REDRIVE_QUEUED
+	discarded    = pb.State_STATE_DISCARDED
+	expired      = pb.State_STATE_EXPIRED
+	window       = int64(7 * 24 * time.Hour / time.Millisecond)
+	retention    = int64(30 * 24 * time.Hour / time.Millisecond)
+	lease        = int64(30 * time.Second / time.Millisecond)
+)
+
+type Sender interface {
+	Send(context.Context, []byte) (int, error)
+}
+type Operator struct {
+	Name, Token          string
+	ReadPayload, Discard bool
+}
+type Topic struct {
+	Name, PublishToken string
+	Subscriptions      []Subscription
+}
+type Subscription struct {
+	Name, RedriveTopic, PullToken, HistoryToken string
+	Push                                        Sender
+	Operators                                   []Operator
+	Partitions                                  uint32
+	Principal                                   string
+}
+type route struct {
+	topic, group, retry string
+	partitions          uint32
+	push                Sender
+}
+
+func (r route) lane(l pb.Lane, p uint32) storage.Scope {
+	t := r.topic
+	if l == redrive {
+		t = r.retry
+	}
+	return storage.Scope{Topic: t, Group: r.group, Partition: p}
+}
+func (r route) check(l pb.Lane, p uint32) error {
+	if (l != normal && l != redrive) || p >= r.partitions {
+		return ErrInvalid
+	}
+	return nil
+}
+
+type access struct {
+	publisher, group, operator string
+	consume, payload, discard  bool
+}
+
+func (a access) canRead(r route) bool { return a.publisher == r.topic || a.group == r.group }
+
+type manifest struct {
+	Namespace                         string
+	SigningKey, Incarnation, Topology []byte
+}
+type Broker struct {
+	store  storage.Store
+	routes map[string]route
+	topics map[string][]string
+	grants map[[32]byte]access
+	scopes []storage.Scope
+	meta   manifest
+	now    func() int64
+	wake   map[storage.Scope]chan struct{}
+}
+
+func (b *Broker) grant(token string, a access) error {
+	k := sha256.Sum256([]byte(token))
+	if _, exists := b.grants[k]; exists || token == "" {
+		return errors.New("missing or reused credential")
+	}
+	b.grants[k] = a
+	return nil
+}
+func (b *Broker) auth(token string) access { return b.grants[sha256.Sum256([]byte(token))] }
+
+func New(ctx context.Context, store storage.Store, topics []Topic) (*Broker, error) {
+	b := &Broker{store: store, routes: map[string]route{}, topics: map[string][]string{}, grants: map[[32]byte]access{}, wake: map[storage.Scope]chan struct{}{}, now: func() int64 { return time.Now().UnixMilli() }}
+	seen := map[string]bool{}
+	var layout []string
+	var incarnation []byte
+	for _, t := range topics {
+		if !sdk.ValidKeyspace(t.Name) || seen[t.Name] || len(t.Subscriptions) == 0 {
+			return nil, errors.New("invalid Topic configuration")
+		}
+		seen[t.Name] = true
+		if err := b.grant(t.PublishToken, access{publisher: t.Name}); err != nil {
+			return nil, err
+		}
+		for _, s := range t.Subscriptions {
+			if _, exists := b.routes[s.Name]; exists || !sdk.ValidKeyspace(s.Name) || !sdk.ValidKeyspace(s.RedriveTopic) || seen[s.RedriveTopic] || s.Partitions == 0 || s.Partitions > 256 || s.Principal == "" || (s.PullToken == "") == (s.Push == nil) {
+				return nil, errors.New("invalid subscription configuration")
+			}
+			seen[s.RedriveTopic] = true
+			if s.PullToken != "" {
+				if err := b.grant(s.PullToken, access{group: s.Name, consume: true}); err != nil {
+					return nil, err
+				}
+			}
+			if s.HistoryToken != "" {
+				if err := b.grant(s.HistoryToken, access{group: s.Name}); err != nil {
+					return nil, err
+				}
+			}
+			operators := map[string]bool{}
+			for _, op := range s.Operators {
+				if !sdk.ValidKeyspace(op.Name) || operators[op.Name] {
+					return nil, errors.New("invalid operator identity")
+				}
+				operators[op.Name] = true
+				if err := b.grant(op.Token, access{group: s.Name, operator: op.Name, payload: op.ReadPayload, discard: op.Discard}); err != nil {
+					return nil, err
+				}
+			}
+			if len(operators) == 0 {
+				return nil, errors.New("a DLQ operator is required")
+			}
+			r := route{t.Name, s.Name, s.RedriveTopic, s.Partitions, s.Push}
+			b.routes[s.Name] = r
+			b.topics[t.Name] = append(b.topics[t.Name], s.Name)
+			layout = append(layout, fmt.Sprintf("%s:%s:%s:%d:%t", t.Name, s.Name, s.RedriveTopic, s.Partitions, s.Push != nil))
+			for _, l := range []pb.Lane{normal, redrive} {
+				for p := range s.Partitions {
+					if len(b.scopes) >= 256 {
+						return nil, errors.New("too many subscription partitions")
+					}
+					scope := r.lane(l, p)
+					info, err := store.Inspect(ctx, scope)
+					if err != nil {
+						return nil, fmt.Errorf("verify Topic %s Group %s: %w", scope.Topic, s.Name, err)
+					}
+					if len(incarnation) == 0 {
+						incarnation = info.Incarnation
+					}
+					if info.Partitions != s.Partitions || len(incarnation) == 0 || !bytes.Equal(incarnation, info.Incarnation) || !slices.Equal(info.Principals, []string{s.Principal}) {
+						return nil, errors.New("Hitch Group differs from configured policy")
+					}
+					// An external consumer must never advance the protected Group
+					// beyond our durable settlement prefix.
+					cur, err := cursorFor(b.transaction(ctx), scope)
+					if err != nil {
+						return nil, err
+					}
+					if info.Next > cur.Next {
+						return nil, errors.New("Hitch Group is ahead of the Flare settlement prefix")
+					}
+					b.scopes = append(b.scopes, scope)
+					b.wake[scope] = make(chan struct{}, 1)
+				}
+			}
+		}
+		sort.Strings(b.topics[t.Name])
+	}
+	if len(seen) == 0 || len(seen) > 64 {
+		return nil, errors.New("invalid Topic count")
+	}
+	sort.Strings(layout)
+	schema, _ := json.Marshal(layout)
+	topology := hash(schema)
+	err := b.update(ctx, func(tx *transaction) error {
+		m, err := read[manifest](tx, "manifest")
+		if err != nil {
+			return err
+		}
+		if m == nil {
+			m = &manifest{Namespace: rand.Text(), SigningKey: randomBytes(), Topology: topology, Incarnation: incarnation}
+			tx.put("manifest", m)
+		}
+		if len(m.SigningKey) != 32 || m.Namespace == "" || !bytes.Equal(m.Topology, topology) || !bytes.Equal(incarnation, m.Incarnation) {
+			return errors.New("Flare Keyspace manifest mismatch")
+		}
+		b.meta = *m
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return b, nil
+}

@@ -1,0 +1,6 @@
+# Optional when Docker has exhausted its default address pools.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${HITCH_FIXTURE_SUBNET:?specify an unused subnet}

@@ -1,0 +1,50 @@
+package sdk
+
+import (
+	"bytes"
+	"errors"
+	"io"
+	"regexp"
+
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+)
+
+var name = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$`)
+
+var opaqueID = regexp.MustCompile(`^[!-~]{1,256}$`)
+
+func validDelivery(d *Delivery) bool {
+	m := d.GetMessage()
+	o := d.GetOrigin()
+	if m == nil || !name.MatchString(m.Topic) || !name.MatchString(m.Id) ||
+		len(m.Data) == 0 || len(m.Data) > 256<<10 || proto.Size(m)-len(m.Data) > 16<<10 ||
+		!name.MatchString(d.Subscription) || d.Partition >= 256 || len(d.TransportEventId) != 32 ||
+		o == nil || o.Partition >= 256 || len(o.EventId) != 32 || d.Attempt < 1 || d.Attempt > 5 ||
+		!opaqueID.MatchString(d.PublicationId) || !opaqueID.MatchString(d.DeliveryId) || d.Deadline <= 0 {
+		return false
+	}
+	if d.Lane == LaneNormal {
+		return d.Cycle == 0 && d.Partition == o.Partition && d.Offset == o.Offset && bytes.Equal(d.TransportEventId, o.EventId)
+	}
+	return d.Lane == LaneRedrive && d.Cycle > 0 && !bytes.Equal(d.TransportEventId, o.EventId)
+}
+
+// DecodePush reads one Protobuf JSON Delivery from a Push request body of up
+// to 512 KiB. Authenticate the request before decoding and check the expected
+// subscription and Topic before processing. Return HTTP 2xx only on success.
+func DecodePush(r io.Reader) (*Delivery, error) {
+	const maxBytes = 512 << 10
+	if r == nil {
+		return nil, errors.New("missing Flare Push body")
+	}
+	body, err := io.ReadAll(io.LimitReader(r, maxBytes+1))
+	if err != nil || len(body) > maxBytes {
+		return nil, errors.New("unreadable or oversized Flare Push body")
+	}
+	var d Delivery
+	if protojson.Unmarshal(body, &d) != nil || !validDelivery(&d) {
+		return nil, errors.New("invalid Flare Push delivery")
+	}
+	return &d, nil
+}

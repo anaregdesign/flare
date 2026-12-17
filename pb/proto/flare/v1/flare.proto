@@ -1,0 +1,298 @@
+syntax = "proto3";
+
+package flare.v1;
+
+// FlareService operates on Topics and subscriptions provisioned by the operator.
+service FlareService {
+  // Publish durably accepts a message or recognizes a retry of the same bytes.
+  rpc Publish(PublishRequest) returns (PublishResponse);
+  // Pull waits for one message on a single subscription partition.
+  rpc Pull(PullRequest) returns (PullResponse);
+  // Confirm a live Pull reservation after durable processing.
+  rpc Ack(AckRequest) returns (AckResponse);
+  rpc Nack(NackRequest) returns (NackResponse);
+  rpc GetProgress(GetProgressRequest) returns (GetProgressResponse);
+  rpc GetEvent(GetEventRequest) returns (GetEventResponse);
+  rpc ListDeliveryHistory(ListDeliveryHistoryRequest) returns (ListDeliveryHistoryResponse);
+  rpc ListDeadLetters(ListDeadLettersRequest) returns (ListDeadLettersResponse);
+  rpc GetDeadLetter(GetDeadLetterRequest) returns (GetDeadLetterResponse);
+  rpc Redrive(RedriveRequest) returns (RedriveResponse);
+  rpc Discard(DiscardRequest) returns (DiscardResponse);
+}
+
+enum Lane {
+  LANE_UNSPECIFIED = 0;
+  LANE_NORMAL = 1;
+  LANE_REDRIVE = 2;
+}
+
+enum Mode {
+  MODE_UNSPECIFIED = 0;
+  MODE_PULL = 1;
+  MODE_PUSH = 2;
+}
+
+enum Reason {
+  REASON_UNSPECIFIED = 0;
+  REASON_RETRY_REQUESTED = 1;
+  REASON_DEPENDENCY_FAILURE = 2;
+  REASON_INVALID_DATA = 3;
+  REASON_HTTP_REJECTED = 4;
+  REASON_TRANSPORT_UNKNOWN = 5;
+  REASON_LEASE_EXPIRED = 6;
+  REASON_REMEDIATED = 7;
+  REASON_RETRY_APPROVED = 8;
+  REASON_DUPLICATE = 9;
+  REASON_OBSOLETE = 10;
+  REASON_UNPROCESSABLE = 11;
+}
+
+enum State {
+  STATE_UNSPECIFIED = 0;
+  STATE_AWAITING_RELAY = 1;
+  STATE_READY = 2;
+  STATE_ACTIVE = 3;
+  STATE_RETRY_WAITING = 4;
+  STATE_ACKNOWLEDGED = 5;
+  STATE_DEAD_LETTERED = 6;
+  STATE_REDRIVE_QUEUED = 7;
+  STATE_DISCARDED = 8;
+  STATE_EXPIRED = 9;
+}
+
+message Message {
+  string topic = 1;
+  // Stable producer-assigned ID, unique within the Topic during the deduplication window.
+  string id = 2;
+  // Opaque bytes, 1 through 262144 inclusive.
+  bytes data = 3;
+  // Optional, immutable producer metadata.
+  string source = 4;
+  string type = 5;
+  string content_type = 6;
+  string correlation_id = 7;
+  string causation_id = 8;
+  string traceparent = 9;
+  map<string, string> attributes = 10;
+}
+
+message PublishRequest {
+  Message message = 1;
+}
+
+// Times in the public API are UTC Unix milliseconds.
+message PublishResponse {
+  bool duplicate = 1;
+  string topic = 2;
+  string id = 3;
+  string publication_id = 4;
+  int64 admitted_at = 5;
+  int64 dedup_expires_at = 6;
+}
+
+message Origin {
+  bytes event_id = 1;
+  uint32 partition = 2;
+  uint64 offset = 3;
+  int64 published_at = 4;
+  int64 appended_at = 5;
+}
+
+// This envelope is the entire HTTP Push body. It carries no ACK authority.
+message Delivery {
+  Message message = 1;
+  string publication_id = 2;
+  Origin origin = 3;
+  string subscription = 4;
+  Lane lane = 5;
+  bytes transport_event_id = 6;
+  uint32 partition = 7;
+  uint64 offset = 8;
+  uint64 cycle = 9;
+  uint32 attempt = 10;
+  string delivery_id = 11;
+  int64 deadline = 12;
+}
+
+message PullRequest {
+  string subscription = 1;
+  Lane lane = 2;
+  uint32 partition = 3;
+  string consumer = 4;
+}
+
+message PullResponse {
+  Delivery delivery = 1;
+  Receipt receipt = 2;
+}
+
+message Receipt {
+  string subscription = 1;
+  Lane lane = 2;
+  uint32 partition = 3;
+  string consumer = 4;
+  string publication_id = 5;
+  uint64 cycle = 6;
+  string delivery_id = 7;
+  bytes ack_token = 8;
+}
+
+message AckRequest {
+  Receipt receipt = 1;
+}
+message AckResponse {
+  State disposition = 1;
+  uint64 settled_next = 2;
+}
+
+message NackRequest {
+  Receipt receipt = 1;
+  Reason reason_code = 2;
+}
+message NackResponse {
+  State disposition = 1;
+  uint64 settled_next = 2;
+  int64 retry_at = 3;
+  string dead_letter_id = 4;
+}
+
+message GetProgressRequest {
+  string subscription = 1;
+  Lane lane = 2;
+  uint32 partition = 3;
+}
+
+message GetProgressResponse {
+  string topic = 1;
+  string subscription = 2;
+  Lane lane = 3;
+  uint32 partition = 4;
+  uint32 partitions = 5;
+  uint64 hitch_next = 6;
+  uint64 end_offset = 7;
+  uint64 settled_next = 8;
+  uint32 active_attempt = 9;
+  int64 retry_at = 10;
+  int64 oldest_age_millis = 11;
+  uint64 cleanup_lag = 12;
+  uint64 backlog = 13;
+}
+
+message GetEventRequest {
+  oneof lookup {
+    string publication_id = 1;
+    bytes original_event_id = 2;
+  }
+}
+
+message SubscriptionStatus {
+  string subscription = 1;
+  State state = 2;
+  uint64 revision = 3;
+  uint64 cycle = 4;
+  uint32 attempt = 5;
+  int64 retry_at = 6;
+  string dead_letter_id = 7;
+  int64 history_expires_at = 8;
+}
+
+message GetEventResponse {
+  string publication_id = 1;
+  string topic = 2;
+  string id = 3;
+  int64 admitted_at = 4;
+  int64 dedup_expires_at = 5;
+  Origin origin = 6;
+  repeated SubscriptionStatus subscriptions = 7;
+}
+
+message HistoryRecord {
+  uint64 revision = 1;
+  string publication_id = 2;
+  string subscription = 3;
+  Origin origin = 4;
+  Lane lane = 5;
+  bytes transport_event_id = 6;
+  uint32 partition = 7;
+  uint64 offset = 8;
+  uint64 cycle = 9;
+  uint32 attempt = 10;
+  string delivery_id = 11;
+  Mode mode = 12;
+  int64 reserved_at = 13;
+  int64 deadline = 14;
+  State outcome = 15;
+  int64 finished_at = 16;
+  Reason reason_code = 17;
+  uint32 http_status = 18;
+  int64 retry_at = 19;
+  string dead_letter_id = 20;
+  string operation_id = 21;
+  string actor = 22;
+  int64 recorded_at = 23;
+  uint64 settled_next = 24;
+}
+
+message ListDeliveryHistoryRequest {
+  string publication_id = 1;
+  string subscription = 2;
+  uint32 page_size = 3;
+  string page_token = 4;
+}
+message ListDeliveryHistoryResponse {
+  repeated HistoryRecord records = 1;
+  string next_page_token = 2;
+}
+
+message DeadLetter {
+  string dead_letter_id = 1;
+  string publication_id = 2;
+  string subscription = 3;
+  uint64 cycle = 4;
+  Origin origin = 5;
+  string delivery_id = 6;
+  int64 failed_at = 7;
+  Reason reason_code = 8;
+  uint64 revision = 9;
+  State state = 10;
+}
+
+message ListDeadLettersRequest {
+  string subscription = 1;
+  uint32 page_size = 2;
+  string page_token = 3;
+}
+message ListDeadLettersResponse {
+  repeated DeadLetter dead_letters = 1;
+  string next_page_token = 2;
+}
+message GetDeadLetterRequest {
+  string dead_letter_id = 1;
+  bool include_payload = 2;
+}
+message GetDeadLetterResponse {
+  DeadLetter dead_letter = 1;
+  Message message = 2;
+}
+
+message RedriveRequest {
+  string dead_letter_id = 1;
+  uint64 expected_revision = 2;
+  string operation_id = 3;
+  Reason reason_code = 4;
+}
+message RedriveResponse {
+  HistoryRecord action = 1;
+  uint64 cycle = 2;
+}
+
+message DiscardRequest {
+  string dead_letter_id = 1;
+  uint64 expected_revision = 2;
+  string operation_id = 3;
+  Reason reason_code = 4;
+}
+message DiscardResponse {
+  HistoryRecord action = 1;
+  uint64 cycle = 2;
+}

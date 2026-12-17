@@ -1,0 +1,7 @@
+name = "flare"
+defaultTargets = ["Flare"]
+
+[[lean_lib]]
+name = "Flare"
+roots = ["Flare", "Publication", "Dispatch", "Transport", "Recovery"]
+leanOptions = { warningAsError = true }
