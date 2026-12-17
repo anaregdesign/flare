@@ -1,0 +1,183 @@
+package broker
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"strings"
+
+	pb "github.com/anaregdesign/flare/pb/flare/v1"
+	"github.com/anaregdesign/flare/server/internal/storage"
+)
+
+var errExpired = errors.New("history reached expiration")
+
+type expirySlot struct{ SlotKey, BucketKey, ID string }
+
+// Each maintenance pass uses bounded work. Logical deadlines are enforced on
+// reads too. No correctness condition depends on when the sweeper runs.
+func (b *Broker) sweep(ctx context.Context) {
+	for _, prefix := range []string{"lease", "retry", "dedup-gc", "history-gc", "purge"} {
+		if ctx.Err() != nil {
+			return
+		}
+		rows, err := b.store.Scan(ctx, prefix+"/", "", 32)
+		if err != nil {
+			slog.Warn("maintenance scan unavailable", "index", prefix)
+			continue
+		}
+		for _, row := range rows {
+			if ctx.Err() != nil {
+				return
+			}
+			if prefix != "purge" && row.Key > prefix+"/"+serial(uint64(b.now()))+"/~" {
+				break
+			}
+			if err = b.maintain(ctx, prefix, row); err != nil && !errors.Is(err, ErrStale) && !errors.Is(err, ErrMissing) && !errors.Is(err, storage.ErrConflict) {
+				slog.Warn("maintenance delayed", "index", prefix)
+			}
+		}
+	}
+}
+
+func (b *Broker) maintain(ctx context.Context, prefix string, row storage.Record) error {
+	if prefix == "dedup-gc" {
+		var job expirySlot
+		if json.Unmarshal(row.Value, &job) != nil {
+			return errInvariant
+		}
+		return b.update(ctx, func(tx *transaction) error {
+			jobNow, err := read[expirySlot](tx, row.Key)
+			if err != nil || jobNow == nil {
+				return err
+			}
+			if job != *jobNow {
+				return errInvariant
+			}
+			slot, err := read[slot](tx, job.SlotKey)
+			if err != nil {
+				return err
+			}
+			if slot != nil && slot.ID == job.ID {
+				clock, err := read[bucket](tx, job.BucketKey)
+				if err != nil {
+					return err
+				}
+				if clock == nil {
+					return errInvariant
+				}
+				clock.Clock = max(clock.Clock, b.now())
+				if clock.Clock < slot.Expires {
+					return nil
+				}
+				tx.put(job.BucketKey, clock)
+				tx.remove(job.SlotKey)
+			}
+			tx.remove(row.Key)
+			return nil
+		})
+	}
+	var job workRef
+	if json.Unmarshal(row.Value, &job) != nil {
+		return errInvariant
+	}
+	if prefix == "history-gc" {
+		return b.expire(ctx, job.ID, job.Group)
+	}
+	if prefix == "purge" {
+		// A tombstone is enqueued only after the entire archive became immutable
+		// and invisible. Reclaim pages below the 128-operation transaction cap.
+		rows, err := b.store.Scan(ctx, historyPrefix(job.ID, job.Group), "", 48)
+		if err != nil {
+			return err
+		}
+		change := storage.Change{Expected: map[string][]byte{row.Key: row.Revision}, Writes: map[string][]byte{}}
+		if len(rows) == 0 {
+			change.Writes[row.Key] = nil
+		}
+		for _, old := range rows {
+			change.Expected[old.Key] = old.Revision
+			change.Writes[old.Key] = nil
+		}
+		return b.store.Apply(ctx, change)
+	}
+	x, err := read[lifecycle](b.transaction(ctx), rowKey(job.ID, job.Group))
+	if err != nil || x == nil {
+		return err
+	}
+	r := b.routes[job.Group]
+	if prefix == "retry" {
+		if x.State == waiting && x.Due <= b.now() {
+			// The lifecycle retains its due time even without a waiting
+			// Pull client. Retire the notification to unblock later pages.
+			b.signal(r.lane(x.Lane, x.Partition))
+			return b.store.Apply(ctx, storage.Change{
+				Expected: map[string][]byte{row.Key: row.Revision},
+				Writes:   map[string][]byte{row.Key: nil},
+			})
+		}
+		return nil
+	}
+	if x.State != active || x.Deadline > b.now() || row.Key != dueKey("lease", x.Deadline, ref(job.ID, job.Group)) {
+		return nil
+	}
+	_, err = b.settle(ctx, r, outcome{expiry: true, reason: pb.Reason_REASON_LEASE_EXPIRED, receipt: &pb.Receipt{Subscription: x.Group, PublicationId: x.ID, Lane: x.Lane, Partition: x.Partition, Cycle: x.Cycle, DeliveryId: x.Delivery}})
+	return err
+}
+
+// Remove visibility, shared indexes and the history timer in a single Apply.
+// Cleanup never removes the lane's settled prefix or changes another lifecycle.
+func (b *Broker) expire(ctx context.Context, id, group string) error {
+	err := b.update(ctx, func(tx *transaction) error {
+		x, err := read[lifecycle](tx, rowKey(id, group))
+		if err != nil || x == nil {
+			return err
+		}
+		if x.Expires == 0 || x.Expires > max(x.Clock, b.now()) || (x.State != acknowledged && x.State != discarded) {
+			return ErrStale
+		}
+		d, err := read[descriptor](tx, pk(id))
+		if err != nil {
+			return err
+		}
+		if d == nil || d.Origin == nil || d.Expired == nil || d.Expired[group] {
+			return errInvariant
+		}
+		d.Expired[group] = true
+		if len(d.Expired) == len(d.Groups) {
+			tx.remove(pk(id))
+			tx.remove(eventKey(d.Origin.EventId))
+		} else {
+			tx.put(pk(id), d)
+		}
+		tx.remove(rowKey(id, group))
+		tx.remove(dueKey("history-gc", x.Expires, ref(id, group)))
+		tx.put("purge/"+ref(id, group), workRef{id, group})
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return ErrMissing
+}
+
+func (b *Broker) visible(ctx context.Context, id, group string) (*lifecycle, error) {
+	x, err := read[lifecycle](b.transaction(ctx), rowKey(id, group))
+	if err != nil {
+		return nil, err
+	}
+	if x == nil {
+		return nil, ErrMissing
+	}
+	if x.Expires != 0 && x.Expires <= max(x.Clock, b.now()) {
+		return nil, b.expire(ctx, id, group)
+	}
+	return x, nil
+}
+
+func validID(id string) bool {
+	return len(id) > 0 && len(id) <= 256 && strings.IndexFunc(id, func(c rune) bool {
+		return !(c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_' || c == '-')
+	}) < 0
+}

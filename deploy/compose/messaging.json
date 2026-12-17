@@ -1,0 +1,29 @@
+[
+  {
+    "keyspace": "flare",
+    "id": "jobs",
+    "partitions": 1,
+    "publishers": ["flare-fixture"],
+    "groups": {"pull": ["flare-fixture"], "push": ["flare-fixture"]},
+    "retention_bytes": 1048576,
+    "retain_until_ack": true
+  },
+  {
+    "keyspace": "flare",
+    "id": "retry-pull",
+    "partitions": 1,
+    "publishers": ["flare-fixture"],
+    "groups": {"pull": ["flare-fixture"]},
+    "retention_bytes": 1048576,
+    "retain_until_ack": true
+  },
+  {
+    "keyspace": "flare",
+    "id": "retry-push",
+    "partitions": 1,
+    "publishers": ["flare-fixture"],
+    "groups": {"push": ["flare-fixture"]},
+    "retention_bytes": 1048576,
+    "retain_until_ack": true
+  }
+]

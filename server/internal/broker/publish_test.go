@@ -1,0 +1,216 @@
+package broker
+
+import (
+	"bytes"
+	"errors"
+	"math"
+	"strings"
+	"sync"
+	"testing"
+
+	pb "github.com/anaregdesign/flare/pb/flare/v1"
+	"github.com/anaregdesign/flare/server/internal/storage"
+	"google.golang.org/protobuf/proto"
+)
+
+func TestManifestAndGrants(t *testing.T) {
+	for name, mutate := range map[string]func(*fixture){
+		"native Ack ahead": func(f *fixture) {
+			f.publish("unexpected")
+			f.db.next[f.b.routes["mail"].lane(normal, 1)] = 1
+		},
+		"credential reused":    func(f *fixture) { f.topics[0].Subscriptions[0].HistoryToken = "publisher" },
+		"wrong principal":      func(f *fixture) { f.topics[0].Subscriptions[0].Principal = "unknown" },
+		"wrong partitions":     func(f *fixture) { f.topics[0].Subscriptions[0].Partitions = 1 },
+		"no operator":          func(f *fixture) { f.topics[0].Subscriptions[0].Operators = nil },
+		"redrive source alias": func(f *fixture) { f.topics[0].Subscriptions[0].RedriveTopic = "jobs" },
+		"changed layout":       func(f *fixture) { f.topics[0].Subscriptions[0].RedriveTopic = "different" },
+		"restored cluster":     func(f *fixture) { f.db.incarnation = "restored" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			mutate(f)
+			if _, err := New(f.ctx, f.db, f.topics); err == nil {
+				t.Fatal("invalid deployment accepted")
+			}
+		})
+	}
+}
+
+func TestPublishValidation(t *testing.T) {
+	f := newFixture(t)
+	for _, token := range []string{"", "mail-worker", "mail-reader", "mail-operator"} {
+		if _, err := f.b.Publish(f.ctx, token, message("ref")); !errors.Is(err, ErrDenied) {
+			t.Fatalf("Publish = %v", err)
+		}
+	}
+	for _, change := range []func(*pb.Message){
+		func(m *pb.Message) { m.Id = "x\x00y" },
+		func(m *pb.Message) { m.Id = strings.Repeat("x", 65) },
+		func(m *pb.Message) { m.Data = nil },
+		func(m *pb.Message) { m.Data = make([]byte, 262145) },
+		func(m *pb.Message) { m.Source = strings.Repeat("x", 16384) },
+		func(m *pb.Message) { m.ProtoReflect().SetUnknown([]byte{0x78, 1}) },
+	} {
+		req := message("ref")
+		change(req.Message)
+		if _, err := f.b.Publish(f.ctx, "publisher", req); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("invalid Publish = %v", err)
+		}
+	}
+	private := message("ref")
+	private.Message.Topic = "retry-mail"
+	if _, err := f.b.Publish(f.ctx, "publisher", private); !errors.Is(err, ErrDenied) {
+		t.Fatalf("private Topic = %v", err)
+	}
+	if len(f.db.logs) != 0 {
+		t.Fatal("rejected request emitted a publication")
+	}
+	req := message(strings.Repeat("x", 64))
+	req.Message.Data = make([]byte, 262144)
+	if _, err := f.b.Publish(f.ctx, "publisher", req); err != nil {
+		t.Fatalf("maximum message = %v", err)
+	}
+}
+
+func TestPublishWindowIncludesMetadataAndSurvivesCollection(t *testing.T) {
+	for _, collect := range []bool{false, true} {
+		name := "before collection"
+		if collect {
+			name = "after collection"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			first := f.publish("one")
+			if first.AdmittedAt != f.db.now || first.DedupExpiresAt-f.db.now != 604800000 {
+				t.Fatalf("window = %v", first)
+			}
+			f.db.now = first.DedupExpiresAt - 1
+			retry := message("one")
+			retry.Message.Attributes = map[string]string{"locale": "ja", "template": "verify"}
+			got, err := f.b.Publish(f.ctx, "publisher", retry)
+			want := proto.CloneOf(first)
+			want.Duplicate = true
+			if err != nil || !proto.Equal(got, want) {
+				t.Fatalf("duplicate = %v, %v", got, err)
+			}
+			retry.Message.CorrelationId = "changed"
+			if _, err := f.b.Publish(f.ctx, "publisher", retry); !errors.Is(err, ErrUsed) {
+				t.Fatalf("changed metadata = %v", err)
+			}
+			f.db.now++
+			if collect {
+				f.b.sweep(f.ctx)
+			}
+			second := f.publish("one")
+			if second.PublicationId == first.PublicationId || second.AdmittedAt != first.DedupExpiresAt {
+				t.Fatalf("reused ID = %v", second)
+			}
+			f.b.sweep(f.ctx)
+			f.restart()
+			f.db.now = first.AdmittedAt
+			again, err := f.b.Publish(f.ctx, "publisher", message("one"))
+			if err != nil || !again.GetDuplicate() || again.PublicationId != second.PublicationId || len(f.db.logs["jobs"]) != 2 {
+				t.Fatalf("new slot lost after stale collection or clock rollback: %v, %v", again, err)
+			}
+			// Expiry never removes an older pending publication.
+			f.bind("mail", normal)
+			if d := f.pull("mail", normal).Delivery; d.PublicationId != first.PublicationId {
+				t.Fatalf("old event = %v", d)
+			}
+		})
+	}
+}
+
+func TestPublishAmbiguousDecision(t *testing.T) {
+	f := newFixture(t)
+	f.db.loseReply = true
+	if _, err := f.b.Publish(f.ctx, "publisher", message("one")); err != nil && !errors.Is(err, storage.ErrUnknown) {
+		t.Fatal(err)
+	}
+	f.restart()
+	retry, err := f.b.Publish(f.ctx, "publisher", message("one"))
+	if err != nil || !retry.GetDuplicate() || len(f.db.logs["jobs"]) != 1 {
+		t.Fatalf("retry = %v, %v", retry, err)
+	}
+	f.db.fail = storage.ErrUnknown
+	if _, err := f.b.Publish(f.ctx, "publisher", message("two")); !errors.Is(err, storage.ErrUnknown) || len(f.db.logs["jobs"]) != 1 {
+		t.Fatalf("replayed unconfirmed write: %v", err)
+	}
+	f.db.now = math.MaxInt64
+	if _, err := f.b.Publish(f.ctx, "publisher", message("overflow")); err == nil || len(f.db.logs["jobs"]) != 1 {
+		t.Fatal("overflow published a message")
+	}
+}
+
+func TestConcurrentPublishHasOneDecision(t *testing.T) {
+	f := newFixture(t)
+	const n = 4
+	type result struct {
+		resp *pb.PublishResponse
+		err  error
+	}
+	results := make(chan result, n)
+	var wg sync.WaitGroup
+	for range n {
+		wg.Go(func() {
+			resp, err := f.b.Publish(f.ctx, "publisher", message("one"))
+			results <- result{resp, err}
+		})
+	}
+	wg.Wait()
+	close(results)
+	accepted := 0
+	var id string
+	for r := range results {
+		if r.err != nil || r.resp.GetPublicationId() == "" || id != "" && id != r.resp.PublicationId {
+			t.Fatalf("Publish = %v, %v", r.resp, r.err)
+		}
+		id = r.resp.PublicationId
+		if !r.resp.Duplicate {
+			accepted++
+		}
+	}
+	if accepted != 1 || len(f.db.logs["jobs"]) != 1 {
+		t.Fatalf("accepted %d messages", accepted)
+	}
+}
+
+func TestBindingChecksFrameAndFanout(t *testing.T) {
+	f := newFixture(t, "mail", "audit")
+	p := f.publish("one")
+	before, err := f.b.GetEvent(f.ctx, "publisher", eventByID(p.PublicationId))
+	if err != nil || before.Origin != nil || len(before.Subscriptions) != 2 {
+		t.Fatalf("pending = %v, %v", before, err)
+	}
+	scope := f.b.routes["mail"].lane(normal, 1)
+	frame := f.db.logs["jobs"][0]
+	for _, mutate := range []func(*storage.Frame){
+		func(x *storage.Frame) { x.ID = nil },
+		func(x *storage.Frame) { x.Key = "wrong" },
+		func(x *storage.Frame) { x.Offset++ },
+		func(x *storage.Frame) { x.Payload = []byte("corrupt") },
+	} {
+		bad := frame
+		mutate(&bad)
+		if _, err := f.b.bind(f.ctx, scope, bad); err == nil {
+			t.Fatal("accepted malformed frame")
+		}
+	}
+	f.bind("mail", normal)
+	f.bind("mail", normal)
+	f.bind("audit", normal)
+	mail := f.pull("mail", normal)
+	audit := f.pull("audit", normal)
+	if !proto.Equal(mail.Delivery.Origin, audit.Delivery.Origin) || !bytes.Equal(mail.Delivery.Origin.EventId, frame.ID) ||
+		mail.Delivery.DeliveryId == audit.Delivery.DeliveryId || bytes.Equal(mail.Receipt.AckToken, frame.Token) {
+		t.Fatal("fan-out lost original identity or shared an attempt")
+	}
+	byEvent := &pb.GetEventRequest{Lookup: &pb.GetEventRequest_OriginalEventId{OriginalEventId: frame.ID}}
+	got, err := f.b.GetEvent(f.ctx, "mail-reader", byEvent)
+	if err != nil || got.PublicationId != p.PublicationId || len(got.Subscriptions) != 1 || got.Subscriptions[0].Subscription != "mail" {
+		t.Fatalf("scoped original Event lookup = %v, %v", got, err)
+	}
+	f.ack(mail.Receipt)
+	f.ack(audit.Receipt)
+}

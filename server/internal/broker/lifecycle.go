@@ -1,0 +1,363 @@
+package broker
+
+import (
+	"bytes"
+	"context"
+	"crypto/subtle"
+	"encoding/binary"
+	"errors"
+	"math"
+	"time"
+
+	pb "github.com/anaregdesign/flare/pb/flare/v1"
+	"github.com/anaregdesign/flare/server/internal/storage"
+	"github.com/anaregdesign/hitch/sdk"
+	"google.golang.org/protobuf/proto"
+)
+
+type cursor struct {
+	Next      uint64
+	ID        string
+	Transport []byte
+}
+
+func cursorFor(tx *transaction, s storage.Scope) (*cursor, error) {
+	c, err := read[cursor](tx, laneKey(s))
+	if c == nil && err == nil {
+		c = &cursor{}
+	}
+	return c, err
+}
+func bodyKey(id, group string) string { return "body/" + ref(id, group) }
+func payload(tx *transaction, id, group string) (*pb.Message, error) {
+	body, err := tx.get(bodyKey(id, group))
+	if err != nil {
+		return nil, err
+	}
+	if body == nil {
+		// Settlement or Discard may have removed the body after our first
+		// read. Let a stale snapshot retry against the winning decision.
+		if _, err := tx.get(rowKey(id, group)); err != nil {
+			return nil, err
+		}
+		return nil, errInvariant
+	}
+	var m pb.Message
+	if proto.Unmarshal(body, &m) != nil || !validMessage(&m) {
+		return nil, errInvariant
+	}
+	return &m, nil
+}
+
+type lifecycle struct {
+	ID, Group                               string
+	Origin                                  *pb.Origin
+	Lane                                    pb.Lane
+	Partition                               uint32
+	Transport                               []byte
+	Offset, Cycle, Revision                 uint64
+	State                                   pb.State
+	Attempt                                 uint32
+	Delivery, Dead                          string
+	Clock, Reserved, Deadline, Due, Expires int64
+	Owner, Verifier                         []byte
+}
+
+func (x *lifecycle) record(r route) *pb.HistoryRecord {
+	mode := pb.Mode_MODE_PULL
+	if r.push != nil {
+		mode = pb.Mode_MODE_PUSH
+	}
+	return &pb.HistoryRecord{PublicationId: x.ID, Origin: x.Origin, Subscription: x.Group, Lane: x.Lane, Partition: x.Partition, Offset: x.Offset, TransportEventId: x.Transport, Cycle: x.Cycle, Attempt: x.Attempt, DeliveryId: x.Delivery, Mode: mode, ReservedAt: x.Reserved, Deadline: x.Deadline, Outcome: x.State, RetryAt: x.Due, DeadLetterId: x.Dead, RecordedAt: x.Clock}
+}
+func (x *lifecycle) append(tx *transaction, h *pb.HistoryRecord) {
+	if x.Revision == math.MaxUint64 {
+		tx.err = errInvariant
+		return
+	}
+	x.Revision++
+	h.Revision = x.Revision
+	tx.put(historyPrefix(x.ID, x.Group)+"h/"+serial(x.Revision), h)
+}
+func (x *lifecycle) finish(tx *transaction) error {
+	end, err := deadline(x.Clock, retention)
+	if err != nil {
+		return err
+	}
+	x.Expires = end
+	tx.remove(bodyKey(x.ID, x.Group))
+	tx.put(dueKey("history-gc", end, ref(x.ID, x.Group)), workRef{x.ID, x.Group})
+	return nil
+}
+
+type workRef struct{ ID, Group string }
+
+type reservation struct {
+	delivery *pb.Delivery
+	receipt  *pb.Receipt
+	nonce    []byte
+}
+
+// Caller-specific evidence is deliberately separate from delivery_id. Two
+// contenders observing the same attempt number cannot both dispatch it.
+func (b *Broker) reserve(ctx context.Context, r route, l pb.Lane, p uint32, consumer string, head *storage.Frame) (*reservation, error) {
+	scope := r.lane(l, p)
+	nonce := randomBytes()
+	proof := hash(nonce)
+	token := randomBytes()
+	var deliveryID string
+	var claim *reservation
+	err := b.update(ctx, func(tx *transaction) error {
+		claim = nil
+		c, err := cursorFor(tx, scope)
+		if err != nil || c.ID == "" {
+			return err
+		}
+		if head != nil && (head.Offset != c.Next || !bytes.Equal(head.ID, c.Transport)) {
+			return nil
+		}
+		x, err := read[lifecycle](tx, rowKey(c.ID, r.group))
+		if err != nil {
+			return err
+		}
+		if x == nil || x.Offset != c.Next || x.ID != c.ID || x.Group != r.group || !bytes.Equal(x.Transport, c.Transport) || x.Lane != l || x.Partition != p {
+			return storage.ErrConflict
+		}
+		now := max(b.now(), x.Clock)
+		if x.State == active || x.Due > now {
+			return nil
+		}
+		if (x.State != ready && x.State != waiting) || x.Attempt >= 5 {
+			return errInvariant
+		}
+		msg, err := payload(tx, x.ID, x.Group)
+		if err != nil {
+			return err
+		}
+		end, err := deadline(now, lease)
+		if err != nil {
+			return err
+		}
+		key := ref(x.ID, x.Group)
+		if x.Due != 0 {
+			tx.remove(dueKey("retry", x.Due, key))
+		}
+		x.State, x.Due, x.Clock, x.Reserved, x.Deadline = active, 0, now, now, end
+		x.Attempt++
+		identity := binary.BigEndian.AppendUint64(composite(x.ID, x.Group), x.Cycle)
+		deliveryID = enc(binary.BigEndian.AppendUint32(identity, x.Attempt))
+		x.Owner, x.Delivery = proof, deliveryID
+		rec := &pb.Receipt{PublicationId: x.ID, Subscription: x.Group, Lane: l, Partition: p, Cycle: x.Cycle, Consumer: consumer, DeliveryId: deliveryID, AckToken: token}
+		if r.push == nil {
+			x.Verifier = receiptHash(rec)
+		}
+		x.append(tx, x.record(r))
+		tx.put(rowKey(x.ID, x.Group), x)
+		tx.put(dueKey("lease", end, key), workRef{x.ID, x.Group})
+		claim = &reservation{&pb.Delivery{Message: msg, PublicationId: x.ID, Origin: x.Origin, Subscription: x.Group, Lane: l, Partition: p, TransportEventId: x.Transport, Offset: x.Offset, Cycle: x.Cycle, Attempt: x.Attempt, DeliveryId: x.Delivery, Deadline: end}, rec, nonce}
+		return nil
+	})
+	if claim == nil || err != nil && !errors.Is(err, storage.ErrUnknown) {
+		return nil, err
+	}
+	// Also fence an invocation stalled between selection and a successful Apply.
+	x, checkErr := read[lifecycle](b.transaction(ctx), rowKey(claim.delivery.PublicationId, r.group))
+	if checkErr != nil {
+		return nil, checkErr
+	}
+	if x == nil || x.State != active || x.Delivery != deliveryID || subtle.ConstantTimeCompare(x.Owner, proof) != 1 || b.now() >= x.Deadline {
+		return nil, err
+	}
+	return claim, nil
+}
+
+func receiptHash(rec *pb.Receipt) []byte {
+	data, err := wire.Marshal(rec)
+	if err != nil {
+		return nil
+	}
+	return hash(data)
+}
+
+func (b *Broker) Pull(ctx context.Context, token string, req *pb.PullRequest) (*pb.PullResponse, error) {
+	r, ok := b.routes[req.Subscription]
+	a := b.auth(token)
+	if !ok || !a.consume || a.group != r.group || r.push != nil {
+		return nil, ErrDenied
+	}
+	if r.check(req.Lane, req.Partition) != nil || !sdk.ValidKeyspace(req.Consumer) {
+		return nil, ErrInvalid
+	}
+	stop := time.NewTimer(15 * time.Second)
+	defer stop.Stop()
+	for {
+		claim, err := b.reserve(ctx, r, req.Lane, req.Partition, req.Consumer, nil)
+		if err != nil {
+			return nil, err
+		}
+		if claim != nil {
+			return &pb.PullResponse{Delivery: claim.delivery, Receipt: claim.receipt}, nil
+		}
+		select {
+		case <-stop.C:
+			return &pb.PullResponse{}, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+}
+
+type outcome struct {
+	receipt *pb.Receipt
+	nonce   []byte
+	reason  pb.Reason
+	status  uint32
+	expiry  bool
+}
+
+type savedDecision struct {
+	Proof  []byte
+	Result *pb.HistoryRecord
+}
+
+func (b *Broker) settlePull(ctx context.Context, token string, receipt *pb.Receipt, reason pb.Reason) (*pb.HistoryRecord, error) {
+	if receipt == nil || len(receipt.AckToken) != 32 || !validID(receipt.PublicationId) || !validID(receipt.DeliveryId) || !sdk.ValidKeyspace(receipt.Consumer) {
+		return nil, ErrInvalid
+	}
+	a := b.auth(token)
+	r, ok := b.routes[receipt.Subscription]
+	if !ok || !a.consume || a.group != r.group || r.push != nil {
+		return nil, ErrDenied
+	}
+	if r.check(receipt.Lane, receipt.Partition) != nil {
+		return nil, ErrInvalid
+	}
+	return b.settle(ctx, r, outcome{receipt: receipt, reason: reason})
+}
+func (b *Broker) Ack(ctx context.Context, token string, req *pb.AckRequest) (*pb.AckResponse, error) {
+	h, err := b.settlePull(ctx, token, req.Receipt, pb.Reason_REASON_UNSPECIFIED)
+	if err != nil {
+		return nil, err
+	}
+	return &pb.AckResponse{Disposition: h.Outcome, SettledNext: h.SettledNext}, nil
+}
+func (b *Broker) Nack(ctx context.Context, token string, req *pb.NackRequest) (*pb.NackResponse, error) {
+	if req.ReasonCode < pb.Reason_REASON_RETRY_REQUESTED || req.ReasonCode > pb.Reason_REASON_INVALID_DATA {
+		return nil, ErrInvalid
+	}
+	h, err := b.settlePull(ctx, token, req.Receipt, req.ReasonCode)
+	if err != nil {
+		return nil, err
+	}
+	return &pb.NackResponse{Disposition: h.Outcome, SettledNext: h.SettledNext, RetryAt: h.RetryAt, DeadLetterId: h.DeadLetterId}, nil
+}
+
+func (b *Broker) settle(ctx context.Context, r route, o outcome) (*pb.HistoryRecord, error) {
+	rec := o.receipt
+	id := rec.PublicationId
+	key := rowKey(id, r.group)
+	saved := historyPrefix(id, r.group) + "decision/" + rec.DeliveryId
+	proof := receiptHash(rec)
+	var result *pb.HistoryRecord
+	err := b.update(ctx, func(tx *transaction) error {
+		result = nil
+		x, err := read[lifecycle](tx, key)
+		if err != nil {
+			return err
+		}
+		if x == nil {
+			return ErrMissing
+		}
+		now := max(x.Clock, b.now())
+		if x.Expires != 0 && x.Expires <= now {
+			return errExpired
+		}
+		if r.push == nil && !o.expiry {
+			previous, err := read[savedDecision](tx, saved)
+			if err != nil {
+				return err
+			}
+			if previous != nil {
+				if subtle.ConstantTimeCompare(previous.Proof, proof) != 1 || previous.Result.ReasonCode != o.reason {
+					return ErrStale
+				}
+				result = previous.Result
+				return nil
+			}
+		}
+		if x.State != active || x.Delivery != rec.DeliveryId || x.Cycle != rec.Cycle {
+			return ErrStale
+		}
+		if o.expiry {
+			if now < x.Deadline {
+				return ErrStale
+			}
+		} else {
+			if now >= x.Deadline {
+				return ErrStale
+			}
+			if r.push == nil && subtle.ConstantTimeCompare(x.Verifier, proof) != 1 {
+				return ErrStale
+			}
+			if r.push != nil && subtle.ConstantTimeCompare(x.Owner, hash(o.nonce)) != 1 {
+				return ErrStale
+			}
+		}
+		scope := r.lane(x.Lane, x.Partition)
+		c, err := cursorFor(tx, scope)
+		if err != nil {
+			return err
+		}
+		if c.ID != id || c.Next != x.Offset || !bytes.Equal(c.Transport, x.Transport) {
+			return storage.ErrConflict
+		}
+		x.Clock = now
+		tx.remove(dueKey("lease", x.Deadline, ref(id, r.group)))
+		x.Owner = nil
+		x.Verifier = nil
+		switch {
+		case o.reason == pb.Reason_REASON_UNSPECIFIED:
+			x.State = acknowledged
+			if err = x.finish(tx); err != nil {
+				return err
+			}
+		case x.Attempt == 5:
+			x.State = held
+			x.Dead = deadID(id, r.group, x.Cycle)
+			dl := &pb.DeadLetter{DeadLetterId: x.Dead, PublicationId: id, Subscription: r.group, Cycle: x.Cycle, Origin: x.Origin, DeliveryId: x.Delivery, FailedAt: now, ReasonCode: o.reason, Revision: x.Revision + 1, State: held}
+			tx.put(deadKey(dl), dl)
+			tx.put(historyPrefix(id, r.group)+"dead/"+serial(x.Cycle), dl)
+		default:
+			x.State = waiting
+			x.Due, err = deadline(now, 1000<<(x.Attempt-1))
+			if err != nil {
+				return err
+			}
+			tx.put(dueKey("retry", x.Due, ref(id, r.group)), workRef{id, r.group})
+		}
+		if x.State != waiting {
+			c.Next++
+			c.ID = ""
+			c.Transport = nil
+			tx.put(laneKey(scope), c)
+		}
+		h := x.record(r)
+		h.ReasonCode, h.HttpStatus, h.FinishedAt, h.SettledNext = o.reason, o.status, now, c.Next
+		x.append(tx, h)
+		if r.push == nil && !o.expiry {
+			tx.put(saved, savedDecision{proof, h})
+		}
+		tx.put(key, x)
+		result = h
+		return nil
+	})
+	if errors.Is(err, errExpired) {
+		return nil, b.expire(ctx, id, r.group)
+	}
+	if err != nil {
+		return nil, err
+	}
+	b.signal(r.lane(rec.Lane, rec.Partition))
+	return result, nil
+}

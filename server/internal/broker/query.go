@@ -1,0 +1,300 @@
+package broker
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"slices"
+
+	pb "github.com/anaregdesign/flare/pb/flare/v1"
+	"github.com/anaregdesign/flare/server/internal/storage"
+	"google.golang.org/protobuf/proto"
+)
+
+func (b *Broker) GetProgress(ctx context.Context, token string, req *pb.GetProgressRequest) (*pb.GetProgressResponse, error) {
+	r, ok := b.routes[req.Subscription]
+	if !ok || !b.auth(token).canRead(r) {
+		return nil, ErrDenied
+	}
+	if err := r.check(req.Lane, req.Partition); err != nil {
+		return nil, err
+	}
+	s := r.lane(req.Lane, req.Partition)
+	for range 4 {
+		tx := b.transaction(ctx)
+		c, err := cursorFor(tx, s)
+		if err != nil {
+			return nil, err
+		}
+		var life *lifecycle
+		if c.ID != "" {
+			life, err = read[lifecycle](tx, rowKey(c.ID, r.group))
+			if err != nil {
+				return nil, err
+			}
+		}
+		info, err := b.store.Inspect(ctx, s)
+		if err != nil {
+			return nil, err
+		}
+		if _, err = tx.get(laneKey(s)); errors.Is(err, storage.ErrConflict) {
+			continue
+		} else if err != nil {
+			return nil, err
+		}
+		if life != nil {
+			if _, err = tx.get(rowKey(c.ID, r.group)); errors.Is(err, storage.ErrConflict) {
+				continue
+			} else if err != nil {
+				return nil, err
+			}
+		}
+		if info.Next > c.Next || c.Next > info.End || c.Next-info.Next > 1 {
+			return nil, errInvariant
+		}
+		p := &pb.GetProgressResponse{Topic: r.topic, Subscription: r.group, Lane: req.Lane, Partition: req.Partition, Partitions: r.partitions, HitchNext: info.Next, SettledNext: c.Next, EndOffset: info.End, OldestAgeMillis: info.OldestAgeMillis, CleanupLag: c.Next - info.Next, Backlog: info.End - c.Next}
+		if life != nil {
+			p.RetryAt = life.Due
+			if life.State == active {
+				p.ActiveAttempt = life.Attempt
+			}
+		}
+		return p, nil
+	}
+	return nil, storage.ErrConflict
+}
+
+func (b *Broker) GetEvent(ctx context.Context, token string, req *pb.GetEventRequest) (*pb.GetEventResponse, error) {
+	a := b.auth(token)
+	if a == (access{}) {
+		return nil, ErrDenied
+	}
+	id := req.GetPublicationId()
+	if original := req.GetOriginalEventId(); original != nil {
+		if len(original) != 32 {
+			return nil, ErrInvalid
+		}
+		found, err := read[string](b.transaction(ctx), eventKey(original))
+		if err != nil {
+			return nil, err
+		}
+		if found == nil {
+			return nil, ErrMissing
+		}
+		id = *found
+	}
+	if !validID(id) {
+		return nil, ErrInvalid
+	}
+	d, err := read[descriptor](b.transaction(ctx), pk(id))
+	if err != nil {
+		return nil, err
+	}
+	if d == nil {
+		return nil, ErrMissing
+	}
+	result := &pb.GetEventResponse{PublicationId: id, Topic: d.Topic, Id: d.MessageID, AdmittedAt: d.Admitted, DedupExpiresAt: d.Expires, Origin: d.Origin}
+	visible := false
+	for _, group := range d.Groups {
+		if !a.canRead(b.routes[group]) {
+			continue
+		}
+		st := &pb.SubscriptionStatus{Subscription: group, State: pb.State_STATE_AWAITING_RELAY}
+		result.Subscriptions = append(result.Subscriptions, st)
+		if d.Expired[group] {
+			st.State = expired
+			continue
+		}
+		x, err := read[lifecycle](b.transaction(ctx), rowKey(id, group))
+		if err != nil {
+			return nil, err
+		}
+		if x == nil {
+			// A missing row can mean either a pending relay or concurrent GC.
+			current, err := read[descriptor](b.transaction(ctx), pk(id))
+			if err != nil {
+				return nil, err
+			}
+			if current == nil || current.Expired[group] {
+				st.State = expired
+				continue
+			}
+		} else {
+			if x.Expires != 0 && x.Expires <= max(x.Clock, b.now()) {
+				if err = b.expire(ctx, id, group); !errors.Is(err, ErrMissing) {
+					return nil, err
+				}
+				st.State = expired
+				continue
+			}
+			result.Origin = x.Origin
+			st.State, st.Revision, st.Cycle, st.Attempt = x.State, x.Revision, x.Cycle, x.Attempt
+			st.RetryAt, st.DeadLetterId, st.HistoryExpiresAt = x.Due, x.Dead, x.Expires
+		}
+		visible = true
+	}
+	if len(result.Subscriptions) == 0 {
+		return nil, ErrDenied
+	}
+	if !visible {
+		return nil, ErrMissing
+	}
+	return result, nil
+}
+
+type page struct {
+	After string
+	High  uint64
+}
+
+func (b *Broker) sign(actor, query string, data []byte) []byte {
+	mac := hmac.New(sha256.New, b.meta.SigningKey)
+	mac.Write(composite(actor, query))
+	mac.Write(data)
+	return mac.Sum(nil)
+}
+func (b *Broker) encode(actor, query string, p page) string {
+	data, _ := json.Marshal(p)
+	return enc(append(data, b.sign(actor, query, data)...))
+}
+func (b *Broker) decode(actor, query, value string) (page, error) {
+	if value == "" {
+		return page{}, nil
+	}
+	if len(value) > 2048 {
+		return page{}, ErrStale
+	}
+	raw, err := base64.RawURLEncoding.Strict().DecodeString(value)
+	if err != nil || len(raw) <= sha256.Size {
+		return page{}, ErrStale
+	}
+	data, mac := raw[:len(raw)-sha256.Size], raw[len(raw)-sha256.Size:]
+	var p page
+	if !hmac.Equal(mac, b.sign(actor, query, data)) || json.Unmarshal(data, &p) != nil {
+		return page{}, ErrStale
+	}
+	return p, nil
+}
+
+func pageSize(limit uint32) int {
+	if limit == 0 {
+		return 50
+	}
+	return int(limit)
+}
+
+// A short Hitch Scan can end at a shard boundary. Read one extra entry to
+// distinguish a final page from a continuation. History is pinned by revision.
+func (b *Broker) page(ctx context.Context, prefix string, after string, limit uint32, upper string) ([]storage.Record, error) {
+	if limit > 100 {
+		return nil, ErrInvalid
+	}
+	rows := make([]storage.Record, 0, pageSize(limit)+1)
+	for len(rows) < cap(rows) {
+		part, err := b.store.Scan(ctx, prefix, after, cap(rows)-len(rows))
+		if err != nil {
+			return nil, err
+		}
+		if len(part) == 0 {
+			break
+		}
+		for _, record := range part {
+			if upper != "" && record.Key > upper {
+				return rows, nil
+			}
+			rows = append(rows, record)
+			after = record.Key
+		}
+	}
+	return rows, nil
+}
+func (b *Broker) ListDeliveryHistory(ctx context.Context, token string, req *pb.ListDeliveryHistoryRequest) (*pb.ListDeliveryHistoryResponse, error) {
+	r, ok := b.routes[req.Subscription]
+	if !ok || !b.auth(token).canRead(r) {
+		return nil, ErrDenied
+	}
+	if !validID(req.PublicationId) || req.PageSize > 100 {
+		return nil, ErrInvalid
+	}
+	prefix := historyPrefix(req.PublicationId, r.group) + "h/"
+	p, err := b.decode(token, prefix, req.PageToken)
+	if err != nil {
+		return nil, err
+	}
+	x, err := b.visible(ctx, req.PublicationId, r.group)
+	if errors.Is(err, ErrMissing) {
+		if req.PageToken != "" {
+			return nil, ErrStale
+		}
+		// A publication is queryable even before a relay binds the first
+		// native frame. No attempt records exist yet for that subscription.
+		d, readErr := read[descriptor](b.transaction(ctx), pk(req.PublicationId))
+		if readErr != nil {
+			return nil, readErr
+		}
+		if d != nil && !d.Expired[r.group] && slices.Contains(d.Groups, r.group) {
+			return &pb.ListDeliveryHistoryResponse{}, nil
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if req.PageToken == "" {
+		p.High = x.Revision
+	}
+	rows, err := b.page(ctx, prefix, p.After, req.PageSize, prefix+serial(p.High))
+	if err != nil {
+		return nil, err
+	}
+	result := &pb.ListDeliveryHistoryResponse{}
+	for _, row := range rows {
+		if len(result.Records) == pageSize(req.PageSize) {
+			result.NextPageToken = b.encode(token, prefix, p)
+			break
+		}
+		h := new(pb.HistoryRecord)
+		if json.Unmarshal(row.Value, h) != nil {
+			return nil, errInvariant
+		}
+		result.Records = append(result.Records, h)
+		if proto.Size(result) > 510<<10 {
+			result.Records = result.Records[:len(result.Records)-1]
+			result.NextPageToken = b.encode(token, prefix, p)
+			break
+		}
+		p.After = row.Key
+	}
+	return result, nil
+}
+func (b *Broker) ListDeadLetters(ctx context.Context, token string, req *pb.ListDeadLettersRequest) (*pb.ListDeadLettersResponse, error) {
+	a := b.auth(token)
+	if a.operator == "" || a.group != req.Subscription {
+		return nil, ErrDenied
+	}
+	prefix := "dead/" + component(req.Subscription) + "/"
+	p, err := b.decode(token, prefix, req.PageToken)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := b.page(ctx, prefix, p.After, req.PageSize, "")
+	if err != nil {
+		return nil, err
+	}
+	result := &pb.ListDeadLettersResponse{}
+	for _, row := range rows {
+		if len(result.DeadLetters) == pageSize(req.PageSize) {
+			result.NextPageToken = b.encode(token, prefix, p)
+			break
+		}
+		dl := new(pb.DeadLetter)
+		if json.Unmarshal(row.Value, dl) != nil {
+			return nil, errInvariant
+		}
+		result.DeadLetters = append(result.DeadLetters, dl)
+		p.After = row.Key
+	}
+	return result, nil
+}

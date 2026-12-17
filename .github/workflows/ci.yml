@@ -1,0 +1,110 @@
+name: CI
+
+on:
+  workflow_call:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GOTOOLCHAIN: local
+  GOWORK: "off"
+
+jobs:
+  verify:
+    name: Verify Go and Protobuf
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+
+      - uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6 # v1.7.0
+        with:
+          version: 1.72.0
+          setup_only: true
+
+      - name: Verify the schema and generated Go bindings
+        working-directory: pb
+        run: |
+          buf lint
+          buf format --diff --exit-code
+          buf generate --output "$RUNNER_TEMP/generated"
+          diff -ru flare "$RUNNER_TEMP/generated/flare"
+
+      - name: Check the complete Go module
+        run: |
+          go mod tidy -diff
+          go mod verify
+          go vet ./...
+          go test -race ./...
+          go build ./...
+
+  lean:
+    name: Verify Lean contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: formal
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Lean
+        run: |
+          version=$(sed -n 's|^leanprover/lean4:v\([0-9.]*\)$|\1|p' lean-toolchain)
+          test -n "$version"
+          archive="lean-$version-linux.tar.zst"
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "$RUNNER_TEMP/$archive" \
+            "https://github.com/leanprover/lean4/releases/download/v$version/$archive"
+          printf '%s  %s\n' 2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb \
+            "$RUNNER_TEMP/$archive" | sha256sum --check
+          tar --zstd -xf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/lean-$version-linux/bin" >> "$GITHUB_PATH"
+
+      - name: Reject proof placeholders and recheck each module
+        run: |
+          if grep -Enw 'sorry|sorryAx|admit|axiom' -- *.lean; then
+            echo "Remove placeholder proofs and custom axioms."
+            exit 1
+          fi
+          lake build
+          for module in Publication Dispatch Recovery Transport Flare; do
+            lake env leanchecker "$module"
+          done
+
+  hitch:
+    name: Verify the Flare image with three Hitch Stores
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+
+      - name: Run the public SDK against the server image and Hitch
+        env:
+          FLARE_TEST_IMAGE: flare:integration
+        run: |
+          docker build --tag "$FLARE_TEST_IMAGE" .
+          scripts/check-hitch.sh

@@ -1,0 +1,141 @@
+package broker
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"log/slog"
+	"sync"
+	"time"
+
+	pb "github.com/anaregdesign/flare/pb/flare/v1"
+	"github.com/anaregdesign/flare/server/internal/storage"
+	"google.golang.org/protobuf/encoding/protojson"
+)
+
+func (b *Broker) signal(s storage.Scope) {
+	select {
+	case b.wake[s] <- struct{}{}:
+	default:
+	}
+}
+
+func (b *Broker) Run(ctx context.Context) {
+	var workers sync.WaitGroup
+	workers.Go(func() {
+		for ctx.Err() == nil {
+			b.sweep(ctx)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Second):
+			}
+		}
+	})
+	for _, scope := range b.scopes {
+		workers.Go(func() {
+			owner := "flare-" + rand.Text()
+			delay := 250 * time.Millisecond
+			for ctx.Err() == nil {
+				err := b.process(ctx, scope, owner)
+				if ctx.Err() != nil {
+					return
+				}
+				if err == nil {
+					delay = 250 * time.Millisecond
+					continue
+				}
+				// Never log a storage or transport error with embedded message material.
+				slog.Warn("retrying transport", "topic", scope.Topic, "group", scope.Group, "partition", scope.Partition, "delay", delay)
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(delay):
+				}
+				delay = min(4*time.Second, delay*2)
+			}
+		})
+	}
+	workers.Wait()
+}
+
+func (b *Broker) process(ctx context.Context, s storage.Scope, owner string) error {
+	f, err := b.store.Receive(ctx, s, owner)
+	if err != nil {
+		return err
+	}
+	done, err := b.bind(ctx, s, f)
+	if err != nil {
+		return err
+	}
+	r := b.routes[s.Group]
+	l := normal
+	if s.Topic == r.retry {
+		l = redrive
+	}
+	for !done {
+		c, err := cursorFor(b.transaction(ctx), s)
+		if err != nil {
+			return err
+		}
+		if c.Next > f.Offset {
+			break
+		}
+		if c.Next != f.Offset || c.ID == "" {
+			return errInvariant
+		}
+		if r.push != nil {
+			claim, err := b.reserve(ctx, r, l, s.Partition, owner, &f)
+			if err != nil {
+				return err
+			}
+			if claim != nil {
+				if err = b.send(ctx, r, claim); err != nil && !errors.Is(err, ErrStale) {
+					return err
+				}
+				continue
+			}
+		}
+		// Wake promptly for local completions. Periodically recheck KV for
+		// settlements committed by another instance or a lost notification.
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-b.wake[s]:
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+	if err = b.store.Ack(ctx, s, owner, f.Token); err != nil {
+		info, inspectErr := b.store.Inspect(ctx, s)
+		if inspectErr == nil && info.Next > f.Offset {
+			return nil
+		}
+		return err
+	}
+	return nil
+}
+
+func (b *Broker) send(ctx context.Context, r route, res *reservation) error {
+	body, err := (protojson.MarshalOptions{EmitDefaultValues: true}).Marshal(res.delivery)
+	if err != nil || len(body) > 512<<10 {
+		return errInvariant
+	}
+	remaining := res.delivery.Deadline - b.now()
+	if remaining <= 0 {
+		return ErrStale
+	}
+	sendCtx, cancel := context.WithTimeout(ctx, time.Duration(remaining)*time.Millisecond)
+	status, sendErr := r.push.Send(sendCtx, body)
+	cancel()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	o := outcome{receipt: res.receipt, nonce: res.nonce, status: uint32(status)}
+	if status == 0 || sendErr != nil && status >= 200 && status < 300 {
+		o.reason = pb.Reason_REASON_TRANSPORT_UNKNOWN
+	} else if status < 200 || status >= 300 {
+		o.reason = pb.Reason_REASON_HTTP_REJECTED
+	}
+	_, err = b.settle(ctx, r, o)
+	return err
+}
