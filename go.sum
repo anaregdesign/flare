@@ -4,10 +4,10 @@ cloud.google.com/go/compute/metadata v0.10.0 h1:pyKMUQSwchgkIBBJGdILqQbs/BNJXqwS
 cloud.google.com/go/compute/metadata v0.10.0/go.mod h1:rGFHRrIif570kSibjFTMbt6/4/tzgJWFGI/HVol4GIk=
 connectrpc.com/connect v1.21.1 h1:h2kacdlzXpZU2OQFSv98xkjYXNUSr/ptxmGVbS/+CRM=
 connectrpc.com/connect v1.21.1/go.mod h1:fhMcVJ5w6r/yTYhnkEbW6+sIF7OZ5Ay7KYgmfebh2ek=
-github.com/anaregdesign/hitch/pb v0.13.0 h1:dt6jCVRqRsuhGpspa56a6XKGOLlyw+xoL8KHCzxLmoQ=
-github.com/anaregdesign/hitch/pb v0.13.0/go.mod h1:jWRoTGclqRVhKSSPHyC8U7AGAilw/7ywOIfnaIjT+Rc=
-github.com/anaregdesign/hitch/sdk v0.13.0 h1:3El06csjVTxRHpRfe89O9CY86SfJT67p5aWXUKQU7Ak=
-github.com/anaregdesign/hitch/sdk v0.13.0/go.mod h1:4eWym5ypsouWmbarCBQVTAUIdYpWUeAcTJGVMME2jjM=
+github.com/anaregdesign/hitch/pb v0.14.0 h1:REwWuYuP4I51PN+aMvRhDlOuUjGeUxAgEEhw4VK8rtk=
+github.com/anaregdesign/hitch/pb v0.14.0/go.mod h1:jWRoTGclqRVhKSSPHyC8U7AGAilw/7ywOIfnaIjT+Rc=
+github.com/anaregdesign/hitch/sdk v0.14.0 h1:nEAZe4VHxQ3n7AsTAZ608lp1hH5EQR1sBhF9faiCN9E=
+github.com/anaregdesign/hitch/sdk v0.14.0/go.mod h1:XJrHP1LkqQ22Hie+QTA/PxCt6mCPgLInsuQxZQ14owg=
 github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=
 github.com/cespare/xxhash/v2 v2.3.0/go.mod h1:VGX0DQ3Q6kWi7AoAeZDth3/j3BFtOZR5XLFGgcrjCOs=
 github.com/felixge/httpsnoop v1.1.0 h1:3YtUj32ZZkqZtt3sZZsClsymw/QDuVfpNhoA31zeORc=
