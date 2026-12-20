@@ -26,12 +26,12 @@ and discard. It removes the temporary cluster and credentials at exit.
 See the [configuration guide](docs/configuration.md) for setup with your
 own cluster, TLS, roles and Push endpoints.
 
-## Install v0.0.0
+## Install v0.1.0
 
 ```sh
-go get github.com/anaregdesign/flare/sdk@v0.0.0
-go install github.com/anaregdesign/flare/server/cmd/flare@v0.0.0
-docker pull ghcr.io/anaregdesign/flare:v0.0.0
+go get github.com/anaregdesign/flare/sdk@v0.1.0
+go install github.com/anaregdesign/flare/server/cmd/flare@v0.1.0
+docker pull ghcr.io/anaregdesign/flare:v0.1.0
 ```
 
 The SDK, Protobuf bindings and Server share a root Go module and release
