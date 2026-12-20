@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"sync"
 	"time"
 
 	pb "github.com/anaregdesign/flare/pb/flare/v1"
@@ -94,16 +95,18 @@ type manifest struct {
 	SigningKey, Incarnation, Topology []byte
 }
 type Broker struct {
-	metrics   *brokerMetrics
-	store     storage.Store
-	routes    map[string]route
-	topics    map[string][]string
-	grants    map[[32]byte]access
-	scopes    []storage.Scope
-	meta      manifest
-	now       func() int64
-	wake      map[storage.Scope]chan struct{}
-	pullReady map[storage.Scope]chan struct{}
+	metrics     *brokerMetrics
+	store       storage.Store
+	routes      map[string]route
+	topics      map[string][]string
+	grants      map[[32]byte]access
+	scopes      []storage.Scope
+	meta        manifest
+	now         func() int64
+	wake        map[storage.Scope]chan struct{}
+	pullReady   map[storage.Scope]chan struct{}
+	publishGate [256]chan struct{}
+	binding     sync.Map // publication ID -> channel closed when the first local bind returns
 }
 
 func (b *Broker) grant(token string, a access) error {
@@ -122,6 +125,9 @@ func New(ctx context.Context, store storage.Store, topics []Topic) (*Broker, err
 		grants: map[[32]byte]access{}, now: func() int64 { return time.Now().UnixMilli() },
 		wake:      make(map[storage.Scope]chan struct{}),
 		pullReady: make(map[storage.Scope]chan struct{}),
+	}
+	for i := range b.publishGate {
+		b.publishGate[i] = make(chan struct{}, 1)
 	}
 	seen := map[string]bool{}
 	var layout []string

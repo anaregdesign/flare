@@ -55,8 +55,28 @@ before publishing an image.
 | Buf lint, format and regeneration diff | Generated Go messages and Connect handlers match the [wire schema](../pb/proto/flare/v1/flare.proto). |
 | [Image integration](../scripts/check-hitch.sh) | A public SDK client talks to the actual Server with three Hitch voters, a loopback Push endpoint, a Server restart, autonomous lease expiry, multiple dead letters, redrive and discard. This runs separately from the unit tests. |
 | [Metrics](metrics.md) | Go tests check scrape authorization, label bounds, admission pressure, saved outcomes, Pull timing and queue freshness. Image integration parses the authenticated scrape. Sampling and latency are outside the Lean model. |
-| [API benchmarks](benchmarks.md) | CI exercises all broker scenarios once. The SDK performance run with three Hitch voters is opt-in. Timings depend on workload and environment. |
+| [API benchmarks](benchmarks.md) | CI exercises every broker scenario once and checks the SDK fan-out and four-partition backlog workloads with small counts. Timings have no pass threshold. Run repeated measurements separately. |
 | [Subscriber tests](../examples) | A local SMTP sink and simulated Jobs API check dispatch and error handling without sending real mail or running a cloud Job. |
+
+### Local coordination and guarded writes
+
+[Publish tests](../server/internal/broker/publish_test.go) cover cancellation
+while waiting on a bucket, independent buckets, a competing replica and
+overlapping Group bindings. A local wait for the first binding is capped at
+200 ms. Even a woken Group reads its own cursor and checks the shared descriptor
+before creating a new row. Normal binding uses an absence guard on the row.
+Redrive still reads and validates the queued lifecycle.
+
+[Settlement tests](../server/internal/broker/lifecycle_test.go) exercise
+concurrent identical replies at the lease boundary and a changed payload
+revision. A fresh Pull decision requires the saved result to be absent.
+Success deletes the exact body revision guarded at reservation. A replay
+still verifies its caller and reads the saved decision.
+[Push worker tests](../server/internal/broker/worker_test.go) advance virtual
+time through retries and lost replies. A confirmed settlement for the same
+frame supplies the durable prefix for native ACK. A late HTTP response, an
+uncertain Apply and a wake signal cannot supply that evidence. These tests
+check implementation details outside the Lean model.
 
 ## Assumptions and limits
 

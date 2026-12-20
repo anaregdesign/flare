@@ -25,7 +25,8 @@ Read and replay cases reuse prepared state. Pull starts with a bound head.
 | --- | --- |
 | Publish | New and duplicate 1 KiB or 256 KiB messages, and a 64-byte ID with 1 KiB data |
 | Pull | 1 KiB and 256 KiB deliveries |
-| Ack, Discard | First decision and saved result |
+| Ack | First decision and saved result for 1 KiB and 256 KiB messages |
+| Discard | First decision and saved result |
 | Nack | First and fifth failures, each with replay |
 | GetProgress | Active lease and settled head awaiting native ACK |
 | GetEvent | 1, 16 and 48 Subscriptions, pending or bound, lookup by publication or original event ID |
@@ -36,7 +37,11 @@ Read and replay cases reuse prepared state. Pull starts with a bound head.
 
 Read `ns/op`, `B/op` and `allocs/op` along with nonzero logical Store calls
 (`get/op`, `scan/op`, `inspect/op`, `apply/op`) and `write-keys/op` (puts
-plus deletes submitted). A duplicate Publish still updates its bucket clock.
+plus deletes submitted). `get-bytes/op` sums the lengths of values returned
+by Get, excluding keys, revisions, Scan results and wire overhead. A missing
+key contributes one Get and zero bytes. Compare Ack across payload sizes to
+detect a second body fetch. An active attempt carries the body revision
+needed for guarded deletion. A duplicate Publish still updates its bucket clock.
 The in-memory Store copies writes and scans and sorts a map. Its timings
 include those costs and exclude network traffic, durability and real backoff.
 Compare runs of a single workload. Use the median across repeats and inspect
@@ -62,3 +67,6 @@ Run the [three-Store scenarios](live-benchmarks.md) with Docker to include
 Connect, a Flare Server, actual Hitch operations, HTTP Push, long polls and
 retry delays. The harness reads [Prometheus metrics](metrics.md) between
 phases to separate RPC storage calls from worker activity and polling time.
+Compare concurrent retries of the same producer ID with distinct messages,
+measure the effect of a rejected Push on both Groups, or prefill the same
+number of messages and drain them over one or four partitions.
