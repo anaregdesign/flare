@@ -8,11 +8,11 @@ The target **Job** is a separate resource.
 1. From the repository root, run `go test ./examples/cloudrun` and build the
    receiver with `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o receiver ./examples/cloudrun`.
    Use the binary as the entrypoint of a nonroot Linux container with CA roots.
-2. Set `FLARE_TOPIC=jobs`, `FLARE_SUBSCRIPTION=reports`,
+2. Set `WHISTLE_TOPIC=jobs`, `WHISTLE_SUBSCRIPTION=reports`,
    `JOB_NAME=projects/PROJECT/locations/REGION/jobs/JOB` and
    `JOB_CONTAINER=worker` on the service. Replace the Job path and container
    name with those of an existing Job. Cloud Run supplies `PORT` and `K_SERVICE`.
-3. Grant only the Flare sender service account `roles/run.invoker` on the
+3. Grant only the Whistle sender service account `roles/run.invoker` on the
    receiver. For the Subscription's Push endpoint use the service URL with
    `/dispatch` appended. Set the Google ID token audience to the canonical
    service URL without that path.
@@ -23,7 +23,7 @@ The target **Job** is a separate resource.
    from Application Default Credentials.
 
 The receiver invokes [jobs.run](https://docs.cloud.google.com/run/docs/reference/rest/v2/projects.locations.jobs/run)
-with only `FLARE_PUBLICATION_ID` and `FLARE_SUBSCRIPTION` as container environment
+with only `WHISTLE_PUBLICATION_ID` and `WHISTLE_SUBSCRIPTION` as container environment
 overrides. The Job should resolve these references against application state
 and guard its effect with a durable idempotency record. Neither the message
 body nor arbitrary metadata is passed into the Job.

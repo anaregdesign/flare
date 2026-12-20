@@ -1,7 +1,7 @@
-name = "flare"
-defaultTargets = ["Flare"]
+name = "whistle"
+defaultTargets = ["Whistle"]
 
 [[lean_lib]]
-name = "Flare"
-roots = ["Flare", "Publication", "Dispatch", "Transport", "Recovery"]
+name = "Whistle"
+roots = ["Whistle", "Publication", "Dispatch", "Transport", "Recovery"]
 leanOptions = { warningAsError = true }

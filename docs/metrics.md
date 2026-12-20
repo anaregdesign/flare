@@ -1,6 +1,6 @@
-# Monitor Flare with Prometheus
+# Monitor Whistle with Prometheus
 
-Set `FLARE_METRICS_TOKEN_FILE=/run/flare/metrics` and restart the Server.
+Set `WHISTLE_METRICS_TOKEN_FILE=/run/whistle/metrics` and restart the Server.
 Provision a distinct [bearer credential](configuration.md#topics-and-credentials)
 for Prometheus. Mount the same value in Prometheus. This enables `GET /metrics`
 on the API listener. Without the file setting the route returns 404 and no
@@ -16,17 +16,17 @@ metrics and makes no Hitch calls.
 
 ```yaml
 scrape_configs:
-  - job_name: flare
+  - job_name: whistle
     scheme: https
     metrics_path: /metrics
     scrape_interval: 15s
     authorization:
       type: Bearer
-      credentials_file: /etc/prometheus/secrets/flare
+      credentials_file: /etc/prometheus/secrets/whistle
     tls_config:
-      ca_file: /etc/prometheus/ca/flare.pem
+      ca_file: /etc/prometheus/ca/whistle.pem
     static_configs:
-      - targets: ["flare-1.example.com:8443", "flare-2.example.com:8443"]
+      - targets: ["whistle-1.example.com:8443", "whistle-2.example.com:8443"]
 ```
 
 The [example alerts](../deploy/prometheus/alerts.yml) cover scrape failure,
@@ -41,13 +41,13 @@ consecutive samples with lag can refer to different offsets. Confirm whether
 
 | Metric | Labels | Meaning |
 | --- | --- | --- |
-| `flare_rpc_requests_total` | `method, code` | Completed unary handlers, including authentication failures and saved replies. Code is `ok` or a Connect code. |
-| `flare_rpc_duration_seconds` | `method` | Handler histogram from decoded request to result, including polling. |
-| `flare_admission_in_flight`, `flare_admission_capacity` | `pool` | Current occupancy and limit across decoding, handling and response writing. |
-| `flare_admission_rejections_total` | `pool` | Requests rejected with HTTP 503 before decoding. Pools are `calls`, `pull`, `settlements` and `operations`. |
-| `flare_storage_operations_total` | `source, operation, result` | Broker calls returning `ok`, `conflict`, `unknown`, `full`, `deadline_exceeded`, `canceled` or `error`. |
-| `flare_storage_operation_duration_seconds` | `source, operation` | Histogram of elapsed time for `get`, `scan`, `apply`, `inspect`, `receive` or `ack`. |
-| `flare_storage_mutations_total` | `source` | Keys put or deleted in confirmed successful Apply calls. |
+| `whistle_rpc_requests_total` | `method, code` | Completed unary handlers, including authentication failures and saved replies. Code is `ok` or a Connect code. |
+| `whistle_rpc_duration_seconds` | `method` | Handler histogram from decoded request to result, including polling. |
+| `whistle_admission_in_flight`, `whistle_admission_capacity` | `pool` | Current occupancy and limit across decoding, handling and response writing. |
+| `whistle_admission_rejections_total` | `pool` | Requests rejected with HTTP 503 before decoding. Pools are `calls`, `pull`, `settlements` and `operations`. |
+| `whistle_storage_operations_total` | `source, operation, result` | Broker calls returning `ok`, `conflict`, `unknown`, `full`, `deadline_exceeded`, `canceled` or `error`. |
+| `whistle_storage_operation_duration_seconds` | `source, operation` | Histogram of elapsed time for `get`, `scan`, `apply`, `inspect`, `receive` or `ack`. |
+| `whistle_storage_mutations_total` | `source` | Keys put or deleted in confirmed successful Apply calls. |
 
 Method names come from generated handlers. A source is an RPC method or
 `background` for bootstrap, sampling, periodic publications, maintenance and transport workers.
@@ -70,11 +70,11 @@ Compare p95 handler latency in seconds and error rates by method. Separate
 Pull from other RPCs because idle calls can wait 15 seconds.
 
 ```promql
-histogram_quantile(0.95, sum by (le, method) (rate(flare_rpc_duration_seconds_bucket[5m])))
+histogram_quantile(0.95, sum by (le, method) (rate(whistle_rpc_duration_seconds_bucket[5m])))
 ```
 
 ```promql
-sum by (method, code) (rate(flare_rpc_requests_total{code!="ok"}[5m]))
+sum by (method, code) (rate(whistle_rpc_requests_total{code!="ok"}[5m]))
 ```
 
 Check mean storage calls per GetEvent, then identify which operations account
@@ -82,13 +82,13 @@ for time. An increase in calls with stable individual latency suggests more
 work per lookup. Inspect fan-out and pre-relay traffic.
 
 ```promql
-sum by (operation) (rate(flare_storage_operations_total{source="GetEvent"}[5m]))
-/ scalar(sum(rate(flare_rpc_requests_total{method="GetEvent"}[5m])))
+sum by (operation) (rate(whistle_storage_operations_total{source="GetEvent"}[5m]))
+/ scalar(sum(rate(whistle_rpc_requests_total{method="GetEvent"}[5m])))
 ```
 
 ```promql
-sum by (source, operation) (rate(flare_storage_operation_duration_seconds_sum{source!="background"}[5m]))
-/ sum by (source, operation) (rate(flare_storage_operation_duration_seconds_count{source!="background"}[5m]))
+sum by (source, operation) (rate(whistle_storage_operation_duration_seconds_sum{source!="background"}[5m]))
+/ sum by (source, operation) (rate(whistle_storage_operation_duration_seconds_count{source!="background"}[5m]))
 ```
 
 Inspect uncertain, capacity-limited and conflicting Apply results. Conflicts
@@ -96,5 +96,5 @@ can be retried inside one RPC. For unknown outcomes, reconcile the original
 operation using the [API contract](specification.md) before taking action.
 
 ```promql
-sum by (source, result) (rate(flare_storage_operations_total{operation="apply",result!="ok"}[5m]))
+sum by (source, result) (rate(whistle_storage_operations_total{operation="apply",result!="ok"}[5m]))
 ```

@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	pb "github.com/anaregdesign/flare/pb/flare/v1"
+	pb "github.com/anaregdesign/whistle/pb/whistle/v1"
 )
 
-const tickType = "flare.tick.v1"
+const tickType = "whistle.tick.v1"
 const tickPrefix = tickType + "/"
 
 func ValidTickInterval(d time.Duration) bool {
@@ -27,7 +27,7 @@ func (a access) tickMessage(startMS int64) *pb.Message {
 	seconds := int64(a.tickInterval / time.Second)
 	return &pb.Message{
 		Topic: a.publisher, Id: fmt.Sprintf("%s%d/%d", tickPrefix, seconds, startMS/1000),
-		Source: "flare", Type: tickType, ContentType: "application/json",
+		Source: "whistle", Type: tickType, ContentType: "application/json",
 		Data: fmt.Appendf(nil, `{"interval_seconds":%d,"slot_start_ms":%d}`, seconds, startMS),
 	}
 }

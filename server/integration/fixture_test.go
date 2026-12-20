@@ -1,4 +1,4 @@
-// Package integration exercises the Flare binary with the public Go SDK
+// Package integration exercises the Whistle binary with the public Go SDK
 // against three fresh Hitch voters started by scripts/check-hitch.sh.
 package integration
 
@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anaregdesign/flare/sdk"
+	"github.com/anaregdesign/whistle/sdk"
 )
 
 const address = "http://127.0.0.1:8080"
@@ -88,7 +88,7 @@ func newFixture(t *testing.T) *fixture {
 			{"name":"push","redrive_topic":"retry-push","operators":[{"name":"push-admin","token_file":"%[1]s/push-operator"}],"push":{"endpoint":"%[2]s","token_file":"%[1]s/push"}}
 		]}]`, dir, sub.URL)
 	f.metricsToken = token("metrics")
-	f.env = append(os.Environ(), "FLARE_TOPICS="+config, "FLARE_METRICS_TOKEN_FILE="+filepath.Join(dir, "metrics"))
+	f.env = append(os.Environ(), "WHISTLE_TOPICS="+config, "WHISTLE_METRICS_TOKEN_FILE="+filepath.Join(dir, "metrics"))
 	t.Cleanup(f.stop)
 	return f
 }
@@ -106,7 +106,7 @@ func (f *fixture) start() {
 	probe := &http.Client{Timeout: 3 * time.Second}
 	for time.Now().Before(deadline) {
 		if f.cmd == nil {
-			f.cmd = exec.Command("/flare")
+			f.cmd = exec.Command("/whistle")
 			f.cmd.Env = f.env
 			f.cmd.Stdout, f.cmd.Stderr = os.Stdout, os.Stderr
 			if err := f.cmd.Start(); err != nil {
@@ -130,7 +130,7 @@ func (f *fixture) start() {
 			}
 		}
 	}
-	f.t.Fatal("Flare did not become ready")
+	f.t.Fatal("Whistle did not become ready")
 }
 
 func (f *fixture) stop() {
@@ -142,12 +142,12 @@ func (f *fixture) stop() {
 	select {
 	case err := <-f.done:
 		if err != nil {
-			f.t.Errorf("Flare exited with %v", err)
+			f.t.Errorf("Whistle exited with %v", err)
 		}
 	case <-time.After(15 * time.Second):
 		_ = f.cmd.Process.Kill()
 		<-f.done
-		f.t.Error("Flare shutdown timed out")
+		f.t.Error("Whistle shutdown timed out")
 	}
 	f.cmd = nil
 }

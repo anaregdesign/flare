@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/anaregdesign/flare/sdk"
+	"github.com/anaregdesign/whistle/sdk"
 )
 
 var jobID = regexp.MustCompile(`^mail-[A-Za-z0-9_-]{1,59}$`)
@@ -44,7 +44,7 @@ func local(addr string) bool {
 func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	raw, err := os.ReadFile(os.Getenv("FLARE_TOKEN_FILE"))
+	raw, err := os.ReadFile(os.Getenv("WHISTLE_TOKEN_FILE"))
 	if err != nil {
 		return err
 	}
@@ -53,13 +53,13 @@ func run() error {
 		return errors.New("invalid token length")
 	}
 	mode := os.Getenv("MAIL_MODE")
-	topic := setting("FLARE_TOPIC", "jobs")
+	topic := setting("WHISTLE_TOPIC", "jobs")
 	if mode == "publish" {
 		id := os.Getenv("MAIL_JOB_ID")
 		if !jobID.MatchString(id) {
 			return errors.New("invalid mail reference")
 		}
-		client, err := sdk.NewClient(nil, setting("FLARE_URL", "http://127.0.0.1:8080"), token)
+		client, err := sdk.NewClient(nil, setting("WHISTLE_URL", "http://127.0.0.1:8080"), token)
 		if err != nil {
 			return err
 		}
@@ -76,13 +76,13 @@ func run() error {
 		return err
 	}
 	defer dir.Close()
-	w := &worker{topic: topic, subscription: setting("FLARE_SUBSCRIPTION", "mail"), dir: dir, smtp: setting("MAIL_SMTP_ADDR", "127.0.0.1:1025")}
+	w := &worker{topic: topic, subscription: setting("WHISTLE_SUBSCRIPTION", "mail"), dir: dir, smtp: setting("MAIL_SMTP_ADDR", "127.0.0.1:1025")}
 	if !local(w.smtp) {
 		return errors.New("local SMTP test sink required")
 	}
 	switch mode {
 	case "pull":
-		c, err := sdk.NewClient(nil, setting("FLARE_URL", "http://127.0.0.1:8080"), token)
+		c, err := sdk.NewClient(nil, setting("WHISTLE_URL", "http://127.0.0.1:8080"), token)
 		if err != nil {
 			return err
 		}

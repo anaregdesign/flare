@@ -2,28 +2,28 @@
 
 Run the [fixed-count workload](../server/integration/benchmark_test.go)
 from the repository root with Go, OpenSSL and local Docker Compose.
-The [runner](../scripts/check-hitch.sh) builds Flare and the test client,
+The [runner](../scripts/check-hitch.sh) builds Whistle and the test client,
 creates three fresh Hitch voters with temporary credentials, and removes
-the fixture and its volumes on exit. Without `FLARE_BENCH_N` it runs the
+the fixture and its volumes on exit. Without `WHISTLE_BENCH_N` it runs the
 usual integration test.
 
 ```bash
 set -o pipefail
 run=$(mktemp -d)
-FLARE_BENCH_N=32 FLARE_BENCH_DLQ_PAIRS=2 scripts/check-hitch.sh | tee "$run/log" &&
-  sed -n 's/^FLARE_BENCH //p' "$run/log" > "$run/results.jsonl"
+WHISTLE_BENCH_N=32 WHISTLE_BENCH_DLQ_PAIRS=2 scripts/check-hitch.sh | tee "$run/log" &&
+  sed -n 's/^WHISTLE_BENCH //p' "$run/log" > "$run/results.jsonl"
 ```
 
-Set `FLARE_BENCH_N` to 1–500 new messages **per fan-out scenario**.
-`FLARE_BENCH_DLQ_PAIRS` defaults to 1 and accepts 0–30. Each pair adds at least
+Set `WHISTLE_BENCH_N` to 1–500 new messages **per fan-out scenario**.
+`WHISTLE_BENCH_DLQ_PAIRS` defaults to 1 and accepts 0–30. Each pair adds at least
 30 seconds of retry delays. Use 0 for a faster run without DLQ coverage.
 The benchmark timeout is one hour. If the default Docker address pools are
 exhausted, set `HITCH_FIXTURE_SUBNET` to an unused private subnet.
 
 ## Workload
 
-One Flare process serves one Topic partition and two independent Groups.
-The Go SDK and HTTP Push receiver use loopback. Flare uses mTLS to the
+One Whistle process serves one Topic partition and two independent Groups.
+The Go SDK and HTTP Push receiver use loopback. Whistle uses mTLS to the
 three [Stores](../deploy/compose/compose.yaml). Each Publish RPC contains
 one Message. All four fan-out scenarios use deterministic pseudo-random
 payload bytes and distinct producer IDs. The worker drains each window
@@ -70,7 +70,7 @@ Publish requests as fan-out messages (`4 × N`).
   inspect `PublishToAck` when evaluating the control's additional cost.
 - `Storage` gives Prometheus count and elapsed-second deltas by
   `source.operation` across the phase and cursor checks. Calls refer to
-  the Flare storage interface. One Apply can involve several Hitch RPCs.
+  the Whistle storage interface. One Apply can involve several Hitch RPCs.
   `Mutations` counts keys written or deleted by confirmed Apply calls.
   Divide by the matching RPC count to compare work per request. Multiple
   variants of an RPC share one storage source. Background worker activity,

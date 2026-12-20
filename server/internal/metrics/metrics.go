@@ -1,4 +1,4 @@
-// Package metrics instruments one Flare process. The registry and its scrape
+// Package metrics instruments one Whistle process. The registry and its scrape
 // handler are private to the server, independent of prometheus.DefaultRegisterer.
 package metrics
 
@@ -36,14 +36,14 @@ func New(token string) *Metrics {
 		token:    sha256.Sum256([]byte("Bearer " + token)),
 		scrape:   promhttp.HandlerFor(reg, promhttp.HandlerOpts{MaxRequestsInFlight: 2}),
 		requests: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Name: "flare_rpc_requests_total", Help: "Completed unary handlers by method and Connect result before response serialization.",
+			Name: "whistle_rpc_requests_total", Help: "Completed unary handlers by method and Connect result before response serialization.",
 		}, []string{"method", "code"}),
 		duration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
-			Name: "flare_rpc_duration_seconds", Help: "Unary handler time including Pull wait, excluding wire encoding.",
+			Name: "whistle_rpc_duration_seconds", Help: "Unary handler time including Pull wait, excluding wire encoding.",
 			Buckets: []float64{.0001, .0005, .001, .0025, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10, 15, 20, 25},
 		}, []string{"method"}),
 		rejected: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Name: "flare_admission_rejections_total", Help: "HTTP 503 responses due to a full RPC admission pool.",
+			Name: "whistle_admission_rejections_total", Help: "HTTP 503 responses due to a full RPC admission pool.",
 		}, []string{"pool"}),
 	}
 	reg.MustRegister(m.requests, m.duration, m.rejected, collectors.NewGoCollector(),
@@ -70,10 +70,10 @@ func (m *Metrics) Pool(name string, slots <-chan struct{}) prometheus.Counter {
 	labels := prometheus.Labels{"pool": name}
 	m.Registry.MustRegister(
 		prometheus.NewGaugeFunc(prometheus.GaugeOpts{
-			Name: "flare_admission_in_flight", Help: "Occupied slots in this RPC admission pool.", ConstLabels: labels,
+			Name: "whistle_admission_in_flight", Help: "Occupied slots in this RPC admission pool.", ConstLabels: labels,
 		}, func() float64 { return float64(len(slots)) }),
 		prometheus.NewGaugeFunc(prometheus.GaugeOpts{
-			Name: "flare_admission_capacity", Help: "Maximum concurrent requests in this RPC admission pool.", ConstLabels: labels,
+			Name: "whistle_admission_capacity", Help: "Maximum concurrent requests in this RPC admission pool.", ConstLabels: labels,
 		}, func() float64 { return float64(cap(slots)) }),
 	)
 	return m.rejected.WithLabelValues(name)

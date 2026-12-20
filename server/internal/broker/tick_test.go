@@ -8,8 +8,8 @@ import (
 	"testing/synctest"
 	"time"
 
-	pb "github.com/anaregdesign/flare/pb/flare/v1"
-	"github.com/anaregdesign/flare/server/internal/storage"
+	pb "github.com/anaregdesign/whistle/pb/whistle/v1"
+	"github.com/anaregdesign/whistle/server/internal/storage"
 	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/protobuf/proto"
 )
@@ -69,8 +69,8 @@ func TestTickReplicasAndRestart(t *testing.T) {
 		}
 		f.bind("mail", normal)
 		d := f.pull("mail", normal)
-		want := &pb.Message{Topic: "jobs", Id: "flare.tick.v1/60/1699999980",
-			Type: "flare.tick.v1", Source: "flare", ContentType: "application/json",
+		want := &pb.Message{Topic: "jobs", Id: "whistle.tick.v1/60/1699999980",
+			Type: "whistle.tick.v1", Source: "whistle", ContentType: "application/json",
 			Data: []byte(`{"interval_seconds":60,"slot_start_ms":1699999980000}`)}
 		if !proto.Equal(d.Delivery.Message, want) {
 			t.Fatalf("unexpected tick: %v", d.Delivery.Message)
@@ -109,7 +109,7 @@ func TestTickSkipsMissedSlotsAndRecovers(t *testing.T) {
 			t.Fatal("unexpected backfill after clock jump")
 		}
 		f.bind("mail", normal)
-		if got := f.pull("mail", normal).Delivery.Message.Id; got != "flare.tick.v1/1/1700003600" {
+		if got := f.pull("mail", normal).Delivery.Message.Id; got != "whistle.tick.v1/1/1700003600" {
 			t.Fatalf("expected current slot, got %s", got)
 		}
 		clock.Add(-2000)

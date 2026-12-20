@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/anaregdesign/flare/server/internal/storage"
 	"github.com/anaregdesign/hitch/sdk"
+	"github.com/anaregdesign/whistle/server/internal/storage"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -22,7 +22,7 @@ type writeSpace struct {
 func (s *writeSpace) PrepareApply(_ context.Context, req *sdk.ApplyRequest) (*sdk.ApplyRequest, error) {
 	s.prepares++
 	s.prepared = proto.CloneOf(req)
-	s.prepared.Keyspace = "flare"
+	s.prepared.Keyspace = "whistle"
 	s.prepared.OperationId = []byte("operation")
 	return s.prepared, s.prepareErr
 }
@@ -54,7 +54,7 @@ func TestApplySingleGuardedDecision(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := &sdk.ApplyRequest{
-		Keyspace: "flare", OperationId: []byte("operation"),
+		Keyspace: "whistle", OperationId: []byte("operation"),
 		Checks: []*sdk.Check{
 			sdk.CheckRevision([]byte("check"), []byte("read")),
 			sdk.CheckAbsent([]byte("new")),

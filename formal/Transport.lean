@@ -1,6 +1,6 @@
 import Dispatch
 
-namespace Flare.Transport
+namespace Whistle.Transport
 
 /-!
 A fixed cluster and one coordinator principal. Each subscription to an
@@ -176,4 +176,4 @@ theorem group_isolation (groups : Scope → Cursor) (tail : Nat) (g other : Scop
     (different : other ≠ g) : runGroup groups tail g actions other = groups other := by
   simp [runGroup, different]
 
-end Flare.Transport
+end Whistle.Transport

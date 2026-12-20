@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	pb "github.com/anaregdesign/flare/pb/flare/v1"
-	"github.com/anaregdesign/flare/server/internal/storage"
+	pb "github.com/anaregdesign/whistle/pb/whistle/v1"
+	"github.com/anaregdesign/whistle/server/internal/storage"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 )
@@ -27,18 +27,18 @@ type brokerMetrics struct {
 func (b *Broker) EnableMetrics(reg prometheus.Registerer) {
 	f := promauto.With(reg)
 	counter := func(name, help string, labels ...string) *prometheus.CounterVec {
-		return f.NewCounterVec(prometheus.CounterOpts{Namespace: "flare", Name: name, Help: help}, labels)
+		return f.NewCounterVec(prometheus.CounterOpts{Namespace: "whistle", Name: name, Help: help}, labels)
 	}
 	gauge := func(name, help string, labels ...string) *prometheus.GaugeVec {
-		return f.NewGaugeVec(prometheus.GaugeOpts{Namespace: "flare", Name: name, Help: help}, labels)
+		return f.NewGaugeVec(prometheus.GaugeOpts{Namespace: "whistle", Name: name, Help: help}, labels)
 	}
 	scope := []string{"subscription", "lane", "partition"}
 	b.metrics = &brokerMetrics{
 		pullWaits: f.NewCounter(prometheus.CounterOpts{
-			Name: "flare_pull_waits_total", Help: "Completed pauses between Pull reservation attempts, including interrupted waits.",
+			Name: "whistle_pull_waits_total", Help: "Completed pauses between Pull reservation attempts, including interrupted waits.",
 		}),
 		pullWaitSeconds: f.NewCounter(prometheus.CounterOpts{
-			Name: "flare_pull_wait_seconds_total", Help: "Elapsed time in Pull polling pauses, including interrupted waits.",
+			Name: "whistle_pull_wait_seconds_total", Help: "Elapsed time in Pull polling pauses, including interrupted waits.",
 		}),
 		pullResponses:       counter("pull_responses_total", "Successful broker Pull results.", "result"),
 		publications:        counter("publications_total", "Confirmed Publish decisions.", "topic", "result"),
@@ -49,7 +49,7 @@ func (b *Broker) EnableMetrics(reg prometheus.Registerer) {
 		tickFailures:        counter("tick_publish_failures_total", "Periodic publications without a confirmed result.", "topic"),
 		maintenanceFailures: counter("maintenance_failures_total", "Failed maintenance scans and delayed work items.", "index"),
 		pushDuration: f.NewHistogramVec(prometheus.HistogramOpts{
-			Name: "flare_push_duration_seconds", Help: "Time in the HTTP Push sender, including credential acquisition.",
+			Name: "whistle_push_duration_seconds", Help: "Time in the HTTP Push sender, including credential acquisition.",
 			Buckets: []float64{.001, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10, 20, 30},
 		}, []string{"subscription", "result"}),
 		backlog:     gauge("queue_backlog", "Unsettled appended events.", scope...),

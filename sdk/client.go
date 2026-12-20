@@ -1,4 +1,4 @@
-// Package sdk publishes and receives Flare messages over Connect and decodes
+// Package sdk publishes and receives Whistle messages over Connect and decodes
 // HTTP Push deliveries. RPCs use the caller's context and are never retried by
 // the SDK.
 package sdk
@@ -14,13 +14,13 @@ import (
 	"strings"
 
 	"connectrpc.com/connect"
-	pb "github.com/anaregdesign/flare/pb/flare/v1"
-	pbconnect "github.com/anaregdesign/flare/pb/flare/v1/flarev1connect"
+	pb "github.com/anaregdesign/whistle/pb/whistle/v1"
+	pbconnect "github.com/anaregdesign/whistle/pb/whistle/v1/whistlev1connect"
 )
 
 // Client shares a transport and one role credential.
 type Client struct {
-	service pbconnect.FlareServiceClient
+	service pbconnect.WhistleServiceClient
 	token   string
 }
 
@@ -31,21 +31,21 @@ var bearerToken = regexp.MustCompile(`^[A-Za-z0-9._~+/-]+=*$`)
 // private copy of the client so credentials cannot be forwarded.
 func NewClient(httpClient *http.Client, baseURL, token string) (*Client, error) {
 	if len(token) > 4096 || !bearerToken.MatchString(token) {
-		return nil, errors.New("invalid Flare bearer token")
+		return nil, errors.New("invalid Whistle bearer token")
 	}
 	u, err := url.Parse(baseURL)
 	if err != nil || u.Hostname() == "" || u.User != nil || strings.ContainsAny(baseURL, "?#\\ \t\n\r") || strings.HasSuffix(u.Host, ":") {
-		return nil, errors.New("invalid Flare base URL")
+		return nil, errors.New("invalid Whistle base URL")
 	}
 	if u.Port() != "" {
 		if port, err := strconv.ParseUint(u.Port(), 10, 16); err != nil || port == 0 {
-			return nil, errors.New("invalid Flare port")
+			return nil, errors.New("invalid Whistle port")
 		}
 	}
 	if u.Scheme != "https" {
 		ip, err := netip.ParseAddr(u.Hostname())
 		if u.Scheme != "http" || err != nil || !ip.IsLoopback() {
-			return nil, errors.New("Flare requires HTTPS outside loopback")
+			return nil, errors.New("Whistle requires HTTPS outside loopback")
 		}
 	}
 	if httpClient == nil {
@@ -53,7 +53,7 @@ func NewClient(httpClient *http.Client, baseURL, token string) (*Client, error) 
 	}
 	client := *httpClient
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	service := pbconnect.NewFlareServiceClient(&client, baseURL,
+	service := pbconnect.NewWhistleServiceClient(&client, baseURL,
 		connect.WithReadMaxBytes(512<<10), connect.WithSendMaxBytes(512<<10))
 	return &Client{service: service, token: token}, nil
 }
@@ -82,7 +82,7 @@ func (c *Client) Publish(ctx context.Context, msg *Message) (*PublishResponse, e
 		return nil, err
 	}
 	if res.Topic != msg.Topic || res.Id != msg.Id || !opaqueID.MatchString(res.PublicationId) {
-		return nil, errors.New("invalid Flare publication receipt")
+		return nil, errors.New("invalid Whistle publication receipt")
 	}
 	return res, nil
 }
@@ -102,7 +102,7 @@ func (c *Client) Pull(ctx context.Context, subscription string, lane Lane, parti
 	if !validDelivery(d) || d.Subscription != subscription || d.Lane != lane || d.Partition != partition ||
 		r == nil || r.Subscription != subscription || r.Lane != lane || r.Partition != partition || r.Consumer != consumer ||
 		r.PublicationId != d.PublicationId || r.Cycle != d.Cycle || r.DeliveryId != d.DeliveryId || len(r.AckToken) != 32 {
-		return nil, errors.New("invalid Flare Pull response")
+		return nil, errors.New("invalid Whistle Pull response")
 	}
 	return res, nil
 }
@@ -133,7 +133,7 @@ func (c *Client) GetProgress(ctx context.Context, subscription string, lane Lane
 	if p.Subscription != subscription || p.Lane != lane || p.Partition != partition || partition >= p.Partitions ||
 		p.HitchNext > p.SettledNext || p.SettledNext > p.EndOffset || p.CleanupLag != p.SettledNext-p.HitchNext ||
 		p.CleanupLag > 1 || p.Backlog != p.EndOffset-p.SettledNext {
-		return nil, errors.New("invalid Flare GetProgress response")
+		return nil, errors.New("invalid Whistle GetProgress response")
 	}
 	return p, nil
 }

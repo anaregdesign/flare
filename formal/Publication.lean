@@ -1,4 +1,4 @@
-namespace Flare
+namespace Whistle
 
 structure Key where
   topic : Nat
@@ -317,4 +317,4 @@ theorem periodic_duplicate (s : Book) (v : Valid s) (e : Entry) (accepted : e âˆ
   simp [same, publish, tick, found, live]
 
 end Publication
-end Flare
+end Whistle

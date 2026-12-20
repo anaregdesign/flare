@@ -47,7 +47,7 @@ type serverStats struct {
 func (f *fixture) serverDelta(before serverStats) serverStats {
 	families := f.metrics()
 	result := serverStats{Storage: map[string]storageStats{}, Mutations: map[string]uint64{}}
-	for _, m := range families["flare_storage_mutations_total"].GetMetric() {
+	for _, m := range families["whistle_storage_mutations_total"].GetMetric() {
 		for _, l := range m.Label {
 			if l.GetName() == "source" {
 				if n := uint64(m.GetCounter().GetValue()) - before.Mutations[l.GetValue()]; n > 0 {
@@ -63,9 +63,9 @@ func (f *fixture) serverDelta(before serverStats) serverStats {
 		}
 		return samples[0].GetCounter().GetValue()
 	}
-	result.PullWaitSeconds = counter("flare_pull_wait_seconds_total") - before.PullWaitSeconds
-	result.PullWaits = uint64(counter("flare_pull_waits_total")) - before.PullWaits
-	for _, m := range families["flare_storage_operation_duration_seconds"].GetMetric() {
+	result.PullWaitSeconds = counter("whistle_pull_wait_seconds_total") - before.PullWaitSeconds
+	result.PullWaits = uint64(counter("whistle_pull_waits_total")) - before.PullWaits
+	for _, m := range families["whistle_storage_operation_duration_seconds"].GetMetric() {
 		var source, op string
 		for _, label := range m.Label {
 			switch label.GetName() {

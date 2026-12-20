@@ -11,8 +11,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/anaregdesign/flare/server/internal/hitchstore"
 	"github.com/anaregdesign/hitch/sdk"
+	"github.com/anaregdesign/whistle/server/internal/hitchstore"
 )
 
 // Keep field order, types and tags in sync with Hitch Store's

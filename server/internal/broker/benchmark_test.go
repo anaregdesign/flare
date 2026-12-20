@@ -9,12 +9,12 @@ import (
 	"strings"
 	"testing"
 
-	pb "github.com/anaregdesign/flare/pb/flare/v1"
-	"github.com/anaregdesign/flare/server/internal/storage"
+	pb "github.com/anaregdesign/whistle/pb/whistle/v1"
+	"github.com/anaregdesign/whistle/server/internal/storage"
 )
 
 // Count logical Store work per broker call, excluding fixture setup. These
-// counts describe the Flare / Store boundary, not disk operations or RPCs.
+// counts describe the Whistle / Store boundary, not disk operations or RPCs.
 type benchmarkStore struct {
 	*memoryStore
 	gets, scans, inspects, applies, writes int

@@ -10,7 +10,7 @@ COPY server/ ./server/
 ARG TARGETOS
 ARG TARGETARCH
 ENV GOOS=$TARGETOS GOARCH=$TARGETARCH
-RUN go build -mod=readonly -trimpath -buildvcs=false -o /rootfs/flare ./server/cmd/flare
+RUN go build -mod=readonly -trimpath -buildvcs=false -o /rootfs/whistle ./server/cmd/whistle
 
 # Ship notices for Go and the modules linked into the server.
 RUN set -eu; \
@@ -18,7 +18,7 @@ RUN set -eu; \
     mkdir -p "$licenses/go"; \
     cp "$(go env GOROOT)"/LICENSE "$(go env GOROOT)"/PATENTS "$licenses/go/"; \
     go list -mod=readonly -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Dir}}{{end}}{{end}}' \
-        ./server/cmd/flare > /tmp/modules; \
+        ./server/cmd/whistle > /tmp/modules; \
     sort -u /tmp/modules | while read -r module directory; do \
         [ -n "$module" ] || continue; \
         mkdir -p "$licenses/$module"; \
@@ -32,4 +32,4 @@ COPY --from=build /rootfs/ /
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 USER 65532:65532
 EXPOSE 8080
-ENTRYPOINT ["/flare"]
+ENTRYPOINT ["/whistle"]

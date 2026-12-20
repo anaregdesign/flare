@@ -1,4 +1,4 @@
-# Verification of the Flare design
+# Verification of the Whistle design
 
 The [contract](specification.md) is modeled by five Lean 4.36.0 modules.
 Run from the repository root with the pinned Lean toolchain.
@@ -6,7 +6,7 @@ Run from the repository root with the pinned Lean toolchain.
 ```sh
 cd formal
 lake build
-for module in Publication Dispatch Recovery Transport Flare; do
+for module in Publication Dispatch Recovery Transport Whistle; do
   lake env leanchecker "$module" || exit 1
 done
 ```
@@ -22,7 +22,7 @@ aggregate. No placeholder proofs or custom axioms are used.
 | [Dispatch](../formal/Dispatch.lean) | `trace_safe`, `deadline`, `last_failure`, `terminal_immutable` | One cycle. Reservation numbers are contiguous, only an authorized outcome can close an attempt, expiry wins at equality, and the fifth failure settles as dead. |
 | [Recovery](../formal/Recovery.lean) | `coexist`, `pinned_trace`, `one_decision`, `handoff`, `bounded_trace`, `gc_only_resolved`, `retained_after_resolution` | Multiple entries coexist. Redrive or discard decides each open cycle at most once. The audit trail is append-only until logical GC. Unresolved payload and origin survive. A private obligation remains queued until receipt. |
 | [Transport](../formal/Transport.lean) | `only_settled_head_advances`, `resume_cleanup`, `last_ack_window`, `trace_safe`, `group_isolation` | Native single-event Hitch assignment, replay, lease expiry, cleanup and cursor safety on a protected, unfiltered log. |
-| [Flare](../formal/Flare.lean) | `aligned_trace`, `retirement_requires_evidence`, `no_resurrection`, `lost_reply`, `replacement_isolation`, `cleanup_lag` | Connects the dispatch and lifecycle projections at the guarded KV decision. With a matching physical head, retirement requires success or a held entry with five failures. A settled offset cannot reopen after history GC. |
+| [Whistle](../formal/Whistle.lean) | `aligned_trace`, `retirement_requires_evidence`, `no_resurrection`, `lost_reply`, `replacement_isolation`, `cleanup_lag` | Connects the dispatch and lifecycle projections at the guarded KV decision. With a matching physical head, retirement requires success or a held entry with five failures. A settled offset cannot reopen after history GC. |
 
 ## Boundary cases
 
@@ -34,7 +34,7 @@ the same slot and digest while the bucket clock remains within the live
 deduplication window. The proofs distinguish timer sampling from admission.
 They assume the encoder and clock and do not prove that a timer fires.
 
-The executable proofs in Flare.lean cover HTTP 503 at seconds 0, 1, 3,
+The executable proofs in Whistle.lean cover HTTP 503 at seconds 0, 1, 3,
 7 and 15. The fifth failure leaves ten history records, one reservation and
 one closing record per attempt. The operator redrives at second 16. A new
 Hitch event arrives at 17, a new attempt starts at 18 and the old reply at
@@ -61,7 +61,7 @@ before publishing an image.
 | `go test -race ./...` | [Broker tests](../server/internal/broker) exercise concurrent reservations, ambiguous Apply outcomes, stale receipts, retry boundaries, competing operator actions, scope isolation and cleanup after history expiry. Time advances through an injected clock for the 7-day and 30-day boundaries. Virtual time also covers local bind notifications, remote progress, interrupted waits and retry scheduling. |
 | Query tests | [GetEvent tests](../server/internal/broker/query_test.go) interleave descriptor reads with expiry and binding. [History page tests](../server/internal/broker/history_page_test.go) compare the chosen prefix with full Protobuf serialization at length and token boundaries. |
 | Periodic publication | [Configuration](../server/internal/config/policy_test.go) and [broker](../server/internal/broker/tick_test.go) tests cover opt-in, bounds, reserved IDs, grant scope, exact wire fields, a lost reply, shared replica state, restart, clock jumps, capacity failure and shutdown. [TestHitch](../server/integration/hitch_test.go) checks matching Pull and authenticated Push deliveries for two slots. |
-| Buf lint, format and regeneration diff | Generated Go messages and Connect handlers match the [wire schema](../pb/proto/flare/v1/flare.proto). |
+| Buf lint, format and regeneration diff | Generated Go messages and Connect handlers match the [wire schema](../pb/proto/whistle/v1/whistle.proto). |
 | [Image integration](../scripts/check-hitch.sh) | A public SDK client talks to the actual Server with three Hitch voters, a loopback Push endpoint, a Server restart, autonomous lease expiry, multiple dead letters, redrive and discard. This runs separately from the unit tests. |
 | [Metrics](metrics.md) | Go tests check scrape authorization, label bounds, admission pressure, saved outcomes, Pull timing and queue freshness. Image integration parses the authenticated scrape. Sampling and latency are outside the Lean model. |
 | [API benchmarks](benchmarks.md) | CI exercises all broker scenarios once. The SDK performance run with three Hitch voters is opt-in. Timings depend on workload and environment. |

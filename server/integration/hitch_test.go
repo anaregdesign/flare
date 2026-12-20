@@ -10,12 +10,12 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	"github.com/anaregdesign/flare/sdk"
+	"github.com/anaregdesign/whistle/sdk"
 	"google.golang.org/protobuf/proto"
 )
 
 func TestHitch(t *testing.T) {
-	if os.Getenv("FLARE_INTEGRATION") != "1" {
+	if os.Getenv("WHISTLE_INTEGRATION") != "1" {
 		t.Skip("requires scripts/check-hitch.sh")
 	}
 	ctx := t.Context()
@@ -34,7 +34,7 @@ func TestHitch(t *testing.T) {
 	}
 	f.checkDuplicate(first, pub)
 	scrape := f.metrics()
-	for _, name := range []string{"flare_rpc_requests_total", "flare_storage_operations_total", "flare_publications_total", "flare_queue_sample_timestamp_seconds"} {
+	for _, name := range []string{"whistle_rpc_requests_total", "whistle_storage_operations_total", "whistle_publications_total", "whistle_queue_sample_timestamp_seconds"} {
 		if len(scrape[name].GetMetric()) == 0 {
 			t.Fatalf("missing %s after Publish", name)
 		}
@@ -120,7 +120,7 @@ func TestHitch(t *testing.T) {
 	t.Log("enable periodic ticks and observe authenticated Push and Pull without a publisher")
 	f.stop()
 	for i, env := range f.env {
-		if strings.HasPrefix(env, "FLARE_TOPICS=") {
+		if strings.HasPrefix(env, "WHISTLE_TOPICS=") {
 			f.env[i] = strings.Replace(env, `"name":"jobs"`, `"name":"jobs","tick_interval":"2s"`, 1)
 		}
 	}
@@ -136,10 +136,10 @@ func TestHitch(t *testing.T) {
 			Interval int64 `json:"interval_seconds"`
 			Slot     int64 `json:"slot_start_ms"`
 		}
-		if m.Topic != "jobs" || m.Source != "flare" || m.Type != "flare.tick.v1" || m.ContentType != "application/json" ||
+		if m.Topic != "jobs" || m.Source != "whistle" || m.Type != "whistle.tick.v1" || m.ContentType != "application/json" ||
 			json.Unmarshal(m.Data, &tick) != nil || tick.Interval != 2 || tick.Slot%2000 != 0 ||
 			tick.Slot < start || tick.Slot > time.Now().UnixMilli() || tick.Slot == previous ||
-			m.Id != fmt.Sprintf("flare.tick.v1/2/%d", tick.Slot/1000) {
+			m.Id != fmt.Sprintf("whistle.tick.v1/2/%d", tick.Slot/1000) {
 			t.Fatalf("invalid periodic tick: %v", m)
 		}
 		previous = tick.Slot

@@ -7,8 +7,8 @@ import (
 	"testing/synctest"
 	"time"
 
-	pb "github.com/anaregdesign/flare/pb/flare/v1"
-	"github.com/anaregdesign/flare/server/internal/storage"
+	pb "github.com/anaregdesign/whistle/pb/whistle/v1"
+	"github.com/anaregdesign/whistle/server/internal/storage"
 	"github.com/prometheus/client_golang/prometheus"
 )
 

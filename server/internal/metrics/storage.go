@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/anaregdesign/flare/server/internal/storage"
+	"github.com/anaregdesign/whistle/server/internal/storage"
 	"github.com/prometheus/client_golang/prometheus"
 )
 
@@ -22,14 +22,14 @@ func (m *Metrics) Store(store storage.Store) storage.Store {
 	s := &measuredStore{
 		store: store,
 		calls: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Name: "flare_storage_operations_total", Help: "Completed storage calls by caller, operation and result.",
+			Name: "whistle_storage_operations_total", Help: "Completed storage calls by caller, operation and result.",
 		}, []string{"source", "operation", "result"}),
 		duration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
-			Name: "flare_storage_operation_duration_seconds", Help: "Storage call time including waits, retries and reconciliation.",
+			Name: "whistle_storage_operation_duration_seconds", Help: "Storage call time including waits, retries and reconciliation.",
 			Buckets: []float64{.0001, .0005, .001, .0025, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10, 30},
 		}, []string{"source", "operation"}),
 		writes: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Name: "flare_storage_mutations_total", Help: "Keys written or deleted by confirmed successful Apply calls.",
+			Name: "whistle_storage_mutations_total", Help: "Keys written or deleted by confirmed successful Apply calls.",
 		}, []string{"source"}),
 	}
 	m.Registry.MustRegister(s.calls, s.duration, s.writes)
