@@ -3,5 +3,5 @@ defaultTargets = ["Whistle"]
 
 [[lean_lib]]
 name = "Whistle"
-roots = ["Whistle", "Publication", "Dispatch", "Transport", "Recovery"]
+roots = ["Whistle", "Publication", "Dispatch", "Transport", "Recovery", "Schedule", "DeliveryPolicy", "Flow", "Settlement"]
 leanOptions = { warningAsError = true }

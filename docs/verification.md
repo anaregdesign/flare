@@ -1,18 +1,18 @@
 # Verification of the Whistle design
 
-The [contract](specification.md) is modeled by five Lean 4.36.0 modules.
+The [contract](specification.md) is modeled by nine Lean 4.36.0 modules.
 Run from the repository root with the pinned Lean toolchain.
 
 ```sh
 cd formal
 lake build
-for module in Publication Dispatch Recovery Transport Whistle; do
+for module in Publication Dispatch Recovery Transport Whistle Schedule DeliveryPolicy Flow Settlement; do
   lake env leanchecker "$module" || exit 1
 done
 ```
 
-Local build and module checks passed on 2026-12-20. The 82 theorem
-declarations include two private helpers. The 80 public theorems report
+Local build and module checks passed on 2026-12-20. The 136 theorem
+declarations include two private helpers. The 134 public theorems report
 only Lean's standard propext, Quot.sound and Classical.choice axioms in
 aggregate. No placeholder proofs or custom axioms are used.
 
@@ -23,6 +23,28 @@ aggregate. No placeholder proofs or custom axioms are used.
 | [Recovery](../formal/Recovery.lean) | `coexist`, `pinned_trace`, `one_decision`, `handoff`, `bounded_trace`, `gc_only_resolved`, `retained_after_resolution` | Multiple entries coexist. Redrive or discard decides each open cycle at most once. The audit trail is append-only until logical GC. Unresolved payload and origin survive. A private obligation remains queued until receipt. |
 | [Transport](../formal/Transport.lean) | `only_settled_head_advances`, `resume_cleanup`, `last_ack_window`, `trace_safe`, `group_isolation` | Native single-event Hitch assignment, replay, lease expiry, cleanup and cursor safety on a protected, unfiltered log. |
 | [Whistle](../formal/Whistle.lean) | `aligned_trace`, `retirement_requires_evidence`, `no_resurrection`, `lost_reply`, `replacement_isolation`, `cleanup_lag` | Connects the dispatch and lifecycle projections at the guarded KV decision. With a matching physical head, retirement requires success or a held entry with five failures. A settled offset cannot reopen after history GC. |
+| [Schedule](../formal/Schedule.lean) | `lookup_rollback`, `release_iff`, `expiry_wins`, `release_final`, `terminal_safe` | A live producer slot survives retries. Pending work can be released once. Cancellation and expiry cannot produce a new obligation. |
+| [DeliveryPolicy](../formal/DeliveryPolicy.lean) | `delay_bounds`, `retry_window`, `ttl_priority`, `extension_trace`, `stale_index`, `push_windows` | Arbitrary bounded policy, saved due time, exclusive TTL, receipt-bound extensions and distinct HTTP and settlement deadlines. |
+| [Flow](../formal/Flow.lean) | `trace_safe`, `one_release`, `expired_blocks`, `committed_control`, `stale_revision` | Serialized reservations across lanes, pause commands with bounded replay and exact active identities. |
+| [Settlement](../formal/Settlement.lean) | `trace`, `policy_agrees`, `expired_gate`, `physical_ack_requires_evidence` | Arbitrary attempt budget. Closes match openings, TTL takes priority at the gate and at closure, and physical progress requires evidence. |
+
+## Review iterations for Issue #22
+
+1. Applied the earlier five-failure example to a single-attempt policy,
+   a future publication followed by immediate work, and expiry at the
+   deadline. This exposed a fixed budget, head blocking and a missing
+   terminal disposition. The original Dispatch and Whistle proofs now
+   describe the default policy without TTL, extension or flow limits.
+2. Checked scheduling, retry and flow independently. Resolved the order
+   of pause, expiry, lease extension and command replay in the
+   [decision record](delivery-plan.md). A retained command must pass
+   authorization again. An uncertain commit can already consume capacity.
+3. Checked agreement between the policy and settlement decisions, including
+   equality at the final failure and the shared gate clock overtaking TTL.
+   Rebuilt all modules, checked compiled proofs and inspected dependencies
+   of every public theorem. These are separate projections. Identity
+   mapping, index completeness and atomic updates of the projected rows
+   remain obligations for the implementation and tests.
 
 ## Boundary cases
 
@@ -78,7 +100,8 @@ before publishing an image.
   identity. Authentication, nonce generation, token protection, exact
   saved-result serialization and physical key layouts need implementation
   tests.
-- Time uses monotone decision clocks, whole seconds and no overflow.
+- Time uses monotone decision clocks and no overflow. The original
+  projections use seconds and the four Issue #22 models use milliseconds.
   History collection models logical removal. Disk reclamation and page
   consistency require separate checks.
 - Operator authorization, eligibility for the chosen lane, ingress matching
