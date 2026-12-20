@@ -1,4 +1,4 @@
-# CI and release verification execute the actual /flare from this image.
+# CI and release verification execute the actual /whistle from this image.
 services:
   integration:
-    image: ${FLARE_TEST_IMAGE:?set an image with /flare}
+    image: ${WHISTLE_TEST_IMAGE:?set an image with /whistle}

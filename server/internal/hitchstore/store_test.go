@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/anaregdesign/flare/server/internal/storage"
 	"github.com/anaregdesign/hitch/sdk"
+	"github.com/anaregdesign/whistle/server/internal/storage"
 	"google.golang.org/protobuf/proto"
 )
 

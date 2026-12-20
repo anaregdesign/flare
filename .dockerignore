@@ -2,8 +2,8 @@
 !go.mod
 !go.sum
 !pb/
-!pb/flare/
-!pb/flare/**/*.go
+!pb/whistle/
+!pb/whistle/**/*.go
 !sdk/
 !sdk/**/*.go
 !server/

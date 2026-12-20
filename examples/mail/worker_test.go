@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anaregdesign/flare/sdk"
+	"github.com/anaregdesign/whistle/sdk"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
@@ -100,7 +100,7 @@ func TestPushToSMTP(t *testing.T) {
 		t.Fatal("expected authenticated SMTP delivery")
 	}
 	body := <-received
-	if !strings.Contains(body, "Message-ID: <mail-a@flare.invalid>") || !strings.Contains(body, "private text") {
+	if !strings.Contains(body, "Message-ID: <mail-a@whistle.invalid>") || !strings.Contains(body, "private text") {
 		t.Fatalf("unexpected mail content: %q", body)
 	}
 	listener.Close()

@@ -1,28 +1,28 @@
 [
   {
-    "keyspace": "flare",
+    "keyspace": "whistle",
     "id": "jobs",
     "partitions": 1,
-    "publishers": ["flare-fixture"],
-    "groups": {"pull": ["flare-fixture"], "push": ["flare-fixture"]},
+    "publishers": ["whistle-fixture"],
+    "groups": {"pull": ["whistle-fixture"], "push": ["whistle-fixture"]},
     "retention_bytes": 1048576,
     "retain_until_ack": true
   },
   {
-    "keyspace": "flare",
+    "keyspace": "whistle",
     "id": "retry-pull",
     "partitions": 1,
-    "publishers": ["flare-fixture"],
-    "groups": {"pull": ["flare-fixture"]},
+    "publishers": ["whistle-fixture"],
+    "groups": {"pull": ["whistle-fixture"]},
     "retention_bytes": 1048576,
     "retain_until_ack": true
   },
   {
-    "keyspace": "flare",
+    "keyspace": "whistle",
     "id": "retry-push",
     "partitions": 1,
-    "publishers": ["flare-fixture"],
-    "groups": {"push": ["flare-fixture"]},
+    "publishers": ["whistle-fixture"],
+    "groups": {"push": ["whistle-fixture"]},
     "retention_bytes": 1048576,
     "retain_until_ack": true
   }

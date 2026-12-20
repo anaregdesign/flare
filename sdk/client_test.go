@@ -10,9 +10,9 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
-	pb "github.com/anaregdesign/flare/pb/flare/v1"
-	pbconnect "github.com/anaregdesign/flare/pb/flare/v1/flarev1connect"
-	"github.com/anaregdesign/flare/sdk"
+	pb "github.com/anaregdesign/whistle/pb/whistle/v1"
+	pbconnect "github.com/anaregdesign/whistle/pb/whistle/v1/whistlev1connect"
+	"github.com/anaregdesign/whistle/sdk"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -40,7 +40,7 @@ func receiptForDelivery() *sdk.Receipt {
 }
 
 type service struct {
-	pbconnect.UnimplementedFlareServiceHandler
+	pbconnect.UnimplementedWhistleServiceHandler
 	t *testing.T
 }
 
@@ -82,7 +82,7 @@ func (s service) GetProgress(_ context.Context, req *connect.Request[pb.GetProgr
 }
 
 func TestClient(t *testing.T) {
-	_, handler := pbconnect.NewFlareServiceHandler(service{t: t})
+	_, handler := pbconnect.NewWhistleServiceHandler(service{t: t})
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer example" {
 			t.Errorf("missing token on %s", r.URL.Path)

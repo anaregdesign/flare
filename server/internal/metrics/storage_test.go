@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/anaregdesign/flare/server/internal/storage"
+	"github.com/anaregdesign/whistle/server/internal/storage"
 )
 
 type fakeStore struct {
@@ -49,18 +49,18 @@ func TestStorageMeasurements(t *testing.T) {
 		t.Fatalf("unexpected storage calls: %d", f.applies)
 	}
 	body := w.Body.String()
-	for _, s := range []string{"private", "secret", "payload", `flare_storage_mutations_total{source="background"}`} {
+	for _, s := range []string{"private", "secret", "payload", `whistle_storage_mutations_total{source="background"}`} {
 		if strings.Contains(body, s) {
 			t.Errorf("unexpected %q in metrics", s)
 		}
 	}
 	want := []string{
-		`flare_storage_mutations_total{source="Publish"} 2`,
-		`flare_storage_operations_total{operation="apply",result="ok",source="Publish"} 1`,
-		`flare_storage_operation_duration_seconds_count{operation="apply",source="background"} 6`,
+		`whistle_storage_mutations_total{source="Publish"} 2`,
+		`whistle_storage_operations_total{operation="apply",result="ok",source="Publish"} 1`,
+		`whistle_storage_operation_duration_seconds_count{operation="apply",source="background"} 6`,
 	}
 	for result := range failures {
-		want = append(want, fmt.Sprintf(`flare_storage_operations_total{operation="apply",result="%s",source="background"} 1`, result))
+		want = append(want, fmt.Sprintf(`whistle_storage_operations_total{operation="apply",result="%s",source="background"} 1`, result))
 	}
 	for _, s := range want {
 		if !strings.Contains(body, s+"\n") {

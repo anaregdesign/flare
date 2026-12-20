@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	pb "github.com/anaregdesign/flare/pb/flare/v1"
-	"github.com/anaregdesign/flare/server/internal/storage"
+	pb "github.com/anaregdesign/whistle/pb/whistle/v1"
+	"github.com/anaregdesign/whistle/server/internal/storage"
 )
 
 // Simulate atomic guarded writes and immediate relay to partition 1. Native
@@ -106,7 +106,7 @@ func (m *memoryStore) Apply(_ context.Context, c storage.Change) error {
 func (m *memoryStore) Inspect(_ context.Context, s storage.Scope) (storage.Progress, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	p := storage.Progress{Partitions: 2, Principals: []string{"flare"}, Incarnation: []byte(m.incarnation)}
+	p := storage.Progress{Partitions: 2, Principals: []string{"whistle"}, Incarnation: []byte(m.incarnation)}
 	if s.Partition == 1 {
 		p.Next, p.End = m.next[s], uint64(len(m.logs[s.Topic]))
 	}
@@ -153,7 +153,7 @@ func newFixture(t testing.TB, groups ...string) *fixture {
 	for _, name := range groups {
 		topic.Subscriptions = append(topic.Subscriptions, Subscription{
 			Name: name, PullToken: name + "-worker", HistoryToken: name + "-reader",
-			RedriveTopic: "retry-" + name, Principal: "flare", Partitions: 2,
+			RedriveTopic: "retry-" + name, Principal: "whistle", Partitions: 2,
 			Operators: []Operator{
 				{Name: "operator", Token: name + "-operator", ReadPayload: true, Discard: true},
 				{Name: "limited", Token: name + "-limited"},

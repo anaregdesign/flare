@@ -43,7 +43,7 @@ jobs:
           buf lint
           buf format --diff --exit-code
           buf generate --output "$RUNNER_TEMP/generated"
-          diff -ru flare "$RUNNER_TEMP/generated/flare"
+          diff -ru whistle "$RUNNER_TEMP/generated/whistle"
 
       - name: Check the complete Go module
         run: |
@@ -86,12 +86,12 @@ jobs:
             exit 1
           fi
           lake build
-          for module in Publication Dispatch Recovery Transport Flare; do
+          for module in Publication Dispatch Recovery Transport Whistle; do
             lake env leanchecker "$module"
           done
 
   hitch:
-    name: Verify the Flare image with three Hitch Stores
+    name: Verify the Whistle image with three Hitch Stores
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -105,7 +105,7 @@ jobs:
 
       - name: Run the public SDK against the server image and Hitch
         env:
-          FLARE_TEST_IMAGE: flare:integration
+          WHISTLE_TEST_IMAGE: whistle:integration
         run: |
-          docker build --tag "$FLARE_TEST_IMAGE" .
+          docker build --tag "$WHISTLE_TEST_IMAGE" .
           scripts/check-hitch.sh

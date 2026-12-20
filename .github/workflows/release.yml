@@ -44,7 +44,7 @@ jobs:
         run: |
           consumer=$(mktemp -d)
           cd "$consumer"
-          go mod init example.com/flare-consumer
+          go mod init example.com/whistle-consumer
           module="github.com/$GITHUB_REPOSITORY"
 
           # Check the new first-party module against this exact commit before
@@ -56,9 +56,9 @@ jobs:
           go get "$module/sdk@$GITHUB_REF_NAME"
           go build "$module/sdk"
           test "$(go list -m -f '{{.Version}}' "$module")" = "$GITHUB_REF_NAME"
-          GOBIN="$consumer/bin" go install "$module/server/cmd/flare@$GITHUB_REF_NAME"
-          if output=$(bin/flare unexpected 2>&1) || [[ "$output" != *'flare accepts no command-line arguments'* ]]; then
-            echo 'Installed flare binary did not reject an unexpected argument.'
+          GOBIN="$consumer/bin" go install "$module/server/cmd/whistle@$GITHUB_REF_NAME"
+          if output=$(bin/whistle unexpected 2>&1) || [[ "$output" != *'whistle accepts no command-line arguments'* ]]; then
+            echo 'Installed whistle binary did not reject an unexpected argument.'
             exit 1
           fi
 
@@ -123,7 +123,7 @@ jobs:
 
       - name: Exercise the published image against Hitch
         env:
-          FLARE_TEST_IMAGE: ${{ steps.check.outputs.pinned }}
+          WHISTLE_TEST_IMAGE: ${{ steps.check.outputs.pinned }}
         run: scripts/check-hitch.sh
 
   release:
@@ -145,10 +145,10 @@ jobs:
           fi
           docs="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME"
           {
-            printf 'Flare %s provides Hitch-backed Pub/Sub with Pull and Push subscriptions.\n\n' "$GITHUB_REF_NAME"
+            printf 'Whistle %s provides Hitch-backed Pub/Sub with Pull and Push subscriptions.\n\n' "$GITHUB_REF_NAME"
             printf '```sh\n'
             printf 'go get github.com/%s/sdk@%s\n' "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME"
-            printf 'go install github.com/%s/server/cmd/flare@%s\n' "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME"
+            printf 'go install github.com/%s/server/cmd/whistle@%s\n' "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME"
             printf 'docker pull %s\n```\n\n' "$IMAGE"
             printf 'Linux amd64 and arm64 image index\n\n    %s\n\n' "$PINNED"
             printf '[Setup](%s/README.md) · [Specification](%s/docs/specification.md) · [Verification](%s/docs/verification.md)\n' "$docs" "$docs" "$docs"

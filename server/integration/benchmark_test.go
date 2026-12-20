@@ -11,15 +11,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anaregdesign/flare/sdk"
+	"github.com/anaregdesign/whistle/sdk"
 	"google.golang.org/protobuf/proto"
 )
 
 // Fixed counts keep the same amount of work across runs. Go benchmark
 // calibration would repeat irreversible operations and real retry delays.
 func TestHitchBenchmark(t *testing.T) {
-	if os.Getenv("FLARE_INTEGRATION") != "1" || os.Getenv("FLARE_BENCH_N") == "" {
-		t.Skip("requires FLARE_BENCH_N and scripts/check-hitch.sh")
+	if os.Getenv("WHISTLE_INTEGRATION") != "1" || os.Getenv("WHISTLE_BENCH_N") == "" {
+		t.Skip("requires WHISTLE_BENCH_N and scripts/check-hitch.sh")
 	}
 	count := func(name string, min, max int) int {
 		n, err := strconv.Atoi(os.Getenv(name))
@@ -28,8 +28,8 @@ func TestHitchBenchmark(t *testing.T) {
 		}
 		return n
 	}
-	n := count("FLARE_BENCH_N", 1, 500)
-	pairs := count("FLARE_BENCH_DLQ_PAIRS", 0, 30)
+	n := count("WHISTLE_BENCH_N", 1, 500)
+	pairs := count("WHISTLE_BENCH_DLQ_PAIRS", 0, 30)
 	f := newFixture(t)
 	f.start()
 	var offset uint64
@@ -114,7 +114,7 @@ func (p *phase) report(name string, size, width int, duration time.Duration) {
 	if err != nil {
 		p.t.Fatal(err)
 	}
-	fmt.Printf("FLARE_BENCH %s\n", line)
+	fmt.Printf("WHISTLE_BENCH %s\n", line)
 }
 
 type publication struct {

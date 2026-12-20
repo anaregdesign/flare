@@ -7,11 +7,11 @@ import (
 	"os"
 	"time"
 
-	"github.com/anaregdesign/flare/sdk"
+	"github.com/anaregdesign/whistle/sdk"
 )
 
 func ExampleClient_Publish() {
-	client, err := sdk.NewClient(nil, "https://flare.example", os.Getenv("PUBLISH_TOKEN"))
+	client, err := sdk.NewClient(nil, "https://whistle.example", os.Getenv("PUBLISH_TOKEN"))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -29,7 +29,7 @@ func ExampleClient_Publish() {
 }
 
 func ExampleClient_GetEvent() {
-	reader, err := sdk.NewClient(nil, "https://flare.example", os.Getenv("HISTORY_TOKEN"))
+	reader, err := sdk.NewClient(nil, "https://whistle.example", os.Getenv("HISTORY_TOKEN"))
 	if err != nil {
 		log.Fatal(err)
 	}

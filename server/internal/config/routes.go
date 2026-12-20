@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/anaregdesign/flare/server/internal/broker"
-	"github.com/anaregdesign/flare/server/internal/push"
 	"github.com/anaregdesign/hitch/sdk"
+	"github.com/anaregdesign/whistle/server/internal/broker"
+	"github.com/anaregdesign/whistle/server/internal/push"
 )
 
 type topic struct {

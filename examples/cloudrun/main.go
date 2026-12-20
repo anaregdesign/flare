@@ -1,4 +1,4 @@
-// Command cloudrun accepts Flare pushes behind Cloud Run IAM and requests
+// Command cloudrun accepts Whistle pushes behind Cloud Run IAM and requests
 // execution of one operator-selected Cloud Run Job.
 package main
 
@@ -15,7 +15,7 @@ import (
 
 	"cloud.google.com/go/auth"
 	"cloud.google.com/go/auth/credentials"
-	"github.com/anaregdesign/flare/sdk"
+	"github.com/anaregdesign/whistle/sdk"
 )
 
 type dispatcher struct {
@@ -26,7 +26,7 @@ type dispatcher struct {
 
 func main() {
 	d := dispatcher{
-		topic: os.Getenv("FLARE_TOPIC"), subscription: os.Getenv("FLARE_SUBSCRIPTION"),
+		topic: os.Getenv("WHISTLE_TOPIC"), subscription: os.Getenv("WHISTLE_SUBSCRIPTION"),
 		job: os.Getenv("JOB_NAME"), container: os.Getenv("JOB_CONTAINER"),
 		client: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}
@@ -74,8 +74,8 @@ func (d dispatcher) run(ctx context.Context, publicationID string) bool {
 	// Never let a producer choose the Job, arguments, credentials or environment keys.
 	body, err := json.Marshal(map[string]any{"overrides": map[string]any{"containerOverrides": []any{
 		map[string]any{"name": d.container, "env": []map[string]string{
-			{"name": "FLARE_PUBLICATION_ID", "value": publicationID},
-			{"name": "FLARE_SUBSCRIPTION", "value": d.subscription},
+			{"name": "WHISTLE_PUBLICATION_ID", "value": publicationID},
+			{"name": "WHISTLE_SUBSCRIPTION", "value": d.subscription},
 		}},
 	}}})
 	if err != nil {

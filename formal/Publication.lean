@@ -1,4 +1,4 @@
-namespace Flare
+namespace Whistle
 
 structure Key where
   topic : Nat
@@ -286,4 +286,4 @@ theorem retained_through_retries (s : Book) (actions : List Action) (v : Valid s
   exact final.live e (by rw [history]; exact List.mem_append_right _ old) live
 
 end Publication
-end Flare
+end Whistle

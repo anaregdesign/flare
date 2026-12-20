@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	pb "github.com/anaregdesign/flare/pb/flare/v1"
 	"github.com/anaregdesign/hitch/sdk"
+	pb "github.com/anaregdesign/whistle/pb/whistle/v1"
 )
 
 func deadID(id, group string, cycle uint64) string {

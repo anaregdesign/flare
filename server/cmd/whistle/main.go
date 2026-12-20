@@ -1,4 +1,4 @@
-// Command flare serves the Pub/Sub API and configured Push subscriptions.
+// Command whistle serves the Pub/Sub API and configured Push subscriptions.
 package main
 
 import (
@@ -13,25 +13,25 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/anaregdesign/flare/server/internal/broker"
-	"github.com/anaregdesign/flare/server/internal/config"
-	"github.com/anaregdesign/flare/server/internal/connectapi"
-	"github.com/anaregdesign/flare/server/internal/hitchstore"
-	"github.com/anaregdesign/flare/server/internal/metrics"
-	"github.com/anaregdesign/flare/server/internal/storage"
 	"github.com/anaregdesign/hitch/sdk"
+	"github.com/anaregdesign/whistle/server/internal/broker"
+	"github.com/anaregdesign/whistle/server/internal/config"
+	"github.com/anaregdesign/whistle/server/internal/connectapi"
+	"github.com/anaregdesign/whistle/server/internal/hitchstore"
+	"github.com/anaregdesign/whistle/server/internal/metrics"
+	"github.com/anaregdesign/whistle/server/internal/storage"
 )
 
 func main() {
 	if err := run(); err != nil {
-		slog.Error("flare stopped", "error", err)
+		slog.Error("whistle stopped", "error", err)
 		os.Exit(1)
 	}
 }
 
 func run() error {
 	if len(os.Args) != 1 {
-		return errors.New("flare accepts no command-line arguments")
+		return errors.New("whistle accepts no command-line arguments")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -89,7 +89,7 @@ func run() error {
 			failed <- srv.Serve(listener)
 		}
 	}()
-	slog.Info("flare listening", "address", listener.Addr().String())
+	slog.Info("whistle listening", "address", listener.Addr().String())
 	select {
 	case <-ctx.Done():
 	case err = <-failed:

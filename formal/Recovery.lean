@@ -1,9 +1,9 @@
 import Publication
 
-namespace Flare.Recovery
+namespace Whistle.Recovery
 
 /-!
-Projection of serialized Flare transactions onto one (publication, subscription).
+Projection of serialized Whistle transactions onto one (publication, subscription).
 The immutable origin describes the original transport, regardless of how many
 times the operator redrives. Payload is an opaque value. Only a live row owns
 bytes, while metadata history survives success or explicit discard.
@@ -439,4 +439,4 @@ theorem coexist (db : Table) (k other : Scope) (r h : Row)
   simp [runAt, entry, prior, distinct, fifth_failure r now why live last, dead]
   rfl
 
-end Flare.Recovery
+end Whistle.Recovery

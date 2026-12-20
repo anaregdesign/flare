@@ -1,18 +1,18 @@
-# Flare external specification
+# Whistle external specification
 
-This contract covers the [Protobuf API](../pb/proto/flare/v1/flare.proto),
+This contract covers the [Protobuf API](../pb/proto/whistle/v1/whistle.proto),
 [Go SDK](../sdk), [Server](../server) and [deployment](configuration.md).
 
 ## 1. Service boundary
 
-Flare is a general-purpose asynchronous Pub/Sub service alongside Flashlight.
-Both use the public Hitch Direct SDK over mTLS. Flare needs a dedicated
+Whistle is a general-purpose asynchronous Pub/Sub service alongside Flashlight.
+Both use the public Hitch Direct SDK over mTLS. Whistle needs a dedicated
 Keyspace, coordinator identity and no CDC. No Flashlight, SMTP, application
-database or cloud provider participates in a Flare transaction.
+database or cloud provider participates in a Whistle transaction.
 
-    Publisher → Flare.Publish → Hitch atomic Apply → durable obligation
+    Publisher → Whistle.Publish → Hitch atomic Apply → durable obligation
                                                        ↓ relay
-    Hitch Topic partition → protected Group → Flare delivery lease → Pull or Push
+    Hitch Topic partition → protected Group → Whistle delivery lease → Pull or Push
                                                  ↓
                             guarded result + history + settlement + optional DLQ
                                                  ↓
@@ -28,7 +28,7 @@ each lane and partition. There is no ordering guarantee across them or by
 publisher wall time. An explicit redrive is new work on its own lane.
 
 Provision the routing table before traffic. Use the [Hitch Store image](../deploy/compose/compose.yaml)
-and [SDK module](../go.mod) pinned for this release. Grant the Flare
+and [SDK module](../go.mod) pinned for this release. Grant the Whistle
 coordinator its [dedicated Keyspace](configuration.md#hitch-bootstrap) on
 every Store. Use fixed partitions, unfiltered protected bootstrap Groups and
 `retain_until_ack`. Use a unique private Topic per Subscription, with the
@@ -69,7 +69,7 @@ lowerCamelCase names and decimal strings for 64-bit integers.
 | PublishResponse | `topic`, `id`, `publication_id`, `admitted_at`, `dedup_expires_at`, `duplicate: bool` | Durable source decision. Relay, delivery and completion may still be pending. |
 | Origin | `event_id: bytes`, `partition: uint32`, `offset: uint64`, `published_at`, `appended_at` | Original Hitch event, source admission time and partition append time. Stable across fan-out, retry and redrive. Available after relay is observed. |
 | Delivery | `message`, `publication_id`, `origin`, `subscription`, `lane`, `transport_event_id`, `partition`, `offset`, `cycle`, `attempt`, `delivery_id`, `deadline` | Current transport and attempt plus original identity. No ACK credential. |
-| Receipt | `subscription`, `lane`, `partition`, `consumer`, `publication_id`, `cycle`, `delivery_id`, `ack_token: bytes` | Flare capability scoped to one active Pull attempt. Pass back unchanged. |
+| Receipt | `subscription`, `lane`, `partition`, `consumer`, `publication_id`, `cycle`, `delivery_id`, `ack_token: bytes` | Whistle capability scoped to one active Pull attempt. Pass back unchanged. |
 | Attempt history | `publication_id`, `origin`, `subscription`, `lane`, current transport coordinates, `cycle`, `attempt`, `delivery_id`, `mode`, `reserved_at`, `deadline`, outcome, optional `finished_at`, `reason_code`, `http_status`, `retry_at` | An open reservation is visible before dispatch. An immutable closing record supplies the outcome. |
 | DeadLetter | `dead_letter_id`, `publication_id`, `subscription`, `cycle`, `origin`, final delivery reference, `failed_at`, `reason_code`, `revision`, state | The unresolved entry also owns a durable copy or reference to the immutable Message. Metadata lists omit the body. |
 | Operator action | `dead_letter_id`, `expected_revision`, `operation_id`, action, reason code, authenticated actor, decision time | Durable, scoped and auditable. Server derives actor and time. |
@@ -100,7 +100,7 @@ fits. Do not split a single record.
 - The server allocates a unique opaque `publication_id` for each accepted
   publication. Encode history namespace, bucket and serial injectively.
   The 32-byte Hitch Event ID becomes known asynchronously. Store both
-  references. The Flare decision clock supplies admitted_at, Hitch
+  references. The Whistle decision clock supplies admitted_at, Hitch
   SourceUnixMillis supplies published_at and AcceptedUnixMillis supplies
   appended_at. Treat the last two as observations, never as expiry clocks.
   On the normal lane the transport and origin coordinates match.
@@ -165,7 +165,7 @@ revision, cycle, phase and attempt identity.
 | Current state | Input | Atomic result |
 | --- | --- | --- |
 | Ready and due | Reserve | Issue a unique lease, increment attempt and append a reservation before sending bytes. |
-| Active before deadline | Matching Pull Ack or Push HTTP 200–299 | Append success, settle this offset and release Flare's payload reference. |
+| Active before deadline | Matching Pull Ack or Push HTTP 200–299 | Append success, settle this offset and release Whistle's payload reference. |
 | Active before deadline | Matching Nack, HTTP non-2xx, or transport failure | Close once. Retry after the delay below or enter DLQ on attempt 5. |
 | Active at or after deadline | Expiry worker | Close once as unknown outcome. Apply the same retry budget. |
 | Active | Wrong receipt, mode, owner, cycle, expired client response, or early expiry worker | Reject without closing or consuming a new attempt. |
@@ -182,7 +182,7 @@ dispatch from that reservation. Disable automatic transport retries. A late
 external effect remains possible even if an invocation checks immediately
 before sending.
 
-A reservation starts a **30-second Flare lease**. It includes the entire
+A reservation starts a **30-second Whistle lease**. It includes the entire
 dispatch, processing and settlement interval. Only the server can expire it.
 A disconnect does not establish failure. Once an attempt is reserved, loss
 of the worker or an uncertain send consumes that attempt at expiry. A
@@ -241,19 +241,19 @@ Google ID token for its configured audience. Do not follow redirects.
 Only literal loopback development endpoints may use HTTP. Bound each
 request to the remaining lease and a configured 1–20 seconds, default 10.
 A 2xx permits settlement only while the attempt is valid. No receiver
-response can bypass the KV decision. Never put Flare receipts in the body.
+response can bypass the KV decision. Never put Whistle receipts in the body.
 
 ## 5. Durable history and physical ACK
 
 Use a native Subscribe credit of one event, MaxInFlight of one range and a
-byte credit covering the largest legal frame. ACK the complete range. Flare
+byte credit covering the largest legal frame. ACK the complete range. Whistle
 instances use unique native Consumer identities independent of public
 Consumers. Never forward a native receipt. Never use native Nack or allow
 an administrative seek or a second writer on a managed route.
 
-The authoritative state is Flare KV. The Hitch Group holds the unretired
-suffix. Only Flare holds the native token. Its assignment and 30-second
-native deadline are independent of the Flare lease. A native lease change
+The authoritative state is Whistle KV. The Hitch Group holds the unretired
+suffix. Only Whistle holds the native token. Its assignment and 30-second
+native deadline are independent of the Whistle lease. A native lease change
 does not cancel an active application attempt. A new owner re-reads the same
 KV state and cannot reissue that attempt.
 
@@ -265,7 +265,7 @@ above it requires a fresh consistent observation and then a stop if unresolved.
 Success or a complete DLQ decision at the head advances it by exactly one.
 Retry, operator actions and GC never advance it. A worker must revalidate
 the prefix and KV binding to the same head on every application decision.
-A live result requires the Flare lease holder. Only the expiry worker may
+A live result requires the Whistle lease holder. Only the expiry worker may
 close without that holder after expiry.
 The current native assignment is checked for transport cleanup only.
 No storage of a secret in the audit trail is needed for cleanup.
@@ -281,7 +281,7 @@ or in a redrive cycle. Treating all retired offsets as successes would be wrong.
 | --- | --- |
 | Before or during reservation | Inspect exact head and revision. No dispatch until committed, never resend an ambiguous invocation for that reservation. |
 | Receiver applied effect but reply was lost | Mark unknown. A later attempt can repeat the effect. |
-| Flare Apply result uncertain | Resolve the exact operation or observe its unique durable decision. Never guess, advance or submit a conflicting result. |
+| Whistle Apply result uncertain | Resolve the exact operation or observe its unique durable decision. Never guess, advance or submit a conflicting result. |
 | Settlement committed before native ACK | Read the persisted prefix, suppress external delivery and finish native cleanup. |
 | Redrive committed before relay | The protected publication obligation and queued row survive. Recover by operation ID. |
 | GC races with an old worker | Require observed state and prefix. Reject stale writes. A removed row never reopens from an old transport replay. |
@@ -289,7 +289,7 @@ or in a redrive cycle. Treating all retired offsets as successes would be wrong.
 Hitch's [native quarantine](https://github.com/anaregdesign/hitch/blob/v0.18.0/docs/design/subscriptions.md)
 holds a single failure per Group partition. A second poison event can block
 the head. AckWithEffects requires anchor-shard locality and forbids a new
-Publication. Flare uses multiple durable DLQ records, guarded ordinary Apply
+Publication. Whistle uses multiple durable DLQ records, guarded ordinary Apply
 transactions and post-commit native cleanup. There is no assumed atomic
 transaction across these two steps. Keep all checks and mutations in a
 single decision within Hitch limits (128 combined, 512 KiB per value,
@@ -367,7 +367,7 @@ established. A client-side timeout can also mask a commit.
 
 | State | Lifetime |
 | --- | --- |
-| Dedup slot | Exactly 7 days from Flare admission, independent of delivery and history. |
+| Dedup slot | Exactly 7 days from Whistle admission, independent of delivery and history. |
 | Awaiting relay, active, retrying, queued or held | No time-based deletion of pending work or its history. |
 | Open DLQ | Preserve payload and all prior cycles until authorized action. No implicit discard. |
 | Success or discard | Release the application payload reference immediately. Preserve all cycles of metadata and saved decisions for the affected Subscription for 30 days (2,592,000 seconds) from that final resolution. |
@@ -404,7 +404,7 @@ The same external effect can also occur more than once. Deduplicate external
 effects by application key or by (publication ID, Subscription), consistently
 across retries and redrives. A reused producer ID alone is insufficient
 across windows. Keep a source outbox if an application change must reliably
-produce a publication. Flare cannot atomically commit SMTP or cloud effects.
+produce a publication. Whistle cannot atomically commit SMTP or cloud effects.
 
 ## 8. Operational metrics
 

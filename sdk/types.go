@@ -1,6 +1,6 @@
 package sdk
 
-import pb "github.com/anaregdesign/flare/pb/flare/v1"
+import pb "github.com/anaregdesign/whistle/pb/whistle/v1"
 
 // SDK calls use the public Protobuf messages directly.
 type (
