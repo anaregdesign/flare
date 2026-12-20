@@ -213,8 +213,10 @@ expired attempts. Use stable, distinct live Consumer IDs.
 
 After a local bind commits, the Server can wake a waiting Pull for that
 Subscription, lane and partition. Notifications are hints. Periodic checks
-cover remote binds and missed signals. Every wake requires a fresh guarded
-reservation before delivery.
+cover remote binds and missed signals. For a retry, the Server can use the
+remaining delay on the current head to schedule its next check. Every wake
+requires a fresh guarded reservation before delivery. No wait extends the
+original poll budget.
 
 No second Pull can reclaim an outstanding attempt. The receipt contains a
 fresh 32-byte secret distinct from the native Hitch token. Keep a bound

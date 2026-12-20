@@ -130,3 +130,101 @@ func TestPullFallbackAfterUnobservedBind(t *testing.T) {
 		})
 	}
 }
+
+func (f *fixture) failPull(p *pb.PullResponse) int64 {
+	f.t.Helper()
+	n, err := f.b.Nack(f.ctx, "mail-worker", &pb.NackRequest{Receipt: p.Receipt, ReasonCode: pb.Reason_REASON_RETRY_REQUESTED})
+	if err != nil || n.GetDisposition() != waiting {
+		f.t.Fatalf("Nack = %v, %v", n, err)
+	}
+	return n.RetryAt
+}
+
+func TestPullWaitsForRetryDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.b.EnableMetrics(prometheus.NewRegistry())
+		start := time.Now()
+		f.b.now = func() int64 { return f.db.now + time.Since(start).Milliseconds() }
+		f.publish("one")
+		f.bind("mail", normal)
+		p := f.pull("mail", normal)
+		req := &pb.PullRequest{Subscription: "mail", Lane: normal, Partition: 1, Consumer: "worker"}
+		for _, waits := range []float64{1, 2, 4, 8} {
+			due := f.failPull(p)
+			var err error
+			p, err = f.b.Pull(f.ctx, "mail-worker", req)
+			if err != nil || p.GetDelivery() == nil || f.b.now() != due {
+				t.Fatalf("reservation at %d, want %d, err=%v", f.b.now(), due, err)
+			}
+			// Cumulative pauses for the 1, 2, 4 and 8 second delays,
+			// with one recheck every two seconds during longer waits.
+			checkMetric(t, f.b.metrics.pullWaits, waits)
+		}
+		checkMetric(t, f.b.metrics.pullWaitSeconds, 15)
+	})
+}
+
+func TestPullRetryHintCannotAuthorizeDelivery(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		p := f.publish("one")
+		f.bind("mail", normal)
+		for range 3 {
+			f.db.now = f.failPull(f.pull("mail", normal))
+		}
+		due := f.failPull(f.pull("mail", normal))
+		f.db.now -= 30000 // a clock rollback leaves the durable floor in force
+		req := &pb.PullRequest{Subscription: "mail", Lane: normal, Partition: 1, Consumer: "worker"}
+		start := time.Now()
+		ctx, cancel := context.WithTimeout(f.ctx, 750*time.Millisecond)
+		defer cancel()
+		go func() {
+			time.Sleep(100 * time.Millisecond)
+			f.b.pullReady[f.b.routes["mail"].lane(normal, 1)] <- struct{}{}
+		}()
+		if _, err := f.b.Pull(ctx, "mail-worker", req); !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != 750*time.Millisecond {
+			t.Fatalf("cancellation after %v: %v", time.Since(start), err)
+		}
+		start = time.Now()
+		got, err := f.b.Pull(f.ctx, "mail-worker", req)
+		if err != nil || got == nil || got.Delivery != nil || time.Since(start) != 15*time.Second || len(f.history(p.PublicationId)) != 8 {
+			t.Fatalf("unexpected reservation or poll budget at %v, err=%v", time.Since(start), err)
+		}
+		f.db.now = due
+		if d := f.pull("mail", normal).Delivery; d.Attempt != 5 {
+			t.Fatalf("attempt %d after clock recovery", d.Attempt)
+		}
+	})
+}
+
+func TestPullRechecksAfterRemoteSettlement(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.publish("one")
+		next := f.publish("two")
+		f.bind("mail", normal)
+		for range 2 {
+			f.db.now = f.failPull(f.pull("mail", normal))
+		}
+		due := f.failPull(f.pull("mail", normal))
+		poller := f.b
+		f.restart()
+		start := time.Now()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			req := &pb.PullRequest{Subscription: "mail", Lane: normal, Partition: 1, Consumer: "worker"}
+			got, err := poller.Pull(f.ctx, "mail-worker", req)
+			if err != nil || got.GetDelivery().GetPublicationId() != next.PublicationId || time.Since(start) != 2*time.Second {
+				t.Errorf("stale head or wrong recheck delay %v, err=%v", time.Since(start), err)
+			}
+		}()
+		synctest.Wait()
+		f.db.now = due
+		f.ack(f.pull("mail", normal).Receipt)
+		f.cleanup(normal)
+		f.bind("mail", normal)
+		<-done
+	})
+}

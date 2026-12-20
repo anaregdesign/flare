@@ -100,15 +100,16 @@ type reservation struct {
 
 // Caller-specific evidence is deliberately separate from delivery_id. Two
 // contenders observing the same attempt number cannot both dispatch it.
-func (b *Broker) reserve(ctx context.Context, r route, l pb.Lane, p uint32, consumer string, head *storage.Frame) (*reservation, error) {
+func (b *Broker) reserve(ctx context.Context, r route, l pb.Lane, p uint32, consumer string, head *storage.Frame) (*reservation, time.Duration, error) {
 	scope := r.lane(l, p)
 	nonce := randomBytes()
 	proof := hash(nonce)
 	token := randomBytes()
 	var deliveryID string
 	var claim *reservation
+	var retryWait time.Duration
 	err := b.update(ctx, func(tx *transaction) error {
-		claim = nil
+		claim, retryWait = nil, 0
 		c, err := cursorFor(tx, scope)
 		if err != nil || c.ID == "" {
 			return err
@@ -125,6 +126,12 @@ func (b *Broker) reserve(ctx context.Context, r route, l pb.Lane, p uint32, cons
 		}
 		now := max(b.now(), x.Clock)
 		if x.State == active || x.Due > now {
+			if x.State == waiting {
+				// Recheck long delays in case clocks move or a different
+				// replica advances the cursor. Bound before conversion.
+				const maxRecheck = 2 * time.Second
+				retryWait = time.Duration(min(x.Due-now, maxRecheck.Milliseconds())) * time.Millisecond
+			}
 			return nil
 		}
 		if (x.State != ready && x.State != waiting) || x.Attempt >= 5 {
@@ -158,20 +165,20 @@ func (b *Broker) reserve(ctx context.Context, r route, l pb.Lane, p uint32, cons
 		return nil
 	})
 	if claim == nil || err != nil && !errors.Is(err, storage.ErrUnknown) {
-		return nil, err
+		return nil, retryWait, err
 	}
 	// Also fence an invocation stalled between selection and a successful Apply.
 	x, checkErr := read[lifecycle](b.transaction(ctx), rowKey(claim.delivery.PublicationId, r.group))
 	if checkErr != nil {
-		return nil, checkErr
+		return nil, 0, checkErr
 	}
 	if x == nil || x.State != active || x.Delivery != deliveryID || subtle.ConstantTimeCompare(x.Owner, proof) != 1 || b.now() >= x.Deadline {
-		return nil, err
+		return nil, 0, err
 	}
 	if b.metrics != nil {
 		b.metrics.reservations.WithLabelValues(r.group, laneLabel(l)).Inc()
 	}
-	return claim, nil
+	return claim, 0, nil
 }
 
 func receiptHash(rec *pb.Receipt) []byte {
@@ -209,7 +216,7 @@ func (b *Broker) Pull(ctx context.Context, token string, req *pb.PullRequest) (*
 		case <-notify:
 		default:
 		}
-		claim, err := b.reserve(ctx, r, req.Lane, req.Partition, req.Consumer, nil)
+		claim, delay, err := b.reserve(ctx, r, req.Lane, req.Partition, req.Consumer, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -219,8 +226,11 @@ func (b *Broker) Pull(ctx context.Context, token string, req *pb.PullRequest) (*
 			}
 			return &pb.PullResponse{Delivery: claim.delivery, Receipt: claim.receipt}, nil
 		}
-		// A different replica may bind the head or a waiter may cancel.
-		b.waitPull(ctx, notify, min(200*time.Millisecond, time.Until(until)))
+		if delay == 0 {
+			// An absent or active head can change at any time.
+			delay = 200 * time.Millisecond
+		}
+		b.waitPull(ctx, notify, min(delay, time.Until(until)))
 	}
 }
 

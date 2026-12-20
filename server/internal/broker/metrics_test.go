@@ -163,7 +163,7 @@ func TestPushMetrics(t *testing.T) {
 		{204, nil, "2xx"},
 	} {
 		sender.status, sender.err = tc.status, tc.err
-		claim, err := f.b.reserve(f.ctx, r, normal, 1, "worker", nil)
+		claim, _, err := f.b.reserve(f.ctx, r, normal, 1, "worker", nil)
 		if err != nil || claim == nil {
 			t.Fatalf("reserve failed: %v", err)
 		}

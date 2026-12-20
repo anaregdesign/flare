@@ -88,7 +88,7 @@ func (b *Broker) process(ctx context.Context, s storage.Scope, owner string) err
 			return errInvariant
 		}
 		if r.push != nil {
-			claim, err := b.reserve(ctx, r, l, s.Partition, owner, &f)
+			claim, _, err := b.reserve(ctx, r, l, s.Partition, owner, &f)
 			if err != nil {
 				return err
 			}

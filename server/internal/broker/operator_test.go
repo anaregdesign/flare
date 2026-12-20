@@ -49,7 +49,7 @@ func (f *fixture) deadLetter(lane pb.Lane) *pb.DeadLetter {
 				f.t.Fatalf("retry decision = %v", resp)
 			}
 			f.db.now = resp.RetryAt - 1
-			r, err := f.b.reserve(f.ctx, f.b.routes["mail"], lane, 1, "early", nil)
+			r, _, err := f.b.reserve(f.ctx, f.b.routes["mail"], lane, 1, "early", nil)
 			if err != nil || r != nil {
 				f.t.Fatalf("early reservation = %v, %v", r, err)
 			}
