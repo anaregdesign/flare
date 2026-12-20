@@ -26,7 +26,18 @@ type subscription struct {
 	PullTokenFile    string       `json:"pull_token_file"`
 	HistoryTokenFile string       `json:"history_token_file"`
 	Operators        []operator   `json:"operators"`
-	Push             *destination `json:"push"`
+	Push             *destination `json:"push,omitempty"`
+	MaxInFlight      uint32       `json:"max_in_flight,omitempty"`
+	MinInterval      *string      `json:"min_interval,omitempty"`
+	Retry            retryConfig  `json:"retry,omitzero"`
+}
+
+type retryConfig struct {
+	MaxAttempts    *uint32 `json:"max_attempts,omitempty"`
+	InitialBackoff *string `json:"initial_backoff,omitempty"`
+	MaxBackoff     *string `json:"max_backoff,omitempty"`
+	Multiplier     *uint32 `json:"multiplier,omitempty"`
+	Jitter         bool    `json:"jitter,omitempty"`
 }
 
 type operator struct {
@@ -37,10 +48,10 @@ type operator struct {
 }
 
 type destination struct {
-	Endpoint  string `json:"endpoint"`
-	Audience  string `json:"audience"`
-	TokenFile string `json:"token_file"`
-	Timeout   string `json:"timeout"`
+	Endpoint  string  `json:"endpoint"`
+	Audience  string  `json:"audience"`
+	TokenFile string  `json:"token_file"`
+	Timeout   *string `json:"timeout,omitempty"`
 }
 
 var bearer = regexp.MustCompile(`^[A-Za-z0-9._~+/-]+=*$`)
@@ -117,12 +128,55 @@ func routes(raw string, policy map[string]policyTopic, principal string, used cr
 	return topics, nil
 }
 
+func (s subscription) deliveryPolicy(sub *broker.Subscription) error {
+	if s.MaxInFlight > 512 {
+		return errors.New("max_in_flight must be between 0 and 512")
+	}
+	sub.MaxInFlight = s.MaxInFlight
+	if s.MinInterval != nil {
+		d, err := time.ParseDuration(*s.MinInterval)
+		if err != nil || d < time.Millisecond || d > 24*time.Hour || d%time.Millisecond != 0 {
+			return errors.New("min_interval must be whole milliseconds from 1ms through 24h")
+		}
+		sub.MinInterval = d
+	}
+	var err error
+	p := broker.DefaultRetryPolicy()
+	if s.Retry.MaxAttempts != nil {
+		p.MaxAttempts = *s.Retry.MaxAttempts
+	}
+	if s.Retry.InitialBackoff != nil {
+		p.InitialBackoff, err = time.ParseDuration(*s.Retry.InitialBackoff)
+		if err != nil {
+			return errors.New("invalid initial_backoff")
+		}
+	}
+	if s.Retry.MaxBackoff != nil {
+		p.MaxBackoff, err = time.ParseDuration(*s.Retry.MaxBackoff)
+		if err != nil {
+			return errors.New("invalid max_backoff")
+		}
+	}
+	if s.Retry.Multiplier != nil {
+		p.Multiplier = *s.Retry.Multiplier
+	}
+	p.Jitter = s.Retry.Jitter
+	if !broker.ValidRetryPolicy(p) {
+		return errors.New("invalid retry policy")
+	}
+	sub.Retry = p
+	return nil
+}
+
 func (s subscription) configure(sub *broker.Subscription, used credentials) error {
 	if (s.PullTokenFile == "") == (s.Push == nil) {
 		return errors.New("choose exactly one of pull_token_file or push")
 	}
 	if len(s.Operators) == 0 {
 		return errors.New("at least one DLQ operator is required")
+	}
+	if err := s.deliveryPolicy(sub); err != nil {
+		return err
 	}
 	names := make(map[string]bool)
 	for _, op := range s.Operators {
@@ -148,11 +202,11 @@ func (s subscription) configure(sub *broker.Subscription, used credentials) erro
 		return err
 	}
 	p := s.Push
-	timeout := 10 * time.Second
-	if p.Timeout != "" {
-		timeout, err = time.ParseDuration(p.Timeout)
-		if err != nil {
-			return errors.New("invalid Push timeout")
+	timeout := broker.DefaultPushTimeout
+	if p.Timeout != nil {
+		timeout, err = time.ParseDuration(*p.Timeout)
+		if err != nil || !broker.ValidPushTimeout(timeout) {
+			return errors.New("Push timeout must be whole milliseconds from 1s through 20s")
 		}
 	}
 	var secret string
@@ -162,6 +216,7 @@ func (s subscription) configure(sub *broker.Subscription, used credentials) erro
 			return err
 		}
 	}
-	sub.Push, err = push.New(p.Endpoint, p.Audience, secret, timeout)
+	sub.PushTimeout = timeout
+	sub.Push, err = push.New(p.Endpoint, p.Audience, secret)
 	return err
 }

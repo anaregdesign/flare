@@ -92,10 +92,14 @@ func (b *Broker) process(ctx context.Context, s storage.Scope, owner string) err
 		if c.Next != f.Offset || c.ID == "" {
 			return errInvariant
 		}
+		delay := 500 * time.Millisecond
 		if r.push != nil {
-			claim, _, err := b.reserve(ctx, r, l, s.Partition, owner, &f)
+			claim, wait, err := b.reserve(ctx, r, l, s.Partition, owner, &f)
 			if err != nil {
 				return err
+			}
+			if wait > 0 {
+				delay = min(delay, wait)
 			}
 			if claim != nil {
 				if err = b.send(ctx, r, claim); err != nil && !errors.Is(err, ErrStale) {
@@ -110,7 +114,7 @@ func (b *Broker) process(ctx context.Context, s storage.Scope, owner string) err
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-b.wake[s]:
-		case <-time.After(500 * time.Millisecond):
+		case <-time.After(delay):
 		}
 	}
 	if err = b.store.Ack(ctx, s, owner, f.Token); err != nil {
@@ -124,20 +128,28 @@ func (b *Broker) process(ctx context.Context, s storage.Scope, owner string) err
 }
 
 func (b *Broker) send(ctx context.Context, r route, res *reservation) error {
+	start := max(b.now(), res.reserved)
+	if start >= res.delivery.Deadline {
+		return ErrStale
+	}
+	budget := min(r.pushTimeout.Milliseconds(), res.delivery.Deadline-start)
+	res.delivery.PushDeadline = start + budget
 	body, err := (protojson.MarshalOptions{EmitDefaultValues: true}).Marshal(res.delivery)
 	if err != nil || len(body) > 512<<10 {
 		return errInvariant
 	}
-	remaining := res.delivery.Deadline - b.now()
+	remaining := res.delivery.PushDeadline - max(start, b.now())
 	if remaining <= 0 {
 		return ErrStale
 	}
 	sendCtx, cancel := context.WithTimeout(ctx, time.Duration(remaining)*time.Millisecond)
 	started := time.Now()
 	status, sendErr := r.push.Send(sendCtx, body)
+	observed := max(start, b.now())
+	late := observed >= res.delivery.PushDeadline || sendCtx.Err() != nil
 	cancel()
-	o := outcome{receipt: res.receipt, nonce: res.nonce, status: uint32(status)}
-	if status == 0 || sendErr != nil && status >= 200 && status < 300 {
+	o := outcome{receipt: res.receipt, nonce: res.nonce, status: uint32(status), observed: observed}
+	if late || status == 0 || sendErr != nil && status >= 200 && status < 300 {
 		o.reason = pb.Reason_REASON_TRANSPORT_UNKNOWN
 	} else if status < 200 || status >= 300 {
 		o.reason = pb.Reason_REASON_HTTP_REJECTED

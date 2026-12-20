@@ -20,6 +20,12 @@ func TestHitch(t *testing.T) {
 	}
 	ctx := t.Context()
 	f := newFixture(t)
+	for i, env := range f.env {
+		if strings.HasPrefix(env, "WHISTLE_TOPICS=") {
+			env = strings.Replace(env, `"name":"pull"`, `"name":"pull","max_in_flight":1,"min_interval":"5ms"`, 1)
+			f.env[i] = strings.Replace(env, `"name":"push"`, `"name":"push","retry":{"max_attempts":2,"initial_backoff":"250ms","jitter":true}`, 1)
+		}
+	}
 	f.start()
 
 	t.Log("publish, deduplicate and fan out to two protected Groups")
@@ -116,6 +122,8 @@ func TestHitch(t *testing.T) {
 	if len(f.pushes("first")) != 2 || len(f.pushes("second")) != 1 || len(f.pushes("third")) != 1 {
 		t.Fatal("redrive leaked to the other subscription or a settled Push was replayed")
 	}
+
+	f.checkDeliveryControls()
 
 	t.Log("enable periodic ticks and observe authenticated Push and Pull without a publisher")
 	f.stop()
@@ -259,5 +267,73 @@ func (f *fixture) history(publication, sub string) []*sdk.HistoryRecord {
 			return records
 		}
 		req.PageToken = page.NextPageToken
+	}
+}
+
+func (f *fixture) checkDeliveryControls() {
+	t, ctx := f.t, f.t.Context()
+	t.Log("reconcile and cancel a scheduled publication before relay")
+	pending, err := f.publisher.Publish(ctx, &sdk.Message{Topic: "jobs", Id: "cancel", Data: []byte("future"), NotBefore: time.Now().Add(time.Hour).UnixMilli()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := f.publisher.LookupPublish(ctx, "jobs", "cancel")
+	if err != nil || !saved.Duplicate || saved.PublicationId != pending.PublicationId {
+		t.Fatalf("lookup = %v, %v", saved, err)
+	}
+	canceled, err := f.publisher.CancelScheduled(ctx, pending.PublicationId)
+	if err != nil || canceled.State != sdk.StateCanceled || canceled.Actor != "publisher" {
+		t.Fatalf("cancel = %v, %v", canceled, err)
+	}
+
+	t.Log("expire a paused Pull head without receiving it")
+	pause := &sdk.SetPausedRequest{Subscription: "pull", OperationId: "maintenance", Paused: true}
+	_, err = f.reader.SetPaused(ctx, pause)
+	expectCode(t, err, connect.CodePermissionDenied)
+	paused, err := f.operator.SetPaused(ctx, pause)
+	if err != nil || !paused.Paused || paused.Revision != 1 {
+		t.Fatalf("pause = %v, %v", paused, err)
+	}
+	expiring, err := f.publisher.Publish(ctx, &sdk.Message{Topic: "jobs", Id: "elapsed", Data: []byte("time limited"), ExpiresAt: time.Now().Add(5 * time.Second).UnixMilli()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.waitSettled("pull", sdk.LaneNormal, 4)
+	f.waitSettled("push", sdk.LaneNormal, 4)
+	event, err := f.reader.GetEvent(ctx, sdk.ByPublicationID(expiring.PublicationId))
+	if err != nil || len(event.Subscriptions) != 1 || event.Subscriptions[0].State != sdk.StateTTLExpired {
+		t.Fatalf("expired = %v, %v", event, err)
+	}
+
+	t.Log("promote scheduled work, resume Pull and extend its lease")
+	due := time.Now().Add(1500 * time.Millisecond).UnixMilli()
+	scheduled, err := f.publisher.Publish(ctx, &sdk.Message{Topic: "jobs", Id: "later", Data: []byte("scheduled"), NotBefore: due})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.waitSettled("push", sdk.LaneNormal, 5)
+	calls := f.pushes("later")
+	if len(calls) != 1 || calls[0].PushDeadline <= due || calls[0].PushDeadline > calls[0].Deadline || calls[0].Message.NotBefore != due || len(f.pushes("cancel")) != 0 {
+		t.Fatalf("unexpected scheduled Push %v", calls)
+	}
+	resumed, err := f.operator.SetPaused(ctx, &sdk.SetPausedRequest{Subscription: "pull", ExpectedRevision: paused.Revision, OperationId: "resume"})
+	if err != nil || resumed.Paused || resumed.Revision != 2 {
+		t.Fatalf("resume = %v, %v", resumed, err)
+	}
+	p := f.receive(sdk.LaneNormal, scheduled.PublicationId, 1)
+	want := p.Delivery.Deadline + 10000
+	extension, err := f.pull.ExtendLease(ctx, p.Receipt, want)
+	if err != nil || extension.Deadline != want {
+		t.Fatalf("extend = %v, %v", extension, err)
+	}
+	state, err := f.reader.GetSubscription(ctx, "pull")
+	if err != nil || state.Paused || state.InFlight != 1 || state.MaxInFlight != 1 || state.MinIntervalMillis != 5 || state.Revision != 2 {
+		t.Fatalf("flow = %v, %v", state, err)
+	}
+	f.confirm(p)
+	f.waitSettled("pull", sdk.LaneNormal, 5)
+	records := f.history(scheduled.PublicationId, "pull")
+	if len(records) != 3 || !records[1].LeaseExtended || records[2].Deadline != want {
+		t.Fatalf("extended lease history = %v", records)
 	}
 }

@@ -18,33 +18,30 @@ func TestConfiguration(t *testing.T) {
 	const endpoint = "https://service.example/jobs"
 	for _, tc := range []struct {
 		url, audience, bearer string
-		timeout               time.Duration
 	}{
-		{endpoint, "", "secret", time.Second - 1},
-		{endpoint, "", "secret", 20*time.Second + 1},
-		{endpoint, "", "", time.Second},
-		{endpoint, "target", "secret", time.Second},
-		{endpoint, "", "secret\r\nFake: header", time.Second},
-		{endpoint, " ", "", time.Second},
-		{"https://secret@service.example", "", "secret", time.Second},
-		{endpoint + "#secret", "", "secret", time.Second},
-		{"https://:443", "", "secret", time.Second},
-		{"https://example.org:0", "", "secret", time.Second},
-		{"https://example.org:65536", "", "secret", time.Second},
-		{"file:///secret", "", "secret", time.Second},
-		{"http://127.0.0.1", "target", "", time.Second},
-		{"http://127.0.0.1.example", "", "secret", time.Second},
-		{"http://localhost", "", "", time.Second},
-		{"http://169.254.169.254/", "", "secret", time.Second},
+		{endpoint, "", ""},
+		{endpoint, "target", "secret"},
+		{endpoint, "", "secret\r\nFake: header"},
+		{endpoint, " ", ""},
+		{"https://secret@service.example", "", "secret"},
+		{endpoint + "#secret", "", "secret"},
+		{"https://:443", "", "secret"},
+		{"https://example.org:0", "", "secret"},
+		{"https://example.org:65536", "", "secret"},
+		{"file:///secret", "", "secret"},
+		{"http://127.0.0.1", "target", ""},
+		{"http://127.0.0.1.example", "", "secret"},
+		{"http://localhost", "", ""},
+		{"http://169.254.169.254/", "", "secret"},
 	} {
-		if _, err := New(tc.url, tc.audience, tc.bearer, tc.timeout); err == nil || strings.Contains(err.Error(), "secret") {
+		if _, err := New(tc.url, tc.audience, tc.bearer); err == nil || strings.Contains(err.Error(), "secret") {
 			t.Errorf("expected safe error for %+v, got %v", tc, err)
 		}
 	}
-	if _, err := New(endpoint, "", "a._~-+b/==", 20*time.Second); err != nil {
+	if _, err := New(endpoint, "", "a._~-+b/=="); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := New("http://[::1]:1234/jobs", "", "", time.Second); err != nil {
+	if _, err := New("http://[::1]:1234/jobs", "", ""); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -68,11 +65,13 @@ func TestSend(t *testing.T) {
 				_, _ = io.WriteString(w, "secret response")
 			}))
 			defer server.Close()
-			s, err := New(server.URL+"/jobs", "", "secret", time.Second)
+			s, err := New(server.URL+"/jobs", "", "secret")
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := s.Send(t.Context(), []byte(body))
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			got, err := s.Send(ctx, []byte(body))
 			if got != status {
 				t.Fatalf("status=%d", got)
 			}
@@ -111,15 +110,17 @@ func TestGoogleIDToken(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer target.Close()
-	s, err := New(target.URL+"/jobs", audience, "", 5*time.Second)
+	s, err := New(target.URL+"/jobs", audience, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	s.client.Transport = target.Client().Transport
-	if _, err := s.Send(t.Context(), []byte("{}")); err == nil || strings.Contains(err.Error(), "secret") || delivered.Load() != 0 {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if _, err := s.Send(ctx, []byte("{}")); err == nil || strings.Contains(err.Error(), "secret") || delivered.Load() != 0 {
 		t.Fatalf("failed token lookup must stop delivery, got %v", err)
 	}
-	if _, err := s.Send(t.Context(), []byte("{}")); err != nil || delivered.Load() != 1 {
+	if _, err := s.Send(ctx, []byte("{}")); err != nil || delivered.Load() != 1 {
 		t.Fatalf("authenticated delivery failed, got %v", err)
 	}
 }
@@ -134,16 +135,21 @@ func TestSendDeadlineAndCancellation(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	s, err := New(server.URL, "", "", time.Second)
+	s, err := New(server.URL, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(t.Context())
+	if _, err := s.Send(t.Context(), []byte("{}")); err == nil {
+		t.Fatal("accepted unbounded dispatch")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	cancel()
 	if _, err := s.Send(ctx, []byte("{}")); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled delivery = %v", err)
 	}
-	if _, err := s.Send(t.Context(), []byte("{}")); !errors.Is(err, context.DeadlineExceeded) {
+	ctx, cancel = context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if _, err := s.Send(ctx, []byte("{}")); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("slow delivery = %v", err)
 	}
 }

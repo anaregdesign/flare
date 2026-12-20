@@ -58,9 +58,10 @@ func Handler(b *broker.Broker, ping func(context.Context) error, m *metrics.Metr
 		switch r.URL.Path {
 		case pbconnect.WhistleServicePullProcedure:
 			p = polls
-		case pbconnect.WhistleServiceAckProcedure, pbconnect.WhistleServiceNackProcedure:
+		case pbconnect.WhistleServiceAckProcedure, pbconnect.WhistleServiceNackProcedure, pbconnect.WhistleServiceExtendLeaseProcedure:
 			p = settlements
-		case pbconnect.WhistleServiceRedriveProcedure, pbconnect.WhistleServiceDiscardProcedure:
+		case pbconnect.WhistleServiceRedriveProcedure, pbconnect.WhistleServiceDiscardProcedure,
+			pbconnect.WhistleServiceSetPausedProcedure, pbconnect.WhistleServiceCancelScheduledProcedure:
 			p = operations
 		}
 		select {
@@ -142,6 +143,14 @@ func (a *api) Publish(ctx context.Context, req *connect.Request[pb.PublishReques
 	return call(ctx, req, a.broker.Publish)
 }
 
+func (a *api) LookupPublish(ctx context.Context, req *connect.Request[pb.LookupPublishRequest]) (*connect.Response[pb.PublishResponse], error) {
+	return call(ctx, req, a.broker.LookupPublish)
+}
+
+func (a *api) CancelScheduled(ctx context.Context, req *connect.Request[pb.CancelScheduledRequest]) (*connect.Response[pb.CancelScheduledResponse], error) {
+	return call(ctx, req, a.broker.CancelScheduled)
+}
+
 func (a *api) Pull(ctx context.Context, req *connect.Request[pb.PullRequest]) (*connect.Response[pb.PullResponse], error) {
 	return call(ctx, req, a.broker.Pull)
 }
@@ -152,6 +161,18 @@ func (a *api) Ack(ctx context.Context, req *connect.Request[pb.AckRequest]) (*co
 
 func (a *api) Nack(ctx context.Context, req *connect.Request[pb.NackRequest]) (*connect.Response[pb.NackResponse], error) {
 	return call(ctx, req, a.broker.Nack)
+}
+
+func (a *api) ExtendLease(ctx context.Context, req *connect.Request[pb.ExtendLeaseRequest]) (*connect.Response[pb.ExtendLeaseResponse], error) {
+	return call(ctx, req, a.broker.ExtendLease)
+}
+
+func (a *api) GetSubscription(ctx context.Context, req *connect.Request[pb.GetSubscriptionRequest]) (*connect.Response[pb.GetSubscriptionResponse], error) {
+	return call(ctx, req, a.broker.GetSubscription)
+}
+
+func (a *api) SetPaused(ctx context.Context, req *connect.Request[pb.SetPausedRequest]) (*connect.Response[pb.SetPausedResponse], error) {
+	return call(ctx, req, a.broker.SetPaused)
 }
 
 func (a *api) GetProgress(ctx context.Context, req *connect.Request[pb.GetProgressRequest]) (*connect.Response[pb.GetProgressResponse], error) {

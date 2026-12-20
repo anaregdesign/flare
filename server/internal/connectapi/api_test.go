@@ -149,36 +149,44 @@ func (b *pausedBody) Read(p []byte) (int, error) {
 	return b.Reader.Read(p)
 }
 
-// Keep every Pull slot busy while checking admission for the other pools.
-// Stop before invoking a broker so concurrency is deterministic.
-func TestPullPressurePreservesSettlementAndOperatorAdmission(t *testing.T) {
-	h := Handler(&broker.Broker{}, nil, metrics.New("scrape"))
-	const polls = 32
-	entered := make(chan struct{}, polls)
+// Stop in request decoding so no broker or timing assumption is required.
+func fillPool(t *testing.T, h http.Handler, path string, slots int) {
+	t.Helper()
+	entered := make(chan struct{}, slots)
 	release := make(chan struct{})
 	var workers sync.WaitGroup
-	defer func() { close(release); workers.Wait() }()
-	for range polls {
+	t.Cleanup(func() { close(release); workers.Wait() })
+	for range slots {
 		workers.Go(func() {
-			r := jsonRPC(pbconnect.WhistleServicePullProcedure, &pausedBody{started: entered, release: release, Reader: strings.NewReader("{}")})
+			r := jsonRPC(path, &pausedBody{started: entered, release: release, Reader: strings.NewReader("{}")})
 			h.ServeHTTP(httptest.NewRecorder(), r)
 		})
 	}
 	timeout := time.After(5 * time.Second)
-	for range polls {
+	for range slots {
 		select {
 		case <-entered:
 		case <-timeout:
-			t.Fatal("Pull requests did not fill their admission pool")
+			t.Fatalf("%s did not fill its admission pool", path)
 		}
 	}
+}
+
+func TestPullPressurePreservesSettlementAndOperatorAdmission(t *testing.T) {
+	h := Handler(&broker.Broker{}, nil, metrics.New("scrape"))
+	fillPool(t, h, pbconnect.WhistleServicePullProcedure, 32)
 	for path, want := range map[string]int{
-		pbconnect.WhistleServicePullProcedure:    http.StatusServiceUnavailable,
-		pbconnect.WhistleServicePublishProcedure: http.StatusUnauthorized,
-		pbconnect.WhistleServiceAckProcedure:     http.StatusUnauthorized,
-		pbconnect.WhistleServiceNackProcedure:    http.StatusUnauthorized,
-		pbconnect.WhistleServiceRedriveProcedure: http.StatusUnauthorized,
-		pbconnect.WhistleServiceDiscardProcedure: http.StatusUnauthorized,
+		pbconnect.WhistleServicePullProcedure:            http.StatusServiceUnavailable,
+		pbconnect.WhistleServicePublishProcedure:         http.StatusUnauthorized,
+		pbconnect.WhistleServiceAckProcedure:             http.StatusUnauthorized,
+		pbconnect.WhistleServiceNackProcedure:            http.StatusUnauthorized,
+		pbconnect.WhistleServiceExtendLeaseProcedure:     http.StatusUnauthorized,
+		pbconnect.WhistleServiceGetSubscriptionProcedure: http.StatusUnauthorized,
+		pbconnect.WhistleServiceSetPausedProcedure:       http.StatusUnauthorized,
+		pbconnect.WhistleServiceCancelScheduledProcedure: http.StatusUnauthorized,
+		pbconnect.WhistleServiceLookupPublishProcedure:   http.StatusUnauthorized,
+		pbconnect.WhistleServiceRedriveProcedure:         http.StatusUnauthorized,
+		pbconnect.WhistleServiceDiscardProcedure:         http.StatusUnauthorized,
 	} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, jsonRPC(path, strings.NewReader("{}")))
@@ -196,6 +204,30 @@ func TestPullPressurePreservesSettlementAndOperatorAdmission(t *testing.T) {
 		if !strings.Contains(body, sample+"\n") {
 			t.Errorf("missing %s", sample)
 		}
+	}
+}
+
+func TestDeliveryAdmissionPools(t *testing.T) {
+	h := Handler(&broker.Broker{}, nil, nil)
+	for _, tc := range []struct {
+		path   string
+		slots  int
+		shared []string
+	}{
+		{pbconnect.WhistleServiceAckProcedure, 16, []string{pbconnect.WhistleServiceExtendLeaseProcedure}},
+		{pbconnect.WhistleServiceDiscardProcedure, 8, []string{pbconnect.WhistleServiceSetPausedProcedure, pbconnect.WhistleServiceCancelScheduledProcedure}},
+		{pbconnect.WhistleServicePublishProcedure, 32, []string{pbconnect.WhistleServiceLookupPublishProcedure, pbconnect.WhistleServiceGetSubscriptionProcedure}},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			fillPool(t, h, tc.path, tc.slots)
+			for _, path := range tc.shared {
+				w := httptest.NewRecorder()
+				h.ServeHTTP(w, jsonRPC(path, strings.NewReader("{}")))
+				if w.Code != http.StatusServiceUnavailable {
+					t.Errorf("%s escaped its admission pool", path)
+				}
+			}
+		})
 	}
 }
 

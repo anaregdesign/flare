@@ -94,14 +94,13 @@ func (b *Broker) GetEvent(ctx context.Context, token string, req *pb.GetEventReq
 	if !validID(id) {
 		return nil, ErrInvalid
 	}
-	d, err := read[descriptor](b.transaction(ctx), pk(id))
+	d, err := b.publication(ctx, id, a, inspectSchedule)
 	if err != nil {
 		return nil, err
 	}
-	if d == nil {
-		return nil, ErrMissing
-	}
-	result := &pb.GetEventResponse{PublicationId: id, Topic: d.Topic, Id: d.MessageID, AdmittedAt: d.Admitted, DedupExpiresAt: d.Expires, Origin: d.Origin}
+	result := &pb.GetEventResponse{PublicationId: id, Topic: d.Topic, Id: d.MessageID, AdmittedAt: d.Admitted,
+		DedupExpiresAt: d.Expires, Origin: d.Origin, NotBefore: d.NotBefore, ExpiresAt: d.TTL,
+		CanceledAt: d.CanceledAt, CanceledBy: d.CanceledBy}
 	var visible, pending bool
 	for _, group := range d.Groups {
 		if !a.canRead(b.routes[group]) {
@@ -109,6 +108,11 @@ func (b *Broker) GetEvent(ctx context.Context, token string, req *pb.GetEventReq
 		}
 		st := &pb.SubscriptionStatus{Subscription: group, State: pb.State_STATE_AWAITING_RELAY}
 		result.Subscriptions = append(result.Subscriptions, st)
+		if d.Schedule != pb.State_STATE_AWAITING_RELAY {
+			st.State, st.HistoryExpiresAt = d.Schedule, d.HistoryEnd
+			visible = true
+			continue
+		}
 		if d.Expired[group] {
 			st.State = expired
 			continue
@@ -252,11 +256,11 @@ func (b *Broker) ListDeliveryHistory(ctx context.Context, token string, req *pb.
 		}
 		// A publication is queryable even before a relay binds the first
 		// native frame. No attempt records exist yet for that subscription.
-		d, readErr := read[descriptor](b.transaction(ctx), pk(req.PublicationId))
+		d, readErr := b.publication(ctx, req.PublicationId, b.auth(token), inspectSchedule)
 		if readErr != nil {
 			return nil, readErr
 		}
-		if d != nil && !d.Expired[r.group] && slices.Contains(d.Groups, r.group) {
+		if !d.Expired[r.group] && slices.Contains(d.Groups, r.group) {
 			return &pb.ListDeliveryHistoryResponse{}, nil
 		}
 	}

@@ -20,8 +20,9 @@ func validDelivery(d *Delivery) bool {
 	if m == nil || !name.MatchString(m.Topic) || !name.MatchString(m.Id) ||
 		len(m.Data) == 0 || len(m.Data) > 256<<10 || proto.Size(m)-len(m.Data) > 16<<10 ||
 		!name.MatchString(d.Subscription) || d.Partition >= 256 || len(d.TransportEventId) != 32 ||
-		o == nil || o.Partition >= 256 || len(o.EventId) != 32 || d.Attempt < 1 || d.Attempt > 5 ||
-		!opaqueID.MatchString(d.PublicationId) || !opaqueID.MatchString(d.DeliveryId) || d.Deadline <= 0 {
+		o == nil || o.Partition >= 256 || len(o.EventId) != 32 || d.Attempt < 1 || d.Attempt > 32 ||
+		m.NotBefore < 0 || d.Deadline <= m.NotBefore || m.ExpiresAt != 0 && d.Deadline > m.ExpiresAt ||
+		!opaqueID.MatchString(d.PublicationId) || !opaqueID.MatchString(d.DeliveryId) {
 		return false
 	}
 	if d.Lane == LaneNormal {
@@ -32,7 +33,8 @@ func validDelivery(d *Delivery) bool {
 
 // DecodePush reads one Protobuf JSON Delivery from a Push request body of up
 // to 512 KiB. Authenticate the request before decoding and check the expected
-// subscription and Topic before processing. Return HTTP 2xx only on success.
+// subscription and Topic before processing. Allow time for the HTTP response
+// before PushDeadline. Return HTTP 2xx only on success.
 func DecodePush(r io.Reader) (*Delivery, error) {
 	const maxBytes = 512 << 10
 	if r == nil {
@@ -43,7 +45,8 @@ func DecodePush(r io.Reader) (*Delivery, error) {
 		return nil, errors.New("unreadable or oversized Whistle Push body")
 	}
 	var d Delivery
-	if protojson.Unmarshal(body, &d) != nil || !validDelivery(&d) {
+	if protojson.Unmarshal(body, &d) != nil || !validDelivery(&d) ||
+		d.PushDeadline <= d.Message.NotBefore || d.PushDeadline > d.Deadline {
 		return nil, errors.New("invalid Whistle Push delivery")
 	}
 	return &d, nil
