@@ -94,14 +94,16 @@ type manifest struct {
 	SigningKey, Incarnation, Topology []byte
 }
 type Broker struct {
-	store  storage.Store
-	routes map[string]route
-	topics map[string][]string
-	grants map[[32]byte]access
-	scopes []storage.Scope
-	meta   manifest
-	now    func() int64
-	wake   map[storage.Scope]chan struct{}
+	metrics   *brokerMetrics
+	store     storage.Store
+	routes    map[string]route
+	topics    map[string][]string
+	grants    map[[32]byte]access
+	scopes    []storage.Scope
+	meta      manifest
+	now       func() int64
+	wake      map[storage.Scope]chan struct{}
+	pullReady map[storage.Scope]chan struct{}
 }
 
 func (b *Broker) grant(token string, a access) error {
@@ -115,7 +117,12 @@ func (b *Broker) grant(token string, a access) error {
 func (b *Broker) auth(token string) access { return b.grants[sha256.Sum256([]byte(token))] }
 
 func New(ctx context.Context, store storage.Store, topics []Topic) (*Broker, error) {
-	b := &Broker{store: store, routes: map[string]route{}, topics: map[string][]string{}, grants: map[[32]byte]access{}, wake: map[storage.Scope]chan struct{}{}, now: func() int64 { return time.Now().UnixMilli() }}
+	b := &Broker{
+		store: store, routes: map[string]route{}, topics: map[string][]string{},
+		grants: map[[32]byte]access{}, now: func() int64 { return time.Now().UnixMilli() },
+		wake:      make(map[storage.Scope]chan struct{}),
+		pullReady: make(map[storage.Scope]chan struct{}),
+	}
 	seen := map[string]bool{}
 	var layout []string
 	var incarnation []byte
@@ -186,6 +193,9 @@ func New(ctx context.Context, store storage.Store, topics []Topic) (*Broker, err
 					}
 					b.scopes = append(b.scopes, scope)
 					b.wake[scope] = make(chan struct{}, 1)
+					if r.push == nil {
+						b.pullReady[scope] = make(chan struct{}, 1)
+					}
 				}
 			}
 		}

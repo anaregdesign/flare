@@ -1,7 +1,6 @@
-# Flare v0.0.0 external specification
+# Flare external specification
 
-The contract for [Issue #1](https://github.com/anaregdesign/flare/issues/1)
-covers the [Protobuf API](../pb/proto/flare/v1/flare.proto),
+This contract covers the [Protobuf API](../pb/proto/flare/v1/flare.proto),
 [Go SDK](../sdk), [Server](../server) and [deployment](configuration.md).
 
 ## 1. Service boundary
@@ -44,7 +43,7 @@ Pin the deployment history. A restore or topology migration requires a
 coordinated stop, a new history namespace for new IDs, fencing of old
 receipts and reconciliation of outstanding obligations and external effects.
 
-[Hitch policy limits](https://github.com/anaregdesign/hitch/blob/v0.17.0/store/internal/messaging/policy.go)
+[Hitch policy limits](https://github.com/anaregdesign/hitch/blob/v0.18.0/store/internal/messaging/policy.go)
 apply to the whole cluster. Count other workloads, original Topics and
 private Topics together against 64 Topics. A Topic supports at most 128
 bootstrap Groups and 256 partitions. Each partition has at most 1,572,864
@@ -211,6 +210,14 @@ and returns either an empty result or a Delivery and its Receipt. Clients
 poll both lanes to receive redrives. No reservation is created without a
 live Pull request. A due scan only makes Pull work eligible and can close
 expired attempts. Use stable, distinct live Consumer IDs.
+
+After a local bind commits, the Server can wake a waiting Pull for that
+Subscription, lane and partition. Notifications are hints. Periodic checks
+cover remote binds and missed signals. For a retry, the Server can use the
+remaining delay on the current head to schedule its next check. Every wake
+requires a fresh guarded reservation before delivery. No wait extends the
+original poll budget.
+
 No second Pull can reclaim an outstanding attempt. The receipt contains a
 fresh 32-byte secret distinct from the native Hitch token. Keep a bound
 verifier only in protected state. Exclude it from history and logs.
@@ -279,7 +286,7 @@ or in a redrive cycle. Treating all retired offsets as successes would be wrong.
 | Redrive committed before relay | The protected publication obligation and queued row survive. Recover by operation ID. |
 | GC races with an old worker | Require observed state and prefix. Reject stale writes. A removed row never reopens from an old transport replay. |
 
-Hitch's [native quarantine](https://github.com/anaregdesign/hitch/blob/v0.17.0/docs/design/subscriptions.md)
+Hitch's [native quarantine](https://github.com/anaregdesign/hitch/blob/v0.18.0/docs/design/subscriptions.md)
 holds a single failure per Group partition. A second poison event can block
 the head. AckWithEffects requires anchor-shard locality and forbids a new
 Publication. Flare uses multiple durable DLQ records, guarded ordinary Apply
@@ -339,10 +346,13 @@ consume one attempt, including INVALID_DATA. No code bypasses the budget.
 Use 50 records by default,
 1–100 per page, and cap encoded bytes. Bind opaque authenticated page
 tokens to access scope, query and last key. Reauthorize each request.
-Pin a history high-water revision at the first page. Return a stale-page
+Include the continuation token in the encoded page budget when more
+records remain. Pin a history high-water revision at the first page. Return a stale-page
 error if history expires between pages. Live DLQ pages may reflect concurrent
 changes. GetEvent lists independently observed states, with their revisions.
-There is no cross-subscription snapshot.
+There is no cross-subscription snapshot. A bind racing the query can
+supply the publication Origin while a Subscription still shows its earlier
+awaiting-relay state.
 
 Use INVALID_ARGUMENT for malformed inputs or unsupported enum values,
 UNAUTHENTICATED for missing credentials and PERMISSION_DENIED for denied
@@ -396,7 +406,21 @@ across retries and redrives. A reused producer ID alone is insufficient
 across windows. Keep a source outbox if an application change must reliably
 produce a publication. Flare cannot atomically commit SMTP or cloud effects.
 
-## 8. Subscriber examples and exit criteria
+## 8. Operational metrics
+
+A dedicated mounted bearer credential enables [Prometheus](metrics.md) on
+the API listener. Keep scrapes independent of RPC admission, transport
+cleanup and storage access. Sample shared progress with bounded work and
+report its observation time. Limit labels to configured resources, methods,
+pools, indexes and fixed result classes. Exclude message and operation IDs,
+tokens, payloads, URLs, consumer names and error text.
+
+Record RPC results separately from confirmed lifecycle changes. A saved
+settlement or operator response cannot add a second transition. Metrics
+are process-local observations. Durable state and history remain authoritative
+across crashes, sampling delays and lost replies.
+
+## 9. Subscriber examples and exit criteria
 
 A private [Cloud Run service](https://docs.cloud.google.com/run/docs/authenticating/service-to-service)
 can accept an authenticated Push and invoke the

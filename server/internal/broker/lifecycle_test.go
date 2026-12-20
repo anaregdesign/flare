@@ -15,7 +15,7 @@ import (
 
 func (f *fixture) noReservation() {
 	f.t.Helper()
-	if claim, err := f.b.reserve(f.ctx, f.b.routes["mail"], normal, 1, "competitor", nil); err != nil || claim != nil {
+	if claim, _, err := f.b.reserve(f.ctx, f.b.routes["mail"], normal, 1, "competitor", nil); err != nil || claim != nil {
 		f.t.Fatalf("unexpected reservation: %v, %v", claim, err)
 	}
 }
@@ -95,7 +95,7 @@ func TestConcurrentReservationsAndClosure(t *testing.T) {
 	reservations := make(chan *reservation, n)
 	for range n {
 		wg.Go(func() {
-			got, err := f.b.reserve(f.ctx, f.b.routes["mail"], normal, 1, "worker", nil)
+			got, _, err := f.b.reserve(f.ctx, f.b.routes["mail"], normal, 1, "worker", nil)
 			if err != nil {
 				t.Error(err)
 			}
@@ -211,7 +211,7 @@ func TestPushOutcomesAndPrivateReservation(t *testing.T) {
 				t.Fatalf("public Push Pull = %v", err)
 			}
 			r := f.b.routes["mail"]
-			claim, err := f.b.reserve(f.ctx, r, normal, 1, "native", nil)
+			claim, _, err := f.b.reserve(f.ctx, r, normal, 1, "native", nil)
 			if err != nil || claim == nil {
 				t.Fatalf("reserve = %v, %v", claim, err)
 			}

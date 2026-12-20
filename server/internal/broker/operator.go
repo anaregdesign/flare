@@ -105,6 +105,7 @@ func (b *Broker) operate(ctx context.Context, token string, req operation) (*pb.
 	}
 	r := b.routes[e.group]
 	var result *pb.HistoryRecord
+	var replay bool
 	err = b.update(ctx, func(tx *transaction) error {
 		x, err := read[lifecycle](tx, rowKey(e.id, e.group))
 		if err != nil {
@@ -129,7 +130,7 @@ func (b *Broker) operate(ctx context.Context, token string, req operation) (*pb.
 			if saved.Actor != a.operator || saved.ReasonCode != req.reason || saved.Outcome != req.action || saved.Revision-1 != req.revision {
 				return ErrUsed
 			}
-			result = saved
+			result, replay = saved, true
 			return nil
 		}
 		dl, err := read[pb.DeadLetter](tx, e.key())
@@ -144,7 +145,7 @@ func (b *Broker) operate(ctx context.Context, token string, req operation) (*pb.
 		}
 		tx.remove(deadKey(dl))
 		x.Clock = now
-		result = x.record(r)
+		result, replay = x.record(r), false
 		result.OperationId, result.Actor, result.ReasonCode, result.Outcome = req.op, a.operator, req.reason, req.action
 		x.append(tx, result)
 		tx.put(opKey, result)
@@ -173,6 +174,9 @@ func (b *Broker) operate(ctx context.Context, token string, req operation) (*pb.
 	})
 	if errors.Is(err, errExpired) {
 		return nil, b.expire(ctx, e.id, e.group)
+	}
+	if b.metrics != nil && err == nil && !replay {
+		b.metrics.actions.WithLabelValues(r.group, req.action.String()).Inc()
 	}
 	return result, err
 }

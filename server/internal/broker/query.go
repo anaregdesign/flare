@@ -11,6 +11,7 @@ import (
 
 	pb "github.com/anaregdesign/flare/pb/flare/v1"
 	"github.com/anaregdesign/flare/server/internal/storage"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -22,7 +23,11 @@ func (b *Broker) GetProgress(ctx context.Context, token string, req *pb.GetProgr
 	if err := r.check(req.Lane, req.Partition); err != nil {
 		return nil, err
 	}
-	s := r.lane(req.Lane, req.Partition)
+	return b.progress(ctx, r, req.Lane, req.Partition)
+}
+
+func (b *Broker) progress(ctx context.Context, r route, lane pb.Lane, partition uint32) (*pb.GetProgressResponse, error) {
+	s := r.lane(lane, partition)
 	for range 4 {
 		tx := b.transaction(ctx)
 		c, err := cursorFor(tx, s)
@@ -55,7 +60,7 @@ func (b *Broker) GetProgress(ctx context.Context, token string, req *pb.GetProgr
 		if info.Next > c.Next || c.Next > info.End || c.Next-info.Next > 1 {
 			return nil, errInvariant
 		}
-		p := &pb.GetProgressResponse{Topic: r.topic, Subscription: r.group, Lane: req.Lane, Partition: req.Partition, Partitions: r.partitions, HitchNext: info.Next, SettledNext: c.Next, EndOffset: info.End, OldestAgeMillis: info.OldestAgeMillis, CleanupLag: c.Next - info.Next, Backlog: info.End - c.Next}
+		p := &pb.GetProgressResponse{Topic: r.topic, Subscription: r.group, Lane: lane, Partition: partition, Partitions: r.partitions, HitchNext: info.Next, SettledNext: c.Next, EndOffset: info.End, OldestAgeMillis: info.OldestAgeMillis, CleanupLag: c.Next - info.Next, Backlog: info.End - c.Next}
 		if life != nil {
 			p.RetryAt = life.Due
 			if life.State == active {
@@ -97,7 +102,7 @@ func (b *Broker) GetEvent(ctx context.Context, token string, req *pb.GetEventReq
 		return nil, ErrMissing
 	}
 	result := &pb.GetEventResponse{PublicationId: id, Topic: d.Topic, Id: d.MessageID, AdmittedAt: d.Admitted, DedupExpiresAt: d.Expires, Origin: d.Origin}
-	visible := false
+	var visible, pending bool
 	for _, group := range d.Groups {
 		if !a.canRead(b.routes[group]) {
 			continue
@@ -113,28 +118,42 @@ func (b *Broker) GetEvent(ctx context.Context, token string, req *pb.GetEventReq
 			return nil, err
 		}
 		if x == nil {
-			// A missing row can mean either a pending relay or concurrent GC.
-			current, err := read[descriptor](b.transaction(ctx), pk(id))
-			if err != nil {
+			pending = true
+			continue
+		}
+		if x.Expires != 0 && x.Expires <= max(x.Clock, b.now()) {
+			if err = b.expire(ctx, id, group); !errors.Is(err, ErrMissing) {
 				return nil, err
 			}
-			if current == nil || current.Expired[group] {
-				st.State = expired
-				continue
-			}
-		} else {
-			if x.Expires != 0 && x.Expires <= max(x.Clock, b.now()) {
-				if err = b.expire(ctx, id, group); !errors.Is(err, ErrMissing) {
-					return nil, err
-				}
-				st.State = expired
-				continue
-			}
-			result.Origin = x.Origin
-			st.State, st.Revision, st.Cycle, st.Attempt = x.State, x.Revision, x.Cycle, x.Attempt
-			st.RetryAt, st.DeadLetterId, st.HistoryExpiresAt = x.Due, x.Dead, x.Expires
+			st.State = expired
+			continue
 		}
+		result.Origin = x.Origin
+		st.State, st.Revision, st.Cycle, st.Attempt = x.State, x.Revision, x.Cycle, x.Attempt
+		st.RetryAt, st.DeadLetterId, st.HistoryExpiresAt = x.Due, x.Dead, x.Expires
 		visible = true
+	}
+	if pending {
+		// A missing row can mean either pending relay or concurrent GC.
+		// Recheck the shared descriptor once after all missing reads.
+		current, err := read[descriptor](b.transaction(ctx), pk(id))
+		if err != nil {
+			return nil, err
+		}
+		if current == nil {
+			return nil, ErrMissing
+		}
+		result.Origin = current.Origin
+		for _, st := range result.Subscriptions {
+			if st.State != pb.State_STATE_AWAITING_RELAY {
+				continue
+			}
+			if current.Expired[st.Subscription] {
+				st.State = expired
+			} else {
+				visible = true
+			}
+		}
 	}
 	if len(result.Subscriptions) == 0 {
 		return nil, ErrDenied
@@ -179,6 +198,8 @@ func (b *Broker) decode(actor, query, value string) (page, error) {
 	return p, nil
 }
 
+const maxPageRecords = 100
+
 func pageSize(limit uint32) int {
 	if limit == 0 {
 		return 50
@@ -189,7 +210,7 @@ func pageSize(limit uint32) int {
 // A short Hitch Scan can end at a shard boundary. Read one extra entry to
 // distinguish a final page from a continuation. History is pinned by revision.
 func (b *Broker) page(ctx context.Context, prefix string, after string, limit uint32, upper string) ([]storage.Record, error) {
-	if limit > 100 {
+	if limit > maxPageRecords {
 		return nil, ErrInvalid
 	}
 	rows := make([]storage.Record, 0, pageSize(limit)+1)
@@ -216,7 +237,7 @@ func (b *Broker) ListDeliveryHistory(ctx context.Context, token string, req *pb.
 	if !ok || !b.auth(token).canRead(r) {
 		return nil, ErrDenied
 	}
-	if !validID(req.PublicationId) || req.PageSize > 100 {
+	if !validID(req.PublicationId) || req.PageSize > maxPageRecords {
 		return nil, ErrInvalid
 	}
 	prefix := historyPrefix(req.PublicationId, r.group) + "h/"
@@ -249,26 +270,45 @@ func (b *Broker) ListDeliveryHistory(ctx context.Context, token string, req *pb.
 	if err != nil {
 		return nil, err
 	}
-	result := &pb.ListDeliveryHistoryResponse{}
-	for _, row := range rows {
-		if len(result.Records) == pageSize(req.PageSize) {
-			result.NextPageToken = b.encode(token, prefix, p)
-			break
-		}
+
+	// Field 1 is a repeated length-delimited HistoryRecord. Keep each
+	// prefix size so a continuation can be fitted without rescanning.
+	const maxBytes = 512 << 10
+	var sizes [maxPageRecords + 1]int
+	limit := min(pageSize(req.PageSize), len(rows))
+	result := &pb.ListDeliveryHistoryResponse{Records: make([]*pb.HistoryRecord, 0, limit)}
+	for i, row := range rows[:limit] {
 		h := new(pb.HistoryRecord)
 		if json.Unmarshal(row.Value, h) != nil {
 			return nil, errInvariant
 		}
-		result.Records = append(result.Records, h)
-		if proto.Size(result) > 510<<10 {
-			result.Records = result.Records[:len(result.Records)-1]
-			result.NextPageToken = b.encode(token, prefix, p)
+		sizes[i+1] = sizes[i] + protowire.SizeTag(1) + protowire.SizeBytes(proto.Size(h))
+		if sizes[i+1] > maxBytes {
 			break
 		}
-		p.After = row.Key
+		result.Records = append(result.Records, h)
+	}
+	// Try the complete final page first. A short last record can take
+	// fewer bytes than a token. Only a non-final page needs field 2.
+	for n := len(result.Records); n < len(rows); n-- {
+		if n == 0 {
+			return nil, storage.ErrFull
+		}
+		p.After = rows[n-1].Key
+		next := b.encode(token, prefix, p)
+		if sizes[n]+protowire.SizeTag(2)+protowire.SizeBytes(len(next)) <= maxBytes {
+			result.NextPageToken = next
+			break
+		}
+		result.Records[n-1] = nil
+		result.Records = result.Records[:n-1]
+	}
+	if proto.Size(result) > maxBytes {
+		return nil, errInvariant
 	}
 	return result, nil
 }
+
 func (b *Broker) ListDeadLetters(ctx context.Context, token string, req *pb.ListDeadLettersRequest) (*pb.ListDeadLettersResponse, error) {
 	a := b.auth(token)
 	if a.operator == "" || a.group != req.Subscription {

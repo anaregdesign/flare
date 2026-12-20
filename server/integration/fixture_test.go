@@ -27,13 +27,15 @@ type fixture struct {
 	done                                          chan error
 	publisher, pull, reader, operator, restricted *sdk.Client
 
-	mu     sync.Mutex
-	pushed map[string][]*sdk.Delivery
+	mu           sync.Mutex
+	pushed       map[string][]*sdk.Delivery
+	pushTime     map[string]time.Time
+	metricsToken string
 }
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	f := &fixture{t: t, pushed: make(map[string][]*sdk.Delivery)}
+	f := &fixture{t: t, pushed: make(map[string][]*sdk.Delivery), pushTime: make(map[string]time.Time)}
 	dir := t.TempDir()
 	token := func(role string) string {
 		value := rand.Text() + rand.Text()
@@ -67,6 +69,7 @@ func newFixture(t *testing.T) *fixture {
 			return
 		}
 		f.mu.Lock()
+		f.pushTime[d.Message.Id] = time.Now()
 		f.pushed[d.Message.Id] = append(f.pushed[d.Message.Id], d)
 		f.mu.Unlock()
 		if d.Message.Id == "first" && d.Attempt == 1 {
@@ -84,7 +87,8 @@ func newFixture(t *testing.T) *fixture {
 			              {"name":"limited","token_file":"%[1]s/restricted"}]},
 			{"name":"push","redrive_topic":"retry-push","operators":[{"name":"push-admin","token_file":"%[1]s/push-operator"}],"push":{"endpoint":"%[2]s","token_file":"%[1]s/push"}}
 		]}]`, dir, sub.URL)
-	f.env = append(os.Environ(), "FLARE_TOPICS="+config)
+	f.metricsToken = token("metrics")
+	f.env = append(os.Environ(), "FLARE_TOPICS="+config, "FLARE_METRICS_TOKEN_FILE="+filepath.Join(dir, "metrics"))
 	t.Cleanup(f.stop)
 	return f
 }

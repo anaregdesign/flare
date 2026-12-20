@@ -1,0 +1,85 @@
+# Broker metrics
+
+Enable [Prometheus scraping](metrics.md) on each Flare replica.
+Counters and histograms describe that process since startup. Aggregate
+rates across replicas of the same cluster. Queue and dead-letter gauges
+show shared state, so summing them across replicas double-counts work.
+Scope the examples below to one deployment.
+
+## Publish and delivery
+
+| Metric | Labels and meaning |
+| --- | --- |
+| `flare_publications_total` | Confirmed decisions per `topic`. The `result` is `accepted` for a new publication, `duplicate` for a successful retry, or `conflict` for ID reuse with changed content. |
+| `flare_pull_responses_total` | Successful broker responses by `result` (`delivered` or `empty`). |
+| `flare_pull_waits_total`, `flare_pull_wait_seconds_total` | Count and elapsed time of completed polling pauses after an unsuccessful reservation. A confirmed local bind wakes one waiter. Absent and active heads are rechecked after 200 ms. A waiting head uses the remaining retry delay, capped at 2 seconds per check. A long poll may pause many times. Includes partial pauses on cancellation or timeout. Excludes storage calls and transaction backoff. |
+| `flare_delivery_reservations_total` | Reservations confirmed for dispatch per `subscription` and `lane` (`normal` or `redrive`). A handler may still fail to run. |
+| `flare_delivery_settlements_total` | Confirmed attempt closures per `subscription` and `lane`. The `outcome` is `STATE_ACKNOWLEDGED`, `STATE_RETRY_WAITING` or `STATE_DEAD_LETTERED`. The [Protobuf reason](../pb/proto/flare/v1/flare.proto) distinguishes Nack causes, HTTP rejection, transport failure and lease expiry. Success has `reason="REASON_UNSPECIFIED"`. |
+| `flare_push_duration_seconds` | Histogram per `subscription` and `result` (`2xx`, `3xx`, `4xx`, `5xx`, `transport_error` or `other`). Times the sender, including credential acquisition. A response can arrive too late to settle. |
+| `flare_operator_actions_total` | Confirmed actions per `subscription` and `action` (`STATE_REDRIVE_QUEUED` or `STATE_DISCARDED`). |
+
+Saved replies count as RPCs and can read storage. They add no settlement or operator action. Ambiguous writes and
+process exits can leave decisions unobserved. Use delivery history for
+auditing individual decisions.
+
+To diagnose slow Pull calls, estimate the fraction of handler time spent
+waiting between reservation attempts over a window longer than a poll.
+
+```promql
+sum(rate(flare_pull_wait_seconds_total[5m]))
+  / sum(rate(flare_rpc_duration_seconds_sum{method="Pull"}[5m]))
+```
+
+Waits accrue during a call, while handler durations accrue at completion.
+The ratio can temporarily exceed one. Compare empty responses, queue
+backlog and storage latency before treating wait time as a bottleneck.
+
+Find the subscriptions scheduling retries or exhausting their attempt budget.
+
+```promql
+sum by (subscription, lane, outcome, reason) (
+  rate(flare_delivery_settlements_total{outcome!="STATE_ACKNOWLEDGED"}[10m])
+)
+```
+
+## Queue health and maintenance
+
+Scrapes serve in-memory samples. One background worker per replica rotates
+through configured scopes (Subscription, lane, partition) using the same
+consistent reads as `GetProgress`. It starts one scope every 15 seconds
+divided by the scope count, with a minimum interval of 500 ms and a 2-second
+timeout per scope. A healthy round takes about 15 seconds for up to 30
+scopes and 128 seconds at the 256-scope limit. Slow storage extends a round.
+Once per Subscription per round, one additional Scan requests the oldest
+open dead letter. The timestamp gives presence and age without enumerating
+the DLQ. These reads appear under `source="background"` in storage metrics.
+
+| Metric | Meaning |
+| --- | --- |
+| `flare_queue_backlog` | Appended events awaiting settlement per `subscription`, `lane` and `partition`. Excludes pre-relay work and open dead letters. |
+| `flare_queue_cleanup_lag` | Settled events awaiting native Hitch ACK per scope (0 or 1). Persistent lag warrants checking worker retries and Hitch ACK errors. |
+| `flare_queue_oldest_age_seconds` | Physical oldest pending age at inspection per scope. Can include cleanup lag. |
+| `flare_queue_sample_timestamp_seconds` | Time of the most recent successful progress read per scope. |
+| `flare_dead_letter_oldest_timestamp_seconds` | Oldest unresolved failure time per `subscription`, or zero for an empty DLQ. |
+| `flare_dead_letter_sample_timestamp_seconds` | Time of the most recent successful DLQ inspection per `subscription`. |
+| `flare_worker_retries_total` | Transport errors entering backoff per scope. |
+| `flare_maintenance_failures_total` | Failed scans and delayed items by `index` (`lease`, `retry`, `dedup-gc`, `history-gc` or `purge`). |
+| `flare_maintenance_oldest_due_timestamp_seconds` | Earliest deadline seen at the start of the last successful scan of each timed index, or zero if empty. Excludes untimed `purge` work. Check for sustained overdue deadlines across sweeps. |
+
+Timestamps are Unix seconds. Sample timestamps start at zero. Failed
+observations retain previous values. Allow a full round after startup,
+then check for stale samples. For example, flag a queue sample older than
+three minutes.
+
+```promql
+time() - flare_queue_sample_timestamp_seconds > 180
+```
+
+Show the oldest open dead-letter age in seconds using fresh samples only.
+
+```promql
+max by (subscription) (
+  (time() - (flare_dead_letter_oldest_timestamp_seconds > 0))
+  and (time() - flare_dead_letter_sample_timestamp_seconds < 180)
+)
+```

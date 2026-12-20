@@ -39,6 +39,13 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 runner=(run --rm -T)
+test_name=TestHitch
+timeout=300s
+if [[ -n ${FLARE_BENCH_N:-} ]]; then
+    test_name=TestHitchBenchmark
+    timeout=1h
+    runner+=(-e "FLARE_BENCH_N=$FLARE_BENCH_N" -e "FLARE_BENCH_DLQ_PAIRS=${FLARE_BENCH_DLQ_PAIRS:-1}")
+fi
 if [[ -n ${FLARE_TEST_IMAGE:-} ]]; then
     compose+=(--file deploy/compose/image.yaml)
 else
@@ -83,6 +90,6 @@ chmod 644 "$work/coordinator/messaging.json"
 
 started=true
 "${compose[@]}" up --detach store-1 store-2 store-3
-"${compose[@]}" "${runner[@]}" integration -test.v -test.timeout=300s -test.run='^TestHitch$' | tee "$work/result"
+"${compose[@]}" "${runner[@]}" integration -test.v -test.timeout="$timeout" -test.run="^${test_name}$" | tee "$work/result"
 # A missing or accidentally skipped live test must fail CI.
-grep -q '^--- PASS: TestHitch ' "$work/result"
+grep -q "^--- PASS: $test_name " "$work/result"

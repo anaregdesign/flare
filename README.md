@@ -43,12 +43,12 @@ and discard. It removes the temporary cluster and credentials at exit.
 See the [configuration guide](docs/configuration.md) for setup with your
 own cluster, TLS, roles and Push endpoints.
 
-## Install v0.0.0
+## Install v0.1.1
 
 ```sh
-go get github.com/anaregdesign/flare/sdk@v0.0.0
-go install github.com/anaregdesign/flare/server/cmd/flare@v0.0.0
-docker pull ghcr.io/anaregdesign/flare:v0.0.0
+go get github.com/anaregdesign/flare/sdk@v0.1.1
+go install github.com/anaregdesign/flare/server/cmd/flare@v0.1.1
+docker pull ghcr.io/anaregdesign/flare:v0.1.1
 ```
 
 The SDK, Protobuf bindings and Server share a root Go module and release
@@ -264,3 +264,9 @@ The [release workflow](.github/workflows/release.yml) checks the tag
 on main, tests a fresh Go consumer and verifies the Linux amd64 and arm64
 image index. It exercises the published image on the runner before creating
 the GitHub Release.
+
+## Monitoring and benchmarks
+
+Enable [Prometheus metrics](docs/metrics.md) with a dedicated scrape token.
+Use the [API benchmarks](docs/benchmarks.md) to compare broker costs and
+SDK latency with three disposable Hitch Stores.

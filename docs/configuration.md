@@ -38,8 +38,8 @@ deployed Server.
 ## Hitch bootstrap
 
 Flare uses the Hitch SDK in Direct mode. Follow the
-[Hitch Store v0.17.0 beta setup](https://github.com/anaregdesign/hitch/blob/v0.17.0/README.md)
-to provision a fresh cluster. Preserve any earlier deployment and its data.
+[Hitch Store v0.18.0 beta setup](https://github.com/anaregdesign/hitch/blob/v0.18.0/README.md)
+to provision a fresh cluster.
 Give Flare a dedicated Keyspace and coordinator identity. Make all advertised
 Store origins reachable from Flare. Keep the coordinator key private to Flare.
 
@@ -120,6 +120,7 @@ variables. Resolve paths inside the Server's filesystem.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `FLARE_LISTEN_ADDR` | `127.0.0.1:8080` | TCP address with numeric port. Plain HTTP is restricted to literal loopback addresses. |
+| `FLARE_METRICS_TOKEN_FILE` | Unset | Dedicated bearer file enabling [Prometheus metrics](metrics.md) on `GET /metrics`. |
 | `FLARE_TLS_CERT_FILE` | Unset | PEM server certificate chain for the public API hostname. Supply with the server key. |
 | `FLARE_TLS_KEY_FILE` | Unset | Matching PEM private key. Both TLS files are required outside loopback. |
 | `FLARE_HITCH_KEYSPACE` | `flare` | Dedicated Keyspace in the bootstrap policy. |
@@ -233,6 +234,7 @@ for the hostname clients use.
 ```sh
 FLARE_TOPICS="$(cat /srv/flare/topics.json)"
 export FLARE_TOPICS
+docker build -t flare:local .
 docker run --rm --name flare --read-only \
   --mount type=bind,source=/srv/flare,target=/run/flare,readonly \
   --publish 127.0.0.1:8443:8080 \
@@ -246,11 +248,11 @@ docker run --rm --name flare --read-only \
   --env FLARE_HITCH_KEY_FILE=/run/flare/coordinator-key.pem \
   --env FLARE_HITCH_POLICY_FILE=/run/flare/messaging.json \
   --env FLARE_TOPICS \
-  ghcr.io/anaregdesign/flare:v0.0.0
+  flare:local
 ```
 
-This maps TLS to the host loopback interface only. Use the release's
-image digest in a pinned deployment. With a certificate for
+Run the build from the repository root. The container maps TLS to the host
+loopback interface only. Pin the image digest in a deployment. With a certificate for
 `flare.example.com`, check readiness from a second terminal on the host.
 Provide the CA for the Flare listener separately from the Hitch CA.
 
