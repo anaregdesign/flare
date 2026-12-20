@@ -2,6 +2,7 @@ package broker
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	pb "github.com/anaregdesign/flare/pb/flare/v1"
@@ -138,5 +139,78 @@ func TestPartialHistoryExpiryPreservesOtherSubscription(t *testing.T) {
 	f.b.sweep(f.ctx)
 	if _, ok := f.db.rows[eventKey(frame.ID)]; ok {
 		t.Fatal("event mapping survived last expiry")
+	}
+}
+
+func TestGetEventDescriptorReads(t *testing.T) {
+	f := newFixture(t, "mail", "audit", "log")
+	id := f.publish("one").PublicationId
+	check := func(actor string, want ...string) {
+		t.Helper()
+		probe := &afterRead{Store: f.db}
+		f.b.store = probe
+		defer func() { f.b.store = f.db }()
+		if _, err := f.b.GetEvent(f.ctx, actor, eventByID(id)); err != nil || !slices.Equal(probe.keys, want) {
+			t.Fatalf("GetEvent reads %v, want %v, err=%v", probe.keys, want, err)
+		}
+	}
+	a, l, m := rowKey(id, "audit"), rowKey(id, "log"), rowKey(id, "mail")
+	check("publisher", pk(id), a, l, m, pk(id))
+	check("log-reader", pk(id), l, pk(id))
+	f.bind("mail", normal)
+	check("publisher", pk(id), a, l, m, pk(id))
+	f.bind("log", normal)
+	f.bind("audit", normal)
+	check("publisher", pk(id), a, l, m)
+}
+
+func TestGetEventRechecksConcurrentGC(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		groups []string
+		actor  string
+	}{
+		{"last history", []string{"mail"}, "publisher"},
+		{"scoped reader", []string{"mail", "audit"}, "mail-reader"},
+		{"other group pending", []string{"mail", "audit"}, "publisher"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t, tc.groups...)
+			id := f.publish("one").PublicationId
+			frame := f.bind("mail", normal)
+			f.ack(f.pull("mail", normal).Receipt)
+			f.db.now += retention
+			f.b.store = &afterRead{Store: f.db, key: pk(id), run: func() {
+				if err := f.b.expire(f.ctx, id, "mail"); !errors.Is(err, ErrMissing) {
+					t.Fatalf("expire: %v", err)
+				}
+			}}
+			lookup := &pb.GetEventRequest{Lookup: &pb.GetEventRequest_OriginalEventId{OriginalEventId: frame.ID}}
+			got, err := f.b.GetEvent(f.ctx, tc.actor, lookup)
+			if len(tc.groups) == 1 || tc.actor == "mail-reader" {
+				if !errors.Is(err, ErrMissing) || got != nil {
+					t.Fatalf("resurrected expired event: %v, %v", got, err)
+				}
+				return
+			}
+			if err != nil || len(got.Subscriptions) != 2 || got.Subscriptions[0].Subscription != "audit" ||
+				got.Subscriptions[0].State != pb.State_STATE_AWAITING_RELAY || got.Subscriptions[1].State != expired {
+				t.Fatalf("partial GC: %v, %v", got, err)
+			}
+		})
+	}
+}
+
+func TestGetEventBindDuringMissingRead(t *testing.T) {
+	f := newFixture(t, "audit", "mail")
+	id := f.publish("one").PublicationId
+	f.b.store = &afterRead{Store: f.db, key: rowKey(id, "mail"), run: func() { f.bind("mail", normal) }}
+	first, err := f.b.GetEvent(f.ctx, "mail-reader", eventByID(id))
+	if err != nil || len(first.Subscriptions) != 1 || first.Subscriptions[0].State != pb.State_STATE_AWAITING_RELAY || first.Origin == nil {
+		t.Fatalf("concurrent relay: %v, %v", first, err)
+	}
+	second, err := f.b.GetEvent(f.ctx, "mail-reader", eventByID(id))
+	if err != nil || len(second.Subscriptions) != 1 || second.Subscriptions[0].State != ready || !proto.Equal(first.Origin, second.Origin) {
+		t.Fatalf("after relay: %v, %v", second, err)
 	}
 }

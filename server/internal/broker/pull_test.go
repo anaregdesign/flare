@@ -12,30 +12,12 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 )
 
-// Interleave a second operation just after a particular read. Used only by
-// single-threaded tests. Nested reads must bypass the hook.
-type afterRead struct {
-	storage.Store
-	key string
-	run func()
-}
-
-func (s *afterRead) Get(ctx context.Context, key string) (storage.Record, error) {
-	row, err := s.Store.Get(ctx, key)
-	if key == s.key && s.run != nil {
-		run := s.run
-		s.run = nil
-		run()
-	}
-	return row, err
-}
-
 func TestPullBindDuringCursorRead(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
 		p := f.publish("one")
 		scope := f.b.routes["mail"].lane(normal, 1)
-		f.b.store = &afterRead{f.db, laneKey(scope), func() { f.bind("mail", normal) }}
+		f.b.store = &afterRead{Store: f.db, key: laneKey(scope), run: func() { f.bind("mail", normal) }}
 		start := time.Now()
 		if got := f.pull("mail", normal); got.Delivery.PublicationId != p.PublicationId || time.Since(start) != 0 {
 			t.Fatal("lost notification between cursor read and wait")

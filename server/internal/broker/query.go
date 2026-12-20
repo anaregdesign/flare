@@ -101,7 +101,7 @@ func (b *Broker) GetEvent(ctx context.Context, token string, req *pb.GetEventReq
 		return nil, ErrMissing
 	}
 	result := &pb.GetEventResponse{PublicationId: id, Topic: d.Topic, Id: d.MessageID, AdmittedAt: d.Admitted, DedupExpiresAt: d.Expires, Origin: d.Origin}
-	visible := false
+	var visible, pending bool
 	for _, group := range d.Groups {
 		if !a.canRead(b.routes[group]) {
 			continue
@@ -117,28 +117,42 @@ func (b *Broker) GetEvent(ctx context.Context, token string, req *pb.GetEventReq
 			return nil, err
 		}
 		if x == nil {
-			// A missing row can mean either a pending relay or concurrent GC.
-			current, err := read[descriptor](b.transaction(ctx), pk(id))
-			if err != nil {
+			pending = true
+			continue
+		}
+		if x.Expires != 0 && x.Expires <= max(x.Clock, b.now()) {
+			if err = b.expire(ctx, id, group); !errors.Is(err, ErrMissing) {
 				return nil, err
 			}
-			if current == nil || current.Expired[group] {
-				st.State = expired
-				continue
-			}
-		} else {
-			if x.Expires != 0 && x.Expires <= max(x.Clock, b.now()) {
-				if err = b.expire(ctx, id, group); !errors.Is(err, ErrMissing) {
-					return nil, err
-				}
-				st.State = expired
-				continue
-			}
-			result.Origin = x.Origin
-			st.State, st.Revision, st.Cycle, st.Attempt = x.State, x.Revision, x.Cycle, x.Attempt
-			st.RetryAt, st.DeadLetterId, st.HistoryExpiresAt = x.Due, x.Dead, x.Expires
+			st.State = expired
+			continue
 		}
+		result.Origin = x.Origin
+		st.State, st.Revision, st.Cycle, st.Attempt = x.State, x.Revision, x.Cycle, x.Attempt
+		st.RetryAt, st.DeadLetterId, st.HistoryExpiresAt = x.Due, x.Dead, x.Expires
 		visible = true
+	}
+	if pending {
+		// A missing row can mean either pending relay or concurrent GC.
+		// Recheck the shared descriptor once after all missing reads.
+		current, err := read[descriptor](b.transaction(ctx), pk(id))
+		if err != nil {
+			return nil, err
+		}
+		if current == nil {
+			return nil, ErrMissing
+		}
+		result.Origin = current.Origin
+		for _, st := range result.Subscriptions {
+			if st.State != pb.State_STATE_AWAITING_RELAY {
+				continue
+			}
+			if current.Expired[st.Subscription] {
+				st.State = expired
+			} else {
+				visible = true
+			}
+		}
 	}
 	if len(result.Subscriptions) == 0 {
 		return nil, ErrDenied
