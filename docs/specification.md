@@ -346,10 +346,13 @@ consume one attempt, including INVALID_DATA. No code bypasses the budget.
 Use 50 records by default,
 1–100 per page, and cap encoded bytes. Bind opaque authenticated page
 tokens to access scope, query and last key. Reauthorize each request.
-Pin a history high-water revision at the first page. Return a stale-page
+Include the continuation token in the encoded page budget when more
+records remain. Pin a history high-water revision at the first page. Return a stale-page
 error if history expires between pages. Live DLQ pages may reflect concurrent
 changes. GetEvent lists independently observed states, with their revisions.
-There is no cross-subscription snapshot.
+There is no cross-subscription snapshot. A bind racing the query can
+supply the publication Origin while a Subscription still shows its earlier
+awaiting-relay state.
 
 Use INVALID_ARGUMENT for malformed inputs or unsupported enum values,
 UNAUTHENTICATED for missing credentials and PERMISSION_DENIED for denied

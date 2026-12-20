@@ -11,6 +11,7 @@ import (
 
 	pb "github.com/anaregdesign/flare/pb/flare/v1"
 	"github.com/anaregdesign/flare/server/internal/storage"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -197,6 +198,8 @@ func (b *Broker) decode(actor, query, value string) (page, error) {
 	return p, nil
 }
 
+const maxPageRecords = 100
+
 func pageSize(limit uint32) int {
 	if limit == 0 {
 		return 50
@@ -207,7 +210,7 @@ func pageSize(limit uint32) int {
 // A short Hitch Scan can end at a shard boundary. Read one extra entry to
 // distinguish a final page from a continuation. History is pinned by revision.
 func (b *Broker) page(ctx context.Context, prefix string, after string, limit uint32, upper string) ([]storage.Record, error) {
-	if limit > 100 {
+	if limit > maxPageRecords {
 		return nil, ErrInvalid
 	}
 	rows := make([]storage.Record, 0, pageSize(limit)+1)
@@ -234,7 +237,7 @@ func (b *Broker) ListDeliveryHistory(ctx context.Context, token string, req *pb.
 	if !ok || !b.auth(token).canRead(r) {
 		return nil, ErrDenied
 	}
-	if !validID(req.PublicationId) || req.PageSize > 100 {
+	if !validID(req.PublicationId) || req.PageSize > maxPageRecords {
 		return nil, ErrInvalid
 	}
 	prefix := historyPrefix(req.PublicationId, r.group) + "h/"
@@ -267,26 +270,45 @@ func (b *Broker) ListDeliveryHistory(ctx context.Context, token string, req *pb.
 	if err != nil {
 		return nil, err
 	}
-	result := &pb.ListDeliveryHistoryResponse{}
-	for _, row := range rows {
-		if len(result.Records) == pageSize(req.PageSize) {
-			result.NextPageToken = b.encode(token, prefix, p)
-			break
-		}
+
+	// Field 1 is a repeated length-delimited HistoryRecord. Keep each
+	// prefix size so a continuation can be fitted without rescanning.
+	const maxBytes = 512 << 10
+	var sizes [maxPageRecords + 1]int
+	limit := min(pageSize(req.PageSize), len(rows))
+	result := &pb.ListDeliveryHistoryResponse{Records: make([]*pb.HistoryRecord, 0, limit)}
+	for i, row := range rows[:limit] {
 		h := new(pb.HistoryRecord)
 		if json.Unmarshal(row.Value, h) != nil {
 			return nil, errInvariant
 		}
-		result.Records = append(result.Records, h)
-		if proto.Size(result) > 510<<10 {
-			result.Records = result.Records[:len(result.Records)-1]
-			result.NextPageToken = b.encode(token, prefix, p)
+		sizes[i+1] = sizes[i] + protowire.SizeTag(1) + protowire.SizeBytes(proto.Size(h))
+		if sizes[i+1] > maxBytes {
 			break
 		}
-		p.After = row.Key
+		result.Records = append(result.Records, h)
+	}
+	// Try the complete final page first. A short last record can take
+	// fewer bytes than a token. Only a non-final page needs field 2.
+	for n := len(result.Records); n < len(rows); n-- {
+		if n == 0 {
+			return nil, storage.ErrFull
+		}
+		p.After = rows[n-1].Key
+		next := b.encode(token, prefix, p)
+		if sizes[n]+protowire.SizeTag(2)+protowire.SizeBytes(len(next)) <= maxBytes {
+			result.NextPageToken = next
+			break
+		}
+		result.Records[n-1] = nil
+		result.Records = result.Records[:n-1]
+	}
+	if proto.Size(result) > maxBytes {
+		return nil, errInvariant
 	}
 	return result, nil
 }
+
 func (b *Broker) ListDeadLetters(ctx context.Context, token string, req *pb.ListDeadLettersRequest) (*pb.ListDeadLettersResponse, error) {
 	a := b.auth(token)
 	if a.operator == "" || a.group != req.Subscription {
