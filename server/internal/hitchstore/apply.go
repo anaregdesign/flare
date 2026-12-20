@@ -6,8 +6,8 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/anaregdesign/flare/server/internal/storage"
 	"github.com/anaregdesign/hitch/sdk"
+	"github.com/anaregdesign/whistle/server/internal/storage"
 )
 
 func request(change storage.Change) (*sdk.ApplyRequest, error) {
@@ -45,7 +45,7 @@ func request(change storage.Change) (*sdk.ApplyRequest, error) {
 	}
 	if p := change.Publish; p != nil {
 		if !sdk.ValidKeyspace(p.Topic) || change.Writes[p.Key] == nil || len(p.Key) > maxPublicationKey || len(p.Payload) == 0 {
-			return nil, errors.New("invalid or unbound Flare publication")
+			return nil, errors.New("invalid or unbound Whistle publication")
 		}
 		if len(p.Payload) > maxPayloadBytes {
 			return nil, storage.ErrFull
@@ -69,7 +69,7 @@ func decision(res *sdk.ApplyResponse, checks int) error {
 // and (for a distributed transaction) its start timestamp. The SDK validates
 // the final 4 MiB encoded request budget during preparation. A lost reply is
 // resolved only with that exact request. An absent or expired receipt leaves
-// the decision unknown for the caller to reconcile against Flare state.
+// the decision unknown for the caller to reconcile against Whistle state.
 func (s *Store) Apply(ctx context.Context, change storage.Change) error {
 	req, err := request(change)
 	if err != nil {

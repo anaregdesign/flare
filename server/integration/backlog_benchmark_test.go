@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anaregdesign/flare/sdk"
+	"github.com/anaregdesign/whistle/sdk"
 	"google.golang.org/protobuf/proto"
 )
 

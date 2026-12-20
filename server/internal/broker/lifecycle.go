@@ -9,9 +9,9 @@ import (
 	"math"
 	"time"
 
-	pb "github.com/anaregdesign/flare/pb/flare/v1"
-	"github.com/anaregdesign/flare/server/internal/storage"
 	"github.com/anaregdesign/hitch/sdk"
+	pb "github.com/anaregdesign/whistle/pb/whistle/v1"
+	"github.com/anaregdesign/whistle/server/internal/storage"
 	"google.golang.org/protobuf/proto"
 )
 

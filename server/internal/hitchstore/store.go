@@ -1,4 +1,4 @@
-// Package hitchstore implements Flare persistence using one dedicated Hitch
+// Package hitchstore implements Whistle persistence using one dedicated Hitch
 // Keyspace. The caller owns the SDK client and provisions the Topic policy.
 package hitchstore
 
@@ -10,8 +10,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/anaregdesign/flare/server/internal/storage"
 	"github.com/anaregdesign/hitch/sdk"
+	"github.com/anaregdesign/whistle/server/internal/storage"
 )
 
 const (
@@ -97,7 +97,7 @@ func prefixEnd(prefix string) []byte {
 
 func (s *Store) Scan(ctx context.Context, prefix, after string, limit int) ([]storage.Record, error) {
 	if limit <= 0 || len(prefix) > maxKeyBytes || len(after) > maxKeyBytes || (after != "" && !strings.HasPrefix(after, prefix)) {
-		return nil, errors.New("invalid Flare scan bounds")
+		return nil, errors.New("invalid Whistle scan bounds")
 	}
 	bounds := &sdk.KeyRange{End: prefixEnd(prefix)}
 	switch {

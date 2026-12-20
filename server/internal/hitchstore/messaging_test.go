@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/anaregdesign/flare/server/internal/storage"
 	"github.com/anaregdesign/hitch/sdk"
+	"github.com/anaregdesign/whistle/server/internal/storage"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -45,7 +45,7 @@ var testPolicyDigest = sha256.Sum256([]byte("test policy"))
 func group() *sdk.ClusterInspectResponse {
 	return &sdk.ClusterInspectResponse{
 		Exists:       true,
-		Policy:       &sdk.ClusterSubscriptionPolicy{Protected: true, Principals: []string{"flare"}},
+		Policy:       &sdk.ClusterSubscriptionPolicy{Protected: true, Principals: []string{"whistle"}},
 		PolicyDigest: bytes.Clone(testPolicyDigest[:]),
 		Partitions:   2, CapacityBytes: 1 << 20, Incarnation: []byte("cluster"),
 		NextOffset: 2, EndOffset: 5, OutstandingRanges: 1, OldestAgeMillis: 650,
@@ -56,7 +56,7 @@ func TestInspectProtectedGroupPinsIncarnation(t *testing.T) {
 	space := &messageSpace{info: group()}
 	store := Store{space: space, policyDigest: testPolicyDigest}
 	scope := storage.Scope{Topic: "jobs", Group: "mail", Partition: 1}
-	want := storage.Progress{Partitions: 2, Next: 2, End: 5, OldestAgeMillis: 650, Principals: []string{"flare"}, Incarnation: []byte("cluster")}
+	want := storage.Progress{Partitions: 2, Next: 2, End: 5, OldestAgeMillis: 650, Principals: []string{"whistle"}, Incarnation: []byte("cluster")}
 	got, err := store.Inspect(t.Context(), scope)
 	if err != nil || !reflect.DeepEqual(got, want) || space.sub.TopicID != scope.Topic || space.sub.Group != scope.Group || space.sub.Partition != 1 {
 		t.Fatalf("Inspect = %v, %v, target %v", got, err, space.sub)

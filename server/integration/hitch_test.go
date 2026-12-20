@@ -8,12 +8,12 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	"github.com/anaregdesign/flare/sdk"
+	"github.com/anaregdesign/whistle/sdk"
 	"google.golang.org/protobuf/proto"
 )
 
 func TestHitch(t *testing.T) {
-	if os.Getenv("FLARE_INTEGRATION") != "1" {
+	if os.Getenv("WHISTLE_INTEGRATION") != "1" {
 		t.Skip("requires scripts/check-hitch.sh")
 	}
 	ctx := t.Context()
@@ -32,7 +32,7 @@ func TestHitch(t *testing.T) {
 	}
 	f.checkDuplicate(first, pub)
 	scrape := f.metrics()
-	for _, name := range []string{"flare_rpc_requests_total", "flare_storage_operations_total", "flare_publications_total", "flare_queue_sample_timestamp_seconds"} {
+	for _, name := range []string{"whistle_rpc_requests_total", "whistle_storage_operations_total", "whistle_publications_total", "whistle_queue_sample_timestamp_seconds"} {
 		if len(scrape[name].GetMetric()) == 0 {
 			t.Fatalf("missing %s after Publish", name)
 		}

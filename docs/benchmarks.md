@@ -1,4 +1,4 @@
-# Benchmark the Flare API
+# Benchmark the Whistle API
 
 Choose the measurement boundary before comparing changes. Both suites check
 outcomes and fail on unexpected results. Use the same revision of the harness,
@@ -64,7 +64,7 @@ cumulative samples for specific lines with the enclosing function.
 ## SDK latency and delivery throughput
 
 Run the [three-Store scenarios](live-benchmarks.md) with Docker to include
-Connect, a Flare Server, actual Hitch operations, HTTP Push, long polls and
+Connect, a Whistle Server, actual Hitch operations, HTTP Push, long polls and
 retry delays. The harness reads [Prometheus metrics](metrics.md) between
 phases to separate RPC storage calls from worker activity and polling time.
 Compare concurrent retries of the same producer ID with distinct messages,

@@ -5,8 +5,8 @@ import (
 	"os"
 	"testing"
 
-	"github.com/anaregdesign/flare/server/internal/hitchstore"
 	"github.com/anaregdesign/hitch/sdk"
+	"github.com/anaregdesign/whistle/server/internal/hitchstore"
 )
 
 func fixtureManifest(t *testing.T) []policyTopic {
@@ -24,7 +24,7 @@ func fixtureManifest(t *testing.T) []policyTopic {
 
 func match(t *testing.T, list []topic, manifestTopics []policyTopic) error {
 	t.Helper()
-	policy, err := manifest([]byte(encode(t, manifestTopics)), "flare", coordinatorName)
+	policy, err := manifest([]byte(encode(t, manifestTopics)), "whistle", coordinatorName)
 	if err != nil {
 		return err
 	}
@@ -34,7 +34,7 @@ func match(t *testing.T, list []topic, manifestTopics []policyTopic) error {
 
 func TestManifestDigestMatchesHitch(t *testing.T) {
 	const raw = `[
-		{"id":"jobs","keyspace":"flare","partitions":1,"publishers":["broker"],
+		{"id":"jobs","keyspace":"whistle","partitions":1,"publishers":["broker"],
 		 "groups":{"pull":["broker"]},"retention_bytes":524288,"retain_until_ack":true,"protected_groups":[]},
 		{"keyspace":"application","id":"events","partitions":2,"groups":{"b":["b"],"a":["z","a"]},
 		 "retention_bytes":1024,"retention_millis":500,"retain_until_ack":false,
@@ -42,11 +42,11 @@ func TestManifestDigestMatchesHitch(t *testing.T) {
 	]`
 	// Hitch Store marshals the complete array after sorting protection
 	// sets. Missing publishers remain null and retention_millis defaults to 0.
-	const canonical = `[{"keyspace":"flare","id":"jobs","partitions":1,"publishers":["broker"],` +
+	const canonical = `[{"keyspace":"whistle","id":"jobs","partitions":1,"publishers":["broker"],` +
 		`"groups":{"pull":["broker"]},"retention_bytes":524288,"retention_millis":0,"retain_until_ack":true},` +
 		`{"keyspace":"application","id":"events","partitions":2,"publishers":null,"groups":{"a":["z","a"],"b":["b"]},` +
 		`"retention_bytes":1024,"retention_millis":500,"protected_groups":["a","b"],"cdc":{"start":"YQ==","end":"Yg=="}}]`
-	policy, err := manifest([]byte(raw), "flare", "broker")
+	policy, err := manifest([]byte(raw), "whistle", "broker")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestManifest(t *testing.T) {
 	for len(p) < 65 {
 		p = append(p, other)
 	}
-	if _, err := manifest([]byte(encode(t, p)), "flare", coordinatorName); err == nil {
+	if _, err := manifest([]byte(encode(t, p)), "whistle", coordinatorName); err == nil {
 		t.Fatal("ignored cluster-wide Topic limit")
 	}
 }

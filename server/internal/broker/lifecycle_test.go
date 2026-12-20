@@ -9,8 +9,8 @@ import (
 	"testing"
 	"testing/synctest"
 
-	pb "github.com/anaregdesign/flare/pb/flare/v1"
-	"github.com/anaregdesign/flare/server/internal/storage"
+	pb "github.com/anaregdesign/whistle/pb/whistle/v1"
+	"github.com/anaregdesign/whistle/server/internal/storage"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )

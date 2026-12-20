@@ -2,32 +2,32 @@
 
 Run the [fixed-count workload](../server/integration/benchmark_test.go)
 from the repository root with Go, OpenSSL and local Docker Compose.
-The [runner](../scripts/check-hitch.sh) builds Flare and the test client,
+The [runner](../scripts/check-hitch.sh) builds Whistle and the test client,
 creates three fresh Hitch voters with temporary credentials, and removes
-the fixture and its volumes on exit. Without `FLARE_BENCH_N` it runs the
+the fixture and its volumes on exit. Without `WHISTLE_BENCH_N` it runs the
 usual integration test. Each invocation starts a fresh log.
 
 ```bash
 set -eo pipefail
 run=$(mktemp -d)
-FLARE_BENCH_N=48 FLARE_BENCH_DLQ_PAIRS=0 scripts/check-hitch.sh | tee "$run/fanout.log"
+WHISTLE_BENCH_N=48 WHISTLE_BENCH_DLQ_PAIRS=0 scripts/check-hitch.sh | tee "$run/fanout.log"
 for partitions in 1 4; do
-  FLARE_BENCH_N=96 FLARE_BENCH_BACKLOG_PARTITIONS=$partitions \
+  WHISTLE_BENCH_N=96 WHISTLE_BENCH_BACKLOG_PARTITIONS=$partitions \
     scripts/check-hitch.sh | tee "$run/backlog-$partitions.log"
 done
-sed -n 's/^FLARE_BENCH //p' "$run"/*.log > "$run/results.jsonl"
+sed -n 's/^WHISTLE_BENCH //p' "$run"/*.log > "$run/results.jsonl"
 ```
 
-Set `FLARE_BENCH_N` to 1–500 new messages **per scenario**.
-`FLARE_BENCH_DLQ_PAIRS` defaults to 1 and accepts 0–30. Each pair adds at least
+Set `WHISTLE_BENCH_N` to 1–500 new messages **per scenario**.
+`WHISTLE_BENCH_DLQ_PAIRS` defaults to 1 and accepts 0–30. Each pair adds at least
 30 seconds of retry delays. Use 0 to skip DLQ. The benchmark timeout is one
 hour. If Docker has exhausted its default address pools, set
 `HITCH_FIXTURE_SUBNET` to an unused private subnet.
 
 ## Fan-out and replay
 
-One Flare process serves one Topic partition and two independent Groups.
-The SDK and HTTP Push receiver use loopback. Flare uses mTLS to the
+One Whistle process serves one Topic partition and two independent Groups.
+The SDK and HTTP Push receiver use loopback. Whistle uses mTLS to the
 three [Stores](../deploy/compose/compose.yaml). Each Publish RPC contains
 one Message with deterministic pseudo-random data. A Pull consumer drains
 messages in Hitch order, with one Pull and one Ack per publication. The
@@ -64,7 +64,7 @@ phases add `7 × N` duplicate Publish requests and `contended` adds another
 
 ## Backlog drain
 
-Setting `FLARE_BENCH_BACKLOG_PARTITIONS` to 1 or 4 selects only the
+Setting `WHISTLE_BENCH_BACKLOG_PARTITIONS` to 1 or 4 selects only the
 [backlog scenario](../server/integration/backlog_benchmark_test.go).
 The runner sets the same partition count on the source and both private
 Topics. Up to four publishers submit **N total** distinct 1 KiB messages.
@@ -118,5 +118,5 @@ Keep raw JSONL and profiles outside the checkout. Compare repeated runs
 with the same harness, Go version, Store image, CPU and memory limits,
 counts and host load. Use a median across runs and inspect the range. The
 fixed order includes cold calls and growing history. The local fixture
-does not model cross-region latency, multiple Flare replicas, sustained
+does not model cross-region latency, multiple Whistle replicas, sustained
 open-loop traffic or production capacity.

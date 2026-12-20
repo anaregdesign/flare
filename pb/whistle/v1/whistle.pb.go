@@ -2,9 +2,9 @@
 // versions:
 // 	protoc-gen-go v1.36.12
 // 	protoc        (unknown)
-// source: flare/v1/flare.proto
+// source: whistle/v1/whistle.proto
 
-package flarev1
+package whistlev1
 
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
@@ -54,11 +54,11 @@ func (x Lane) String() string {
 }
 
 func (Lane) Descriptor() protoreflect.EnumDescriptor {
-	return file_flare_v1_flare_proto_enumTypes[0].Descriptor()
+	return file_whistle_v1_whistle_proto_enumTypes[0].Descriptor()
 }
 
 func (Lane) Type() protoreflect.EnumType {
-	return &file_flare_v1_flare_proto_enumTypes[0]
+	return &file_whistle_v1_whistle_proto_enumTypes[0]
 }
 
 func (x Lane) Number() protoreflect.EnumNumber {
@@ -67,7 +67,7 @@ func (x Lane) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Lane.Descriptor instead.
 func (Lane) EnumDescriptor() ([]byte, []int) {
-	return file_flare_v1_flare_proto_rawDescGZIP(), []int{0}
+	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{0}
 }
 
 type Mode int32
@@ -103,11 +103,11 @@ func (x Mode) String() string {
 }
 
 func (Mode) Descriptor() protoreflect.EnumDescriptor {
-	return file_flare_v1_flare_proto_enumTypes[1].Descriptor()
+	return file_whistle_v1_whistle_proto_enumTypes[1].Descriptor()
 }
 
 func (Mode) Type() protoreflect.EnumType {
-	return &file_flare_v1_flare_proto_enumTypes[1]
+	return &file_whistle_v1_whistle_proto_enumTypes[1]
 }
 
 func (x Mode) Number() protoreflect.EnumNumber {
@@ -116,7 +116,7 @@ func (x Mode) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Mode.Descriptor instead.
 func (Mode) EnumDescriptor() ([]byte, []int) {
-	return file_flare_v1_flare_proto_rawDescGZIP(), []int{1}
+	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{1}
 }
 
 type Reason int32
@@ -179,11 +179,11 @@ func (x Reason) String() string {
 }
 
 func (Reason) Descriptor() protoreflect.EnumDescriptor {
-	return file_flare_v1_flare_proto_enumTypes[2].Descriptor()
+	return file_whistle_v1_whistle_proto_enumTypes[2].Descriptor()
 }
 
 func (Reason) Type() protoreflect.EnumType {
-	return &file_flare_v1_flare_proto_enumTypes[2]
+	return &file_whistle_v1_whistle_proto_enumTypes[2]
 }
 
 func (x Reason) Number() protoreflect.EnumNumber {
@@ -192,7 +192,7 @@ func (x Reason) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Reason.Descriptor instead.
 func (Reason) EnumDescriptor() ([]byte, []int) {
-	return file_flare_v1_flare_proto_rawDescGZIP(), []int{2}
+	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{2}
 }
 
 type State int32
@@ -249,11 +249,11 @@ func (x State) String() string {
 }
 
 func (State) Descriptor() protoreflect.EnumDescriptor {
-	return file_flare_v1_flare_proto_enumTypes[3].Descriptor()
+	return file_whistle_v1_whistle_proto_enumTypes[3].Descriptor()
 }
 
 func (State) Type() protoreflect.EnumType {
-	return &file_flare_v1_flare_proto_enumTypes[3]
+	return &file_whistle_v1_whistle_proto_enumTypes[3]
 }
 
 func (x State) Number() protoreflect.EnumNumber {
@@ -262,7 +262,7 @@ func (x State) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use State.Descriptor instead.
 func (State) EnumDescriptor() ([]byte, []int) {
-	return file_flare_v1_flare_proto_rawDescGZIP(), []int{3}
+	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{3}
 }
 
 type Message struct {
@@ -286,7 +286,7 @@ type Message struct {
 
 func (x *Message) Reset() {
 	*x = Message{}
-	mi := &file_flare_v1_flare_proto_msgTypes[0]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -298,7 +298,7 @@ func (x *Message) String() string {
 func (*Message) ProtoMessage() {}
 
 func (x *Message) ProtoReflect() protoreflect.Message {
-	mi := &file_flare_v1_flare_proto_msgTypes[0]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -311,7 +311,7 @@ func (x *Message) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Message.ProtoReflect.Descriptor instead.
 func (*Message) Descriptor() ([]byte, []int) {
-	return file_flare_v1_flare_proto_rawDescGZIP(), []int{0}
+	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{0}
 }
 
 func (x *Message) GetTopic() string {
@@ -393,7 +393,7 @@ type PublishRequest struct {
 
 func (x *PublishRequest) Reset() {
 	*x = PublishRequest{}
-	mi := &file_flare_v1_flare_proto_msgTypes[1]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -405,7 +405,7 @@ func (x *PublishRequest) String() string {
 func (*PublishRequest) ProtoMessage() {}
 
 func (x *PublishRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_flare_v1_flare_proto_msgTypes[1]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -418,7 +418,7 @@ func (x *PublishRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublishRequest.ProtoReflect.Descriptor instead.
 func (*PublishRequest) Descriptor() ([]byte, []int) {
-	return file_flare_v1_flare_proto_rawDescGZIP(), []int{1}
+	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *PublishRequest) GetMessage() *Message {
@@ -443,7 +443,7 @@ type PublishResponse struct {
 
 func (x *PublishResponse) Reset() {
 	*x = PublishResponse{}
-	mi := &file_flare_v1_flare_proto_msgTypes[2]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -455,7 +455,7 @@ func (x *PublishResponse) String() string {
 func (*PublishResponse) ProtoMessage() {}
 
 func (x *PublishResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_flare_v1_flare_proto_msgTypes[2]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -468,7 +468,7 @@ func (x *PublishResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublishResponse.ProtoReflect.Descriptor instead.
 func (*PublishResponse) Descriptor() ([]byte, []int) {
-	return file_flare_v1_flare_proto_rawDescGZIP(), []int{2}
+	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *PublishResponse) GetDuplicate() bool {
@@ -526,7 +526,7 @@ type Origin struct {
 
 func (x *Origin) Reset() {
 	*x = Origin{}
-	mi := &file_flare_v1_flare_proto_msgTypes[3]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -538,7 +538,7 @@ func (x *Origin) String() string {
 func (*Origin) ProtoMessage() {}
 
 func (x *Origin) ProtoReflect() protoreflect.Message {
-	mi := &file_flare_v1_flare_proto_msgTypes[3]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -551,7 +551,7 @@ func (x *Origin) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Origin.ProtoReflect.Descriptor instead.
 func (*Origin) Descriptor() ([]byte, []int) {
-	return file_flare_v1_flare_proto_rawDescGZIP(), []int{3}
+	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *Origin) GetEventId() []byte {
@@ -596,7 +596,7 @@ type Delivery struct {
 	PublicationId    string                 `protobuf:"bytes,2,opt,name=publication_id,json=publicationId,proto3" json:"publication_id,omitempty"`
 	Origin           *Origin                `protobuf:"bytes,3,opt,name=origin,proto3" json:"origin,omitempty"`
 	Subscription     string                 `protobuf:"bytes,4,opt,name=subscription,proto3" json:"subscription,omitempty"`
-	Lane             Lane                   `protobuf:"varint,5,opt,name=lane,proto3,enum=flare.v1.Lane" json:"lane,omitempty"`
+	Lane             Lane                   `protobuf:"varint,5,opt,name=lane,proto3,enum=whistle.v1.Lane" json:"lane,omitempty"`
 	TransportEventId []byte                 `protobuf:"bytes,6,opt,name=transport_event_id,json=transportEventId,proto3" json:"transport_event_id,omitempty"`
 	Partition        uint32                 `protobuf:"varint,7,opt,name=partition,proto3" json:"partition,omitempty"`
 	Offset           uint64                 `protobuf:"varint,8,opt,name=offset,proto3" json:"offset,omitempty"`
@@ -610,7 +610,7 @@ type Delivery struct {
 
 func (x *Delivery) Reset() {
 	*x = Delivery{}
-	mi := &file_flare_v1_flare_proto_msgTypes[4]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -622,7 +622,7 @@ func (x *Delivery) String() string {
 func (*Delivery) ProtoMessage() {}
 
 func (x *Delivery) ProtoReflect() protoreflect.Message {
-	mi := &file_flare_v1_flare_proto_msgTypes[4]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -635,7 +635,7 @@ func (x *Delivery) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Delivery.ProtoReflect.Descriptor instead.
 func (*Delivery) Descriptor() ([]byte, []int) {
-	return file_flare_v1_flare_proto_rawDescGZIP(), []int{4}
+	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *Delivery) GetMessage() *Message {
@@ -725,7 +725,7 @@ func (x *Delivery) GetDeadline() int64 {
 type PullRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Subscription  string                 `protobuf:"bytes,1,opt,name=subscription,proto3" json:"subscription,omitempty"`
-	Lane          Lane                   `protobuf:"varint,2,opt,name=lane,proto3,enum=flare.v1.Lane" json:"lane,omitempty"`
+	Lane          Lane                   `protobuf:"varint,2,opt,name=lane,proto3,enum=whistle.v1.Lane" json:"lane,omitempty"`
 	Partition     uint32                 `protobuf:"varint,3,opt,name=partition,proto3" json:"partition,omitempty"`
 	Consumer      string                 `protobuf:"bytes,4,opt,name=consumer,proto3" json:"consumer,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -734,7 +734,7 @@ type PullRequest struct {
 
 func (x *PullRequest) Reset() {
 	*x = PullRequest{}
-	mi := &file_flare_v1_flare_proto_msgTypes[5]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -746,7 +746,7 @@ func (x *PullRequest) String() string {
 func (*PullRequest) ProtoMessage() {}
 
 func (x *PullRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_flare_v1_flare_proto_msgTypes[5]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -759,7 +759,7 @@ func (x *PullRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PullRequest.ProtoReflect.Descriptor instead.
 func (*PullRequest) Descriptor() ([]byte, []int) {
-	return file_flare_v1_flare_proto_rawDescGZIP(), []int{5}
+	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *PullRequest) GetSubscription() string {
@@ -800,7 +800,7 @@ type PullResponse struct {
 
 func (x *PullResponse) Reset() {
 	*x = PullResponse{}
-	mi := &file_flare_v1_flare_proto_msgTypes[6]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -812,7 +812,7 @@ func (x *PullResponse) String() string {
 func (*PullResponse) ProtoMessage() {}
 
 func (x *PullResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_flare_v1_flare_proto_msgTypes[6]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -825,7 +825,7 @@ func (x *PullResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PullResponse.ProtoReflect.Descriptor instead.
 func (*PullResponse) Descriptor() ([]byte, []int) {
-	return file_flare_v1_flare_proto_rawDescGZIP(), []int{6}
+	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *PullResponse) GetDelivery() *Delivery {
@@ -845,7 +845,7 @@ func (x *PullResponse) GetReceipt() *Receipt {
 type Receipt struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Subscription  string                 `protobuf:"bytes,1,opt,name=subscription,proto3" json:"subscription,omitempty"`
-	Lane          Lane                   `protobuf:"varint,2,opt,name=lane,proto3,enum=flare.v1.Lane" json:"lane,omitempty"`
+	Lane          Lane                   `protobuf:"varint,2,opt,name=lane,proto3,enum=whistle.v1.Lane" json:"lane,omitempty"`
 	Partition     uint32                 `protobuf:"varint,3,opt,name=partition,proto3" json:"partition,omitempty"`
 	Consumer      string                 `protobuf:"bytes,4,opt,name=consumer,proto3" json:"consumer,omitempty"`
 	PublicationId string                 `protobuf:"bytes,5,opt,name=publication_id,json=publicationId,proto3" json:"publication_id,omitempty"`
@@ -858,7 +858,7 @@ type Receipt struct {
 
 func (x *Receipt) Reset() {
 	*x = Receipt{}
-	mi := &file_flare_v1_flare_proto_msgTypes[7]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -870,7 +870,7 @@ func (x *Receipt) String() string {
 func (*Receipt) ProtoMessage() {}
 
 func (x *Receipt) ProtoReflect() protoreflect.Message {
-	mi := &file_flare_v1_flare_proto_msgTypes[7]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -883,7 +883,7 @@ func (x *Receipt) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Receipt.ProtoReflect.Descriptor instead.
 func (*Receipt) Descriptor() ([]byte, []int) {
-	return file_flare_v1_flare_proto_rawDescGZIP(), []int{7}
+	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Receipt) GetSubscription() string {
@@ -951,7 +951,7 @@ type AckRequest struct {
 
 func (x *AckRequest) Reset() {
 	*x = AckRequest{}
-	mi := &file_flare_v1_flare_proto_msgTypes[8]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -963,7 +963,7 @@ func (x *AckRequest) String() string {
 func (*AckRequest) ProtoMessage() {}
 
 func (x *AckRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_flare_v1_flare_proto_msgTypes[8]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -976,7 +976,7 @@ func (x *AckRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AckRequest.ProtoReflect.Descriptor instead.
 func (*AckRequest) Descriptor() ([]byte, []int) {
-	return file_flare_v1_flare_proto_rawDescGZIP(), []int{8}
+	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *AckRequest) GetReceipt() *Receipt {
@@ -988,7 +988,7 @@ func (x *AckRequest) GetReceipt() *Receipt {
 
 type AckResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Disposition   State                  `protobuf:"varint,1,opt,name=disposition,proto3,enum=flare.v1.State" json:"disposition,omitempty"`
+	Disposition   State                  `protobuf:"varint,1,opt,name=disposition,proto3,enum=whistle.v1.State" json:"disposition,omitempty"`
 	SettledNext   uint64                 `protobuf:"varint,2,opt,name=settled_next,json=settledNext,proto3" json:"settled_next,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -996,7 +996,7 @@ type AckResponse struct {
 
 func (x *AckResponse) Reset() {
 	*x = AckResponse{}
-	mi := &file_flare_v1_flare_proto_msgTypes[9]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1008,7 +1008,7 @@ func (x *AckResponse) String() string {
 func (*AckResponse) ProtoMessage() {}
 
 func (x *AckResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_flare_v1_flare_proto_msgTypes[9]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1021,7 +1021,7 @@ func (x *AckResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AckResponse.ProtoReflect.Descriptor instead.
 func (*AckResponse) Descriptor() ([]byte, []int) {
-	return file_flare_v1_flare_proto_rawDescGZIP(), []int{9}
+	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *AckResponse) GetDisposition() State {
@@ -1041,14 +1041,14 @@ func (x *AckResponse) GetSettledNext() uint64 {
 type NackRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Receipt       *Receipt               `protobuf:"bytes,1,opt,name=receipt,proto3" json:"receipt,omitempty"`
-	ReasonCode    Reason                 `protobuf:"varint,2,opt,name=reason_code,json=reasonCode,proto3,enum=flare.v1.Reason" json:"reason_code,omitempty"`
+	ReasonCode    Reason                 `protobuf:"varint,2,opt,name=reason_code,json=reasonCode,proto3,enum=whistle.v1.Reason" json:"reason_code,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *NackRequest) Reset() {
 	*x = NackRequest{}
-	mi := &file_flare_v1_flare_proto_msgTypes[10]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1060,7 +1060,7 @@ func (x *NackRequest) String() string {
 func (*NackRequest) ProtoMessage() {}
 
 func (x *NackRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_flare_v1_flare_proto_msgTypes[10]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1073,7 +1073,7 @@ func (x *NackRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NackRequest.ProtoReflect.Descriptor instead.
 func (*NackRequest) Descriptor() ([]byte, []int) {
-	return file_flare_v1_flare_proto_rawDescGZIP(), []int{10}
+	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *NackRequest) GetReceipt() *Receipt {
@@ -1092,7 +1092,7 @@ func (x *NackRequest) GetReasonCode() Reason {
 
 type NackResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Disposition   State                  `protobuf:"varint,1,opt,name=disposition,proto3,enum=flare.v1.State" json:"disposition,omitempty"`
+	Disposition   State                  `protobuf:"varint,1,opt,name=disposition,proto3,enum=whistle.v1.State" json:"disposition,omitempty"`
 	SettledNext   uint64                 `protobuf:"varint,2,opt,name=settled_next,json=settledNext,proto3" json:"settled_next,omitempty"`
 	RetryAt       int64                  `protobuf:"varint,3,opt,name=retry_at,json=retryAt,proto3" json:"retry_at,omitempty"`
 	DeadLetterId  string                 `protobuf:"bytes,4,opt,name=dead_letter_id,json=deadLetterId,proto3" json:"dead_letter_id,omitempty"`
@@ -1102,7 +1102,7 @@ type NackResponse struct {
 
 func (x *NackResponse) Reset() {
 	*x = NackResponse{}
-	mi := &file_flare_v1_flare_proto_msgTypes[11]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1114,7 +1114,7 @@ func (x *NackResponse) String() string {
 func (*NackResponse) ProtoMessage() {}
 
 func (x *NackResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_flare_v1_flare_proto_msgTypes[11]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1127,7 +1127,7 @@ func (x *NackResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NackResponse.ProtoReflect.Descriptor instead.
 func (*NackResponse) Descriptor() ([]byte, []int) {
-	return file_flare_v1_flare_proto_rawDescGZIP(), []int{11}
+	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *NackResponse) GetDisposition() State {
@@ -1161,7 +1161,7 @@ func (x *NackResponse) GetDeadLetterId() string {
 type GetProgressRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Subscription  string                 `protobuf:"bytes,1,opt,name=subscription,proto3" json:"subscription,omitempty"`
-	Lane          Lane                   `protobuf:"varint,2,opt,name=lane,proto3,enum=flare.v1.Lane" json:"lane,omitempty"`
+	Lane          Lane                   `protobuf:"varint,2,opt,name=lane,proto3,enum=whistle.v1.Lane" json:"lane,omitempty"`
 	Partition     uint32                 `protobuf:"varint,3,opt,name=partition,proto3" json:"partition,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1169,7 +1169,7 @@ type GetProgressRequest struct {
 
 func (x *GetProgressRequest) Reset() {
 	*x = GetProgressRequest{}
-	mi := &file_flare_v1_flare_proto_msgTypes[12]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1181,7 +1181,7 @@ func (x *GetProgressRequest) String() string {
 func (*GetProgressRequest) ProtoMessage() {}
 
 func (x *GetProgressRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_flare_v1_flare_proto_msgTypes[12]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1194,7 +1194,7 @@ func (x *GetProgressRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetProgressRequest.ProtoReflect.Descriptor instead.
 func (*GetProgressRequest) Descriptor() ([]byte, []int) {
-	return file_flare_v1_flare_proto_rawDescGZIP(), []int{12}
+	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *GetProgressRequest) GetSubscription() string {
@@ -1222,7 +1222,7 @@ type GetProgressResponse struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	Topic           string                 `protobuf:"bytes,1,opt,name=topic,proto3" json:"topic,omitempty"`
 	Subscription    string                 `protobuf:"bytes,2,opt,name=subscription,proto3" json:"subscription,omitempty"`
-	Lane            Lane                   `protobuf:"varint,3,opt,name=lane,proto3,enum=flare.v1.Lane" json:"lane,omitempty"`
+	Lane            Lane                   `protobuf:"varint,3,opt,name=lane,proto3,enum=whistle.v1.Lane" json:"lane,omitempty"`
 	Partition       uint32                 `protobuf:"varint,4,opt,name=partition,proto3" json:"partition,omitempty"`
 	Partitions      uint32                 `protobuf:"varint,5,opt,name=partitions,proto3" json:"partitions,omitempty"`
 	HitchNext       uint64                 `protobuf:"varint,6,opt,name=hitch_next,json=hitchNext,proto3" json:"hitch_next,omitempty"`
@@ -1239,7 +1239,7 @@ type GetProgressResponse struct {
 
 func (x *GetProgressResponse) Reset() {
 	*x = GetProgressResponse{}
-	mi := &file_flare_v1_flare_proto_msgTypes[13]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1251,7 +1251,7 @@ func (x *GetProgressResponse) String() string {
 func (*GetProgressResponse) ProtoMessage() {}
 
 func (x *GetProgressResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_flare_v1_flare_proto_msgTypes[13]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1264,7 +1264,7 @@ func (x *GetProgressResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetProgressResponse.ProtoReflect.Descriptor instead.
 func (*GetProgressResponse) Descriptor() ([]byte, []int) {
-	return file_flare_v1_flare_proto_rawDescGZIP(), []int{13}
+	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *GetProgressResponse) GetTopic() string {
@@ -1371,7 +1371,7 @@ type GetEventRequest struct {
 
 func (x *GetEventRequest) Reset() {
 	*x = GetEventRequest{}
-	mi := &file_flare_v1_flare_proto_msgTypes[14]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1383,7 +1383,7 @@ func (x *GetEventRequest) String() string {
 func (*GetEventRequest) ProtoMessage() {}
 
 func (x *GetEventRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_flare_v1_flare_proto_msgTypes[14]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1396,7 +1396,7 @@ func (x *GetEventRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetEventRequest.ProtoReflect.Descriptor instead.
 func (*GetEventRequest) Descriptor() ([]byte, []int) {
-	return file_flare_v1_flare_proto_rawDescGZIP(), []int{14}
+	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *GetEventRequest) GetLookup() isGetEventRequest_Lookup {
@@ -1443,7 +1443,7 @@ func (*GetEventRequest_OriginalEventId) isGetEventRequest_Lookup() {}
 type SubscriptionStatus struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	Subscription     string                 `protobuf:"bytes,1,opt,name=subscription,proto3" json:"subscription,omitempty"`
-	State            State                  `protobuf:"varint,2,opt,name=state,proto3,enum=flare.v1.State" json:"state,omitempty"`
+	State            State                  `protobuf:"varint,2,opt,name=state,proto3,enum=whistle.v1.State" json:"state,omitempty"`
 	Revision         uint64                 `protobuf:"varint,3,opt,name=revision,proto3" json:"revision,omitempty"`
 	Cycle            uint64                 `protobuf:"varint,4,opt,name=cycle,proto3" json:"cycle,omitempty"`
 	Attempt          uint32                 `protobuf:"varint,5,opt,name=attempt,proto3" json:"attempt,omitempty"`
@@ -1456,7 +1456,7 @@ type SubscriptionStatus struct {
 
 func (x *SubscriptionStatus) Reset() {
 	*x = SubscriptionStatus{}
-	mi := &file_flare_v1_flare_proto_msgTypes[15]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1468,7 +1468,7 @@ func (x *SubscriptionStatus) String() string {
 func (*SubscriptionStatus) ProtoMessage() {}
 
 func (x *SubscriptionStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_flare_v1_flare_proto_msgTypes[15]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1481,7 +1481,7 @@ func (x *SubscriptionStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubscriptionStatus.ProtoReflect.Descriptor instead.
 func (*SubscriptionStatus) Descriptor() ([]byte, []int) {
-	return file_flare_v1_flare_proto_rawDescGZIP(), []int{15}
+	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *SubscriptionStatus) GetSubscription() string {
@@ -1555,7 +1555,7 @@ type GetEventResponse struct {
 
 func (x *GetEventResponse) Reset() {
 	*x = GetEventResponse{}
-	mi := &file_flare_v1_flare_proto_msgTypes[16]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1567,7 +1567,7 @@ func (x *GetEventResponse) String() string {
 func (*GetEventResponse) ProtoMessage() {}
 
 func (x *GetEventResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_flare_v1_flare_proto_msgTypes[16]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1580,7 +1580,7 @@ func (x *GetEventResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetEventResponse.ProtoReflect.Descriptor instead.
 func (*GetEventResponse) Descriptor() ([]byte, []int) {
-	return file_flare_v1_flare_proto_rawDescGZIP(), []int{16}
+	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *GetEventResponse) GetPublicationId() string {
@@ -1638,19 +1638,19 @@ type HistoryRecord struct {
 	PublicationId    string                 `protobuf:"bytes,2,opt,name=publication_id,json=publicationId,proto3" json:"publication_id,omitempty"`
 	Subscription     string                 `protobuf:"bytes,3,opt,name=subscription,proto3" json:"subscription,omitempty"`
 	Origin           *Origin                `protobuf:"bytes,4,opt,name=origin,proto3" json:"origin,omitempty"`
-	Lane             Lane                   `protobuf:"varint,5,opt,name=lane,proto3,enum=flare.v1.Lane" json:"lane,omitempty"`
+	Lane             Lane                   `protobuf:"varint,5,opt,name=lane,proto3,enum=whistle.v1.Lane" json:"lane,omitempty"`
 	TransportEventId []byte                 `protobuf:"bytes,6,opt,name=transport_event_id,json=transportEventId,proto3" json:"transport_event_id,omitempty"`
 	Partition        uint32                 `protobuf:"varint,7,opt,name=partition,proto3" json:"partition,omitempty"`
 	Offset           uint64                 `protobuf:"varint,8,opt,name=offset,proto3" json:"offset,omitempty"`
 	Cycle            uint64                 `protobuf:"varint,9,opt,name=cycle,proto3" json:"cycle,omitempty"`
 	Attempt          uint32                 `protobuf:"varint,10,opt,name=attempt,proto3" json:"attempt,omitempty"`
 	DeliveryId       string                 `protobuf:"bytes,11,opt,name=delivery_id,json=deliveryId,proto3" json:"delivery_id,omitempty"`
-	Mode             Mode                   `protobuf:"varint,12,opt,name=mode,proto3,enum=flare.v1.Mode" json:"mode,omitempty"`
+	Mode             Mode                   `protobuf:"varint,12,opt,name=mode,proto3,enum=whistle.v1.Mode" json:"mode,omitempty"`
 	ReservedAt       int64                  `protobuf:"varint,13,opt,name=reserved_at,json=reservedAt,proto3" json:"reserved_at,omitempty"`
 	Deadline         int64                  `protobuf:"varint,14,opt,name=deadline,proto3" json:"deadline,omitempty"`
-	Outcome          State                  `protobuf:"varint,15,opt,name=outcome,proto3,enum=flare.v1.State" json:"outcome,omitempty"`
+	Outcome          State                  `protobuf:"varint,15,opt,name=outcome,proto3,enum=whistle.v1.State" json:"outcome,omitempty"`
 	FinishedAt       int64                  `protobuf:"varint,16,opt,name=finished_at,json=finishedAt,proto3" json:"finished_at,omitempty"`
-	ReasonCode       Reason                 `protobuf:"varint,17,opt,name=reason_code,json=reasonCode,proto3,enum=flare.v1.Reason" json:"reason_code,omitempty"`
+	ReasonCode       Reason                 `protobuf:"varint,17,opt,name=reason_code,json=reasonCode,proto3,enum=whistle.v1.Reason" json:"reason_code,omitempty"`
 	HttpStatus       uint32                 `protobuf:"varint,18,opt,name=http_status,json=httpStatus,proto3" json:"http_status,omitempty"`
 	RetryAt          int64                  `protobuf:"varint,19,opt,name=retry_at,json=retryAt,proto3" json:"retry_at,omitempty"`
 	DeadLetterId     string                 `protobuf:"bytes,20,opt,name=dead_letter_id,json=deadLetterId,proto3" json:"dead_letter_id,omitempty"`
@@ -1664,7 +1664,7 @@ type HistoryRecord struct {
 
 func (x *HistoryRecord) Reset() {
 	*x = HistoryRecord{}
-	mi := &file_flare_v1_flare_proto_msgTypes[17]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1676,7 +1676,7 @@ func (x *HistoryRecord) String() string {
 func (*HistoryRecord) ProtoMessage() {}
 
 func (x *HistoryRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_flare_v1_flare_proto_msgTypes[17]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1689,7 +1689,7 @@ func (x *HistoryRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HistoryRecord.ProtoReflect.Descriptor instead.
 func (*HistoryRecord) Descriptor() ([]byte, []int) {
-	return file_flare_v1_flare_proto_rawDescGZIP(), []int{17}
+	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *HistoryRecord) GetRevision() uint64 {
@@ -1872,7 +1872,7 @@ type ListDeliveryHistoryRequest struct {
 
 func (x *ListDeliveryHistoryRequest) Reset() {
 	*x = ListDeliveryHistoryRequest{}
-	mi := &file_flare_v1_flare_proto_msgTypes[18]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1884,7 +1884,7 @@ func (x *ListDeliveryHistoryRequest) String() string {
 func (*ListDeliveryHistoryRequest) ProtoMessage() {}
 
 func (x *ListDeliveryHistoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_flare_v1_flare_proto_msgTypes[18]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1897,7 +1897,7 @@ func (x *ListDeliveryHistoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDeliveryHistoryRequest.ProtoReflect.Descriptor instead.
 func (*ListDeliveryHistoryRequest) Descriptor() ([]byte, []int) {
-	return file_flare_v1_flare_proto_rawDescGZIP(), []int{18}
+	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ListDeliveryHistoryRequest) GetPublicationId() string {
@@ -1938,7 +1938,7 @@ type ListDeliveryHistoryResponse struct {
 
 func (x *ListDeliveryHistoryResponse) Reset() {
 	*x = ListDeliveryHistoryResponse{}
-	mi := &file_flare_v1_flare_proto_msgTypes[19]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1950,7 +1950,7 @@ func (x *ListDeliveryHistoryResponse) String() string {
 func (*ListDeliveryHistoryResponse) ProtoMessage() {}
 
 func (x *ListDeliveryHistoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_flare_v1_flare_proto_msgTypes[19]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1963,7 +1963,7 @@ func (x *ListDeliveryHistoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDeliveryHistoryResponse.ProtoReflect.Descriptor instead.
 func (*ListDeliveryHistoryResponse) Descriptor() ([]byte, []int) {
-	return file_flare_v1_flare_proto_rawDescGZIP(), []int{19}
+	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ListDeliveryHistoryResponse) GetRecords() []*HistoryRecord {
@@ -1989,16 +1989,16 @@ type DeadLetter struct {
 	Origin        *Origin                `protobuf:"bytes,5,opt,name=origin,proto3" json:"origin,omitempty"`
 	DeliveryId    string                 `protobuf:"bytes,6,opt,name=delivery_id,json=deliveryId,proto3" json:"delivery_id,omitempty"`
 	FailedAt      int64                  `protobuf:"varint,7,opt,name=failed_at,json=failedAt,proto3" json:"failed_at,omitempty"`
-	ReasonCode    Reason                 `protobuf:"varint,8,opt,name=reason_code,json=reasonCode,proto3,enum=flare.v1.Reason" json:"reason_code,omitempty"`
+	ReasonCode    Reason                 `protobuf:"varint,8,opt,name=reason_code,json=reasonCode,proto3,enum=whistle.v1.Reason" json:"reason_code,omitempty"`
 	Revision      uint64                 `protobuf:"varint,9,opt,name=revision,proto3" json:"revision,omitempty"`
-	State         State                  `protobuf:"varint,10,opt,name=state,proto3,enum=flare.v1.State" json:"state,omitempty"`
+	State         State                  `protobuf:"varint,10,opt,name=state,proto3,enum=whistle.v1.State" json:"state,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *DeadLetter) Reset() {
 	*x = DeadLetter{}
-	mi := &file_flare_v1_flare_proto_msgTypes[20]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2010,7 +2010,7 @@ func (x *DeadLetter) String() string {
 func (*DeadLetter) ProtoMessage() {}
 
 func (x *DeadLetter) ProtoReflect() protoreflect.Message {
-	mi := &file_flare_v1_flare_proto_msgTypes[20]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2023,7 +2023,7 @@ func (x *DeadLetter) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeadLetter.ProtoReflect.Descriptor instead.
 func (*DeadLetter) Descriptor() ([]byte, []int) {
-	return file_flare_v1_flare_proto_rawDescGZIP(), []int{20}
+	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *DeadLetter) GetDeadLetterId() string {
@@ -2107,7 +2107,7 @@ type ListDeadLettersRequest struct {
 
 func (x *ListDeadLettersRequest) Reset() {
 	*x = ListDeadLettersRequest{}
-	mi := &file_flare_v1_flare_proto_msgTypes[21]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2119,7 +2119,7 @@ func (x *ListDeadLettersRequest) String() string {
 func (*ListDeadLettersRequest) ProtoMessage() {}
 
 func (x *ListDeadLettersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_flare_v1_flare_proto_msgTypes[21]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2132,7 +2132,7 @@ func (x *ListDeadLettersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDeadLettersRequest.ProtoReflect.Descriptor instead.
 func (*ListDeadLettersRequest) Descriptor() ([]byte, []int) {
-	return file_flare_v1_flare_proto_rawDescGZIP(), []int{21}
+	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ListDeadLettersRequest) GetSubscription() string {
@@ -2166,7 +2166,7 @@ type ListDeadLettersResponse struct {
 
 func (x *ListDeadLettersResponse) Reset() {
 	*x = ListDeadLettersResponse{}
-	mi := &file_flare_v1_flare_proto_msgTypes[22]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2178,7 +2178,7 @@ func (x *ListDeadLettersResponse) String() string {
 func (*ListDeadLettersResponse) ProtoMessage() {}
 
 func (x *ListDeadLettersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_flare_v1_flare_proto_msgTypes[22]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2191,7 +2191,7 @@ func (x *ListDeadLettersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDeadLettersResponse.ProtoReflect.Descriptor instead.
 func (*ListDeadLettersResponse) Descriptor() ([]byte, []int) {
-	return file_flare_v1_flare_proto_rawDescGZIP(), []int{22}
+	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ListDeadLettersResponse) GetDeadLetters() []*DeadLetter {
@@ -2218,7 +2218,7 @@ type GetDeadLetterRequest struct {
 
 func (x *GetDeadLetterRequest) Reset() {
 	*x = GetDeadLetterRequest{}
-	mi := &file_flare_v1_flare_proto_msgTypes[23]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2230,7 +2230,7 @@ func (x *GetDeadLetterRequest) String() string {
 func (*GetDeadLetterRequest) ProtoMessage() {}
 
 func (x *GetDeadLetterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_flare_v1_flare_proto_msgTypes[23]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2243,7 +2243,7 @@ func (x *GetDeadLetterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDeadLetterRequest.ProtoReflect.Descriptor instead.
 func (*GetDeadLetterRequest) Descriptor() ([]byte, []int) {
-	return file_flare_v1_flare_proto_rawDescGZIP(), []int{23}
+	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *GetDeadLetterRequest) GetDeadLetterId() string {
@@ -2270,7 +2270,7 @@ type GetDeadLetterResponse struct {
 
 func (x *GetDeadLetterResponse) Reset() {
 	*x = GetDeadLetterResponse{}
-	mi := &file_flare_v1_flare_proto_msgTypes[24]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2282,7 +2282,7 @@ func (x *GetDeadLetterResponse) String() string {
 func (*GetDeadLetterResponse) ProtoMessage() {}
 
 func (x *GetDeadLetterResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_flare_v1_flare_proto_msgTypes[24]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2295,7 +2295,7 @@ func (x *GetDeadLetterResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDeadLetterResponse.ProtoReflect.Descriptor instead.
 func (*GetDeadLetterResponse) Descriptor() ([]byte, []int) {
-	return file_flare_v1_flare_proto_rawDescGZIP(), []int{24}
+	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *GetDeadLetterResponse) GetDeadLetter() *DeadLetter {
@@ -2317,14 +2317,14 @@ type RedriveRequest struct {
 	DeadLetterId     string                 `protobuf:"bytes,1,opt,name=dead_letter_id,json=deadLetterId,proto3" json:"dead_letter_id,omitempty"`
 	ExpectedRevision uint64                 `protobuf:"varint,2,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`
 	OperationId      string                 `protobuf:"bytes,3,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
-	ReasonCode       Reason                 `protobuf:"varint,4,opt,name=reason_code,json=reasonCode,proto3,enum=flare.v1.Reason" json:"reason_code,omitempty"`
+	ReasonCode       Reason                 `protobuf:"varint,4,opt,name=reason_code,json=reasonCode,proto3,enum=whistle.v1.Reason" json:"reason_code,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
 
 func (x *RedriveRequest) Reset() {
 	*x = RedriveRequest{}
-	mi := &file_flare_v1_flare_proto_msgTypes[25]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2336,7 +2336,7 @@ func (x *RedriveRequest) String() string {
 func (*RedriveRequest) ProtoMessage() {}
 
 func (x *RedriveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_flare_v1_flare_proto_msgTypes[25]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2349,7 +2349,7 @@ func (x *RedriveRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RedriveRequest.ProtoReflect.Descriptor instead.
 func (*RedriveRequest) Descriptor() ([]byte, []int) {
-	return file_flare_v1_flare_proto_rawDescGZIP(), []int{25}
+	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *RedriveRequest) GetDeadLetterId() string {
@@ -2390,7 +2390,7 @@ type RedriveResponse struct {
 
 func (x *RedriveResponse) Reset() {
 	*x = RedriveResponse{}
-	mi := &file_flare_v1_flare_proto_msgTypes[26]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2402,7 +2402,7 @@ func (x *RedriveResponse) String() string {
 func (*RedriveResponse) ProtoMessage() {}
 
 func (x *RedriveResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_flare_v1_flare_proto_msgTypes[26]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2415,7 +2415,7 @@ func (x *RedriveResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RedriveResponse.ProtoReflect.Descriptor instead.
 func (*RedriveResponse) Descriptor() ([]byte, []int) {
-	return file_flare_v1_flare_proto_rawDescGZIP(), []int{26}
+	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *RedriveResponse) GetAction() *HistoryRecord {
@@ -2437,14 +2437,14 @@ type DiscardRequest struct {
 	DeadLetterId     string                 `protobuf:"bytes,1,opt,name=dead_letter_id,json=deadLetterId,proto3" json:"dead_letter_id,omitempty"`
 	ExpectedRevision uint64                 `protobuf:"varint,2,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`
 	OperationId      string                 `protobuf:"bytes,3,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
-	ReasonCode       Reason                 `protobuf:"varint,4,opt,name=reason_code,json=reasonCode,proto3,enum=flare.v1.Reason" json:"reason_code,omitempty"`
+	ReasonCode       Reason                 `protobuf:"varint,4,opt,name=reason_code,json=reasonCode,proto3,enum=whistle.v1.Reason" json:"reason_code,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
 
 func (x *DiscardRequest) Reset() {
 	*x = DiscardRequest{}
-	mi := &file_flare_v1_flare_proto_msgTypes[27]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2456,7 +2456,7 @@ func (x *DiscardRequest) String() string {
 func (*DiscardRequest) ProtoMessage() {}
 
 func (x *DiscardRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_flare_v1_flare_proto_msgTypes[27]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2469,7 +2469,7 @@ func (x *DiscardRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscardRequest.ProtoReflect.Descriptor instead.
 func (*DiscardRequest) Descriptor() ([]byte, []int) {
-	return file_flare_v1_flare_proto_rawDescGZIP(), []int{27}
+	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *DiscardRequest) GetDeadLetterId() string {
@@ -2510,7 +2510,7 @@ type DiscardResponse struct {
 
 func (x *DiscardResponse) Reset() {
 	*x = DiscardResponse{}
-	mi := &file_flare_v1_flare_proto_msgTypes[28]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2522,7 +2522,7 @@ func (x *DiscardResponse) String() string {
 func (*DiscardResponse) ProtoMessage() {}
 
 func (x *DiscardResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_flare_v1_flare_proto_msgTypes[28]
+	mi := &file_whistle_v1_whistle_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2535,7 +2535,7 @@ func (x *DiscardResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscardResponse.ProtoReflect.Descriptor instead.
 func (*DiscardResponse) Descriptor() ([]byte, []int) {
-	return file_flare_v1_flare_proto_rawDescGZIP(), []int{28}
+	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *DiscardResponse) GetAction() *HistoryRecord {
@@ -2552,11 +2552,12 @@ func (x *DiscardResponse) GetCycle() uint64 {
 	return 0
 }
 
-var File_flare_v1_flare_proto protoreflect.FileDescriptor
+var File_whistle_v1_whistle_proto protoreflect.FileDescriptor
 
-const file_flare_v1_flare_proto_rawDesc = "" +
+const file_whistle_v1_whistle_proto_rawDesc = "" +
 	"\n" +
-	"\x14flare/v1/flare.proto\x12\bflare.v1\"\x80\x03\n" +
+	"\x18whistle/v1/whistle.proto\x12\n" +
+	"whistle.v1\"\x82\x03\n" +
 	"\aMessage\x12\x14\n" +
 	"\x05topic\x18\x01 \x01(\tR\x05topic\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\x12\x12\n" +
@@ -2566,16 +2567,16 @@ const file_flare_v1_flare_proto_rawDesc = "" +
 	"\fcontent_type\x18\x06 \x01(\tR\vcontentType\x12%\n" +
 	"\x0ecorrelation_id\x18\a \x01(\tR\rcorrelationId\x12!\n" +
 	"\fcausation_id\x18\b \x01(\tR\vcausationId\x12 \n" +
-	"\vtraceparent\x18\t \x01(\tR\vtraceparent\x12A\n" +
+	"\vtraceparent\x18\t \x01(\tR\vtraceparent\x12C\n" +
 	"\n" +
 	"attributes\x18\n" +
-	" \x03(\v2!.flare.v1.Message.AttributesEntryR\n" +
+	" \x03(\v2#.whistle.v1.Message.AttributesEntryR\n" +
 	"attributes\x1a=\n" +
 	"\x0fAttributesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"=\n" +
-	"\x0ePublishRequest\x12+\n" +
-	"\amessage\x18\x01 \x01(\v2\x11.flare.v1.MessageR\amessage\"\xc7\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"?\n" +
+	"\x0ePublishRequest\x12-\n" +
+	"\amessage\x18\x01 \x01(\v2\x13.whistle.v1.MessageR\amessage\"\xc7\x01\n" +
 	"\x0fPublishResponse\x12\x1c\n" +
 	"\tduplicate\x18\x01 \x01(\bR\tduplicate\x12\x14\n" +
 	"\x05topic\x18\x02 \x01(\tR\x05topic\x12\x0e\n" +
@@ -2590,13 +2591,13 @@ const file_flare_v1_flare_proto_rawDesc = "" +
 	"\x06offset\x18\x03 \x01(\x04R\x06offset\x12!\n" +
 	"\fpublished_at\x18\x04 \x01(\x03R\vpublishedAt\x12\x1f\n" +
 	"\vappended_at\x18\x05 \x01(\x03R\n" +
-	"appendedAt\"\xa1\x03\n" +
-	"\bDelivery\x12+\n" +
-	"\amessage\x18\x01 \x01(\v2\x11.flare.v1.MessageR\amessage\x12%\n" +
-	"\x0epublication_id\x18\x02 \x01(\tR\rpublicationId\x12(\n" +
-	"\x06origin\x18\x03 \x01(\v2\x10.flare.v1.OriginR\x06origin\x12\"\n" +
-	"\fsubscription\x18\x04 \x01(\tR\fsubscription\x12\"\n" +
-	"\x04lane\x18\x05 \x01(\x0e2\x0e.flare.v1.LaneR\x04lane\x12,\n" +
+	"appendedAt\"\xa7\x03\n" +
+	"\bDelivery\x12-\n" +
+	"\amessage\x18\x01 \x01(\v2\x13.whistle.v1.MessageR\amessage\x12%\n" +
+	"\x0epublication_id\x18\x02 \x01(\tR\rpublicationId\x12*\n" +
+	"\x06origin\x18\x03 \x01(\v2\x12.whistle.v1.OriginR\x06origin\x12\"\n" +
+	"\fsubscription\x18\x04 \x01(\tR\fsubscription\x12$\n" +
+	"\x04lane\x18\x05 \x01(\x0e2\x10.whistle.v1.LaneR\x04lane\x12,\n" +
 	"\x12transport_event_id\x18\x06 \x01(\fR\x10transportEventId\x12\x1c\n" +
 	"\tpartition\x18\a \x01(\rR\tpartition\x12\x16\n" +
 	"\x06offset\x18\b \x01(\x04R\x06offset\x12\x14\n" +
@@ -2605,48 +2606,48 @@ const file_flare_v1_flare_proto_rawDesc = "" +
 	" \x01(\rR\aattempt\x12\x1f\n" +
 	"\vdelivery_id\x18\v \x01(\tR\n" +
 	"deliveryId\x12\x1a\n" +
-	"\bdeadline\x18\f \x01(\x03R\bdeadline\"\x8f\x01\n" +
+	"\bdeadline\x18\f \x01(\x03R\bdeadline\"\x91\x01\n" +
 	"\vPullRequest\x12\"\n" +
-	"\fsubscription\x18\x01 \x01(\tR\fsubscription\x12\"\n" +
-	"\x04lane\x18\x02 \x01(\x0e2\x0e.flare.v1.LaneR\x04lane\x12\x1c\n" +
+	"\fsubscription\x18\x01 \x01(\tR\fsubscription\x12$\n" +
+	"\x04lane\x18\x02 \x01(\x0e2\x10.whistle.v1.LaneR\x04lane\x12\x1c\n" +
 	"\tpartition\x18\x03 \x01(\rR\tpartition\x12\x1a\n" +
-	"\bconsumer\x18\x04 \x01(\tR\bconsumer\"k\n" +
-	"\fPullResponse\x12.\n" +
-	"\bdelivery\x18\x01 \x01(\v2\x12.flare.v1.DeliveryR\bdelivery\x12+\n" +
-	"\areceipt\x18\x02 \x01(\v2\x11.flare.v1.ReceiptR\areceipt\"\x86\x02\n" +
+	"\bconsumer\x18\x04 \x01(\tR\bconsumer\"o\n" +
+	"\fPullResponse\x120\n" +
+	"\bdelivery\x18\x01 \x01(\v2\x14.whistle.v1.DeliveryR\bdelivery\x12-\n" +
+	"\areceipt\x18\x02 \x01(\v2\x13.whistle.v1.ReceiptR\areceipt\"\x88\x02\n" +
 	"\aReceipt\x12\"\n" +
-	"\fsubscription\x18\x01 \x01(\tR\fsubscription\x12\"\n" +
-	"\x04lane\x18\x02 \x01(\x0e2\x0e.flare.v1.LaneR\x04lane\x12\x1c\n" +
+	"\fsubscription\x18\x01 \x01(\tR\fsubscription\x12$\n" +
+	"\x04lane\x18\x02 \x01(\x0e2\x10.whistle.v1.LaneR\x04lane\x12\x1c\n" +
 	"\tpartition\x18\x03 \x01(\rR\tpartition\x12\x1a\n" +
 	"\bconsumer\x18\x04 \x01(\tR\bconsumer\x12%\n" +
 	"\x0epublication_id\x18\x05 \x01(\tR\rpublicationId\x12\x14\n" +
 	"\x05cycle\x18\x06 \x01(\x04R\x05cycle\x12\x1f\n" +
 	"\vdelivery_id\x18\a \x01(\tR\n" +
 	"deliveryId\x12\x1b\n" +
-	"\tack_token\x18\b \x01(\fR\backToken\"9\n" +
+	"\tack_token\x18\b \x01(\fR\backToken\";\n" +
 	"\n" +
-	"AckRequest\x12+\n" +
-	"\areceipt\x18\x01 \x01(\v2\x11.flare.v1.ReceiptR\areceipt\"c\n" +
-	"\vAckResponse\x121\n" +
-	"\vdisposition\x18\x01 \x01(\x0e2\x0f.flare.v1.StateR\vdisposition\x12!\n" +
-	"\fsettled_next\x18\x02 \x01(\x04R\vsettledNext\"m\n" +
-	"\vNackRequest\x12+\n" +
-	"\areceipt\x18\x01 \x01(\v2\x11.flare.v1.ReceiptR\areceipt\x121\n" +
-	"\vreason_code\x18\x02 \x01(\x0e2\x10.flare.v1.ReasonR\n" +
-	"reasonCode\"\xa5\x01\n" +
-	"\fNackResponse\x121\n" +
-	"\vdisposition\x18\x01 \x01(\x0e2\x0f.flare.v1.StateR\vdisposition\x12!\n" +
+	"AckRequest\x12-\n" +
+	"\areceipt\x18\x01 \x01(\v2\x13.whistle.v1.ReceiptR\areceipt\"e\n" +
+	"\vAckResponse\x123\n" +
+	"\vdisposition\x18\x01 \x01(\x0e2\x11.whistle.v1.StateR\vdisposition\x12!\n" +
+	"\fsettled_next\x18\x02 \x01(\x04R\vsettledNext\"q\n" +
+	"\vNackRequest\x12-\n" +
+	"\areceipt\x18\x01 \x01(\v2\x13.whistle.v1.ReceiptR\areceipt\x123\n" +
+	"\vreason_code\x18\x02 \x01(\x0e2\x12.whistle.v1.ReasonR\n" +
+	"reasonCode\"\xa7\x01\n" +
+	"\fNackResponse\x123\n" +
+	"\vdisposition\x18\x01 \x01(\x0e2\x11.whistle.v1.StateR\vdisposition\x12!\n" +
 	"\fsettled_next\x18\x02 \x01(\x04R\vsettledNext\x12\x19\n" +
 	"\bretry_at\x18\x03 \x01(\x03R\aretryAt\x12$\n" +
-	"\x0edead_letter_id\x18\x04 \x01(\tR\fdeadLetterId\"z\n" +
+	"\x0edead_letter_id\x18\x04 \x01(\tR\fdeadLetterId\"|\n" +
 	"\x12GetProgressRequest\x12\"\n" +
-	"\fsubscription\x18\x01 \x01(\tR\fsubscription\x12\"\n" +
-	"\x04lane\x18\x02 \x01(\x0e2\x0e.flare.v1.LaneR\x04lane\x12\x1c\n" +
-	"\tpartition\x18\x03 \x01(\rR\tpartition\"\xbb\x03\n" +
+	"\fsubscription\x18\x01 \x01(\tR\fsubscription\x12$\n" +
+	"\x04lane\x18\x02 \x01(\x0e2\x10.whistle.v1.LaneR\x04lane\x12\x1c\n" +
+	"\tpartition\x18\x03 \x01(\rR\tpartition\"\xbd\x03\n" +
 	"\x13GetProgressResponse\x12\x14\n" +
 	"\x05topic\x18\x01 \x01(\tR\x05topic\x12\"\n" +
-	"\fsubscription\x18\x02 \x01(\tR\fsubscription\x12\"\n" +
-	"\x04lane\x18\x03 \x01(\x0e2\x0e.flare.v1.LaneR\x04lane\x12\x1c\n" +
+	"\fsubscription\x18\x02 \x01(\tR\fsubscription\x12$\n" +
+	"\x04lane\x18\x03 \x01(\x0e2\x10.whistle.v1.LaneR\x04lane\x12\x1c\n" +
 	"\tpartition\x18\x04 \x01(\rR\tpartition\x12\x1e\n" +
 	"\n" +
 	"partitions\x18\x05 \x01(\rR\n" +
@@ -2666,31 +2667,31 @@ const file_flare_v1_flare_proto_rawDesc = "" +
 	"\x0fGetEventRequest\x12'\n" +
 	"\x0epublication_id\x18\x01 \x01(\tH\x00R\rpublicationId\x12,\n" +
 	"\x11original_event_id\x18\x02 \x01(\fH\x00R\x0foriginalEventIdB\b\n" +
-	"\x06lookup\"\x9a\x02\n" +
+	"\x06lookup\"\x9c\x02\n" +
 	"\x12SubscriptionStatus\x12\"\n" +
-	"\fsubscription\x18\x01 \x01(\tR\fsubscription\x12%\n" +
-	"\x05state\x18\x02 \x01(\x0e2\x0f.flare.v1.StateR\x05state\x12\x1a\n" +
+	"\fsubscription\x18\x01 \x01(\tR\fsubscription\x12'\n" +
+	"\x05state\x18\x02 \x01(\x0e2\x11.whistle.v1.StateR\x05state\x12\x1a\n" +
 	"\brevision\x18\x03 \x01(\x04R\brevision\x12\x14\n" +
 	"\x05cycle\x18\x04 \x01(\x04R\x05cycle\x12\x18\n" +
 	"\aattempt\x18\x05 \x01(\rR\aattempt\x12\x19\n" +
 	"\bretry_at\x18\x06 \x01(\x03R\aretryAt\x12$\n" +
 	"\x0edead_letter_id\x18\a \x01(\tR\fdeadLetterId\x12,\n" +
-	"\x12history_expires_at\x18\b \x01(\x03R\x10historyExpiresAt\"\x98\x02\n" +
+	"\x12history_expires_at\x18\b \x01(\x03R\x10historyExpiresAt\"\x9c\x02\n" +
 	"\x10GetEventResponse\x12%\n" +
 	"\x0epublication_id\x18\x01 \x01(\tR\rpublicationId\x12\x14\n" +
 	"\x05topic\x18\x02 \x01(\tR\x05topic\x12\x0e\n" +
 	"\x02id\x18\x03 \x01(\tR\x02id\x12\x1f\n" +
 	"\vadmitted_at\x18\x04 \x01(\x03R\n" +
 	"admittedAt\x12(\n" +
-	"\x10dedup_expires_at\x18\x05 \x01(\x03R\x0ededupExpiresAt\x12(\n" +
-	"\x06origin\x18\x06 \x01(\v2\x10.flare.v1.OriginR\x06origin\x12B\n" +
-	"\rsubscriptions\x18\a \x03(\v2\x1c.flare.v1.SubscriptionStatusR\rsubscriptions\"\xb8\x06\n" +
+	"\x10dedup_expires_at\x18\x05 \x01(\x03R\x0ededupExpiresAt\x12*\n" +
+	"\x06origin\x18\x06 \x01(\v2\x12.whistle.v1.OriginR\x06origin\x12D\n" +
+	"\rsubscriptions\x18\a \x03(\v2\x1e.whistle.v1.SubscriptionStatusR\rsubscriptions\"\xc2\x06\n" +
 	"\rHistoryRecord\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x04R\brevision\x12%\n" +
 	"\x0epublication_id\x18\x02 \x01(\tR\rpublicationId\x12\"\n" +
-	"\fsubscription\x18\x03 \x01(\tR\fsubscription\x12(\n" +
-	"\x06origin\x18\x04 \x01(\v2\x10.flare.v1.OriginR\x06origin\x12\"\n" +
-	"\x04lane\x18\x05 \x01(\x0e2\x0e.flare.v1.LaneR\x04lane\x12,\n" +
+	"\fsubscription\x18\x03 \x01(\tR\fsubscription\x12*\n" +
+	"\x06origin\x18\x04 \x01(\v2\x12.whistle.v1.OriginR\x06origin\x12$\n" +
+	"\x04lane\x18\x05 \x01(\x0e2\x10.whistle.v1.LaneR\x04lane\x12,\n" +
 	"\x12transport_event_id\x18\x06 \x01(\fR\x10transportEventId\x12\x1c\n" +
 	"\tpartition\x18\a \x01(\rR\tpartition\x12\x16\n" +
 	"\x06offset\x18\b \x01(\x04R\x06offset\x12\x14\n" +
@@ -2698,15 +2699,15 @@ const file_flare_v1_flare_proto_rawDesc = "" +
 	"\aattempt\x18\n" +
 	" \x01(\rR\aattempt\x12\x1f\n" +
 	"\vdelivery_id\x18\v \x01(\tR\n" +
-	"deliveryId\x12\"\n" +
-	"\x04mode\x18\f \x01(\x0e2\x0e.flare.v1.ModeR\x04mode\x12\x1f\n" +
+	"deliveryId\x12$\n" +
+	"\x04mode\x18\f \x01(\x0e2\x10.whistle.v1.ModeR\x04mode\x12\x1f\n" +
 	"\vreserved_at\x18\r \x01(\x03R\n" +
 	"reservedAt\x12\x1a\n" +
-	"\bdeadline\x18\x0e \x01(\x03R\bdeadline\x12)\n" +
-	"\aoutcome\x18\x0f \x01(\x0e2\x0f.flare.v1.StateR\aoutcome\x12\x1f\n" +
+	"\bdeadline\x18\x0e \x01(\x03R\bdeadline\x12+\n" +
+	"\aoutcome\x18\x0f \x01(\x0e2\x11.whistle.v1.StateR\aoutcome\x12\x1f\n" +
 	"\vfinished_at\x18\x10 \x01(\x03R\n" +
-	"finishedAt\x121\n" +
-	"\vreason_code\x18\x11 \x01(\x0e2\x10.flare.v1.ReasonR\n" +
+	"finishedAt\x123\n" +
+	"\vreason_code\x18\x11 \x01(\x0e2\x12.whistle.v1.ReasonR\n" +
 	"reasonCode\x12\x1f\n" +
 	"\vhttp_status\x18\x12 \x01(\rR\n" +
 	"httpStatus\x12\x19\n" +
@@ -2722,57 +2723,57 @@ const file_flare_v1_flare_proto_rawDesc = "" +
 	"\fsubscription\x18\x02 \x01(\tR\fsubscription\x12\x1b\n" +
 	"\tpage_size\x18\x03 \x01(\rR\bpageSize\x12\x1d\n" +
 	"\n" +
-	"page_token\x18\x04 \x01(\tR\tpageToken\"x\n" +
-	"\x1bListDeliveryHistoryResponse\x121\n" +
-	"\arecords\x18\x01 \x03(\v2\x17.flare.v1.HistoryRecordR\arecords\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xf1\x02\n" +
+	"page_token\x18\x04 \x01(\tR\tpageToken\"z\n" +
+	"\x1bListDeliveryHistoryResponse\x123\n" +
+	"\arecords\x18\x01 \x03(\v2\x19.whistle.v1.HistoryRecordR\arecords\x12&\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xf7\x02\n" +
 	"\n" +
 	"DeadLetter\x12$\n" +
 	"\x0edead_letter_id\x18\x01 \x01(\tR\fdeadLetterId\x12%\n" +
 	"\x0epublication_id\x18\x02 \x01(\tR\rpublicationId\x12\"\n" +
 	"\fsubscription\x18\x03 \x01(\tR\fsubscription\x12\x14\n" +
-	"\x05cycle\x18\x04 \x01(\x04R\x05cycle\x12(\n" +
-	"\x06origin\x18\x05 \x01(\v2\x10.flare.v1.OriginR\x06origin\x12\x1f\n" +
+	"\x05cycle\x18\x04 \x01(\x04R\x05cycle\x12*\n" +
+	"\x06origin\x18\x05 \x01(\v2\x12.whistle.v1.OriginR\x06origin\x12\x1f\n" +
 	"\vdelivery_id\x18\x06 \x01(\tR\n" +
 	"deliveryId\x12\x1b\n" +
-	"\tfailed_at\x18\a \x01(\x03R\bfailedAt\x121\n" +
-	"\vreason_code\x18\b \x01(\x0e2\x10.flare.v1.ReasonR\n" +
+	"\tfailed_at\x18\a \x01(\x03R\bfailedAt\x123\n" +
+	"\vreason_code\x18\b \x01(\x0e2\x12.whistle.v1.ReasonR\n" +
 	"reasonCode\x12\x1a\n" +
-	"\brevision\x18\t \x01(\x04R\brevision\x12%\n" +
+	"\brevision\x18\t \x01(\x04R\brevision\x12'\n" +
 	"\x05state\x18\n" +
-	" \x01(\x0e2\x0f.flare.v1.StateR\x05state\"x\n" +
+	" \x01(\x0e2\x11.whistle.v1.StateR\x05state\"x\n" +
 	"\x16ListDeadLettersRequest\x12\"\n" +
 	"\fsubscription\x18\x01 \x01(\tR\fsubscription\x12\x1b\n" +
 	"\tpage_size\x18\x02 \x01(\rR\bpageSize\x12\x1d\n" +
 	"\n" +
-	"page_token\x18\x03 \x01(\tR\tpageToken\"z\n" +
-	"\x17ListDeadLettersResponse\x127\n" +
-	"\fdead_letters\x18\x01 \x03(\v2\x14.flare.v1.DeadLetterR\vdeadLetters\x12&\n" +
+	"page_token\x18\x03 \x01(\tR\tpageToken\"|\n" +
+	"\x17ListDeadLettersResponse\x129\n" +
+	"\fdead_letters\x18\x01 \x03(\v2\x16.whistle.v1.DeadLetterR\vdeadLetters\x12&\n" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"e\n" +
 	"\x14GetDeadLetterRequest\x12$\n" +
 	"\x0edead_letter_id\x18\x01 \x01(\tR\fdeadLetterId\x12'\n" +
-	"\x0finclude_payload\x18\x02 \x01(\bR\x0eincludePayload\"{\n" +
-	"\x15GetDeadLetterResponse\x125\n" +
-	"\vdead_letter\x18\x01 \x01(\v2\x14.flare.v1.DeadLetterR\n" +
-	"deadLetter\x12+\n" +
-	"\amessage\x18\x02 \x01(\v2\x11.flare.v1.MessageR\amessage\"\xb9\x01\n" +
+	"\x0finclude_payload\x18\x02 \x01(\bR\x0eincludePayload\"\x7f\n" +
+	"\x15GetDeadLetterResponse\x127\n" +
+	"\vdead_letter\x18\x01 \x01(\v2\x16.whistle.v1.DeadLetterR\n" +
+	"deadLetter\x12-\n" +
+	"\amessage\x18\x02 \x01(\v2\x13.whistle.v1.MessageR\amessage\"\xbb\x01\n" +
 	"\x0eRedriveRequest\x12$\n" +
 	"\x0edead_letter_id\x18\x01 \x01(\tR\fdeadLetterId\x12+\n" +
 	"\x11expected_revision\x18\x02 \x01(\x04R\x10expectedRevision\x12!\n" +
-	"\foperation_id\x18\x03 \x01(\tR\voperationId\x121\n" +
-	"\vreason_code\x18\x04 \x01(\x0e2\x10.flare.v1.ReasonR\n" +
-	"reasonCode\"X\n" +
-	"\x0fRedriveResponse\x12/\n" +
-	"\x06action\x18\x01 \x01(\v2\x17.flare.v1.HistoryRecordR\x06action\x12\x14\n" +
-	"\x05cycle\x18\x02 \x01(\x04R\x05cycle\"\xb9\x01\n" +
+	"\foperation_id\x18\x03 \x01(\tR\voperationId\x123\n" +
+	"\vreason_code\x18\x04 \x01(\x0e2\x12.whistle.v1.ReasonR\n" +
+	"reasonCode\"Z\n" +
+	"\x0fRedriveResponse\x121\n" +
+	"\x06action\x18\x01 \x01(\v2\x19.whistle.v1.HistoryRecordR\x06action\x12\x14\n" +
+	"\x05cycle\x18\x02 \x01(\x04R\x05cycle\"\xbb\x01\n" +
 	"\x0eDiscardRequest\x12$\n" +
 	"\x0edead_letter_id\x18\x01 \x01(\tR\fdeadLetterId\x12+\n" +
 	"\x11expected_revision\x18\x02 \x01(\x04R\x10expectedRevision\x12!\n" +
-	"\foperation_id\x18\x03 \x01(\tR\voperationId\x121\n" +
-	"\vreason_code\x18\x04 \x01(\x0e2\x10.flare.v1.ReasonR\n" +
-	"reasonCode\"X\n" +
-	"\x0fDiscardResponse\x12/\n" +
-	"\x06action\x18\x01 \x01(\v2\x17.flare.v1.HistoryRecordR\x06action\x12\x14\n" +
+	"\foperation_id\x18\x03 \x01(\tR\voperationId\x123\n" +
+	"\vreason_code\x18\x04 \x01(\x0e2\x12.whistle.v1.ReasonR\n" +
+	"reasonCode\"Z\n" +
+	"\x0fDiscardResponse\x121\n" +
+	"\x06action\x18\x01 \x01(\v2\x19.whistle.v1.HistoryRecordR\x06action\x12\x14\n" +
 	"\x05cycle\x18\x02 \x01(\x04R\x05cycle*?\n" +
 	"\x04Lane\x12\x14\n" +
 	"\x10LANE_UNSPECIFIED\x10\x00\x12\x0f\n" +
@@ -2806,130 +2807,131 @@ const file_flare_v1_flare_proto_rawDesc = "" +
 	"\x13STATE_DEAD_LETTERED\x10\x06\x12\x18\n" +
 	"\x14STATE_REDRIVE_QUEUED\x10\a\x12\x13\n" +
 	"\x0fSTATE_DISCARDED\x10\b\x12\x11\n" +
-	"\rSTATE_EXPIRED\x10\t2\x8d\x06\n" +
-	"\fFlareService\x12>\n" +
-	"\aPublish\x12\x18.flare.v1.PublishRequest\x1a\x19.flare.v1.PublishResponse\x125\n" +
-	"\x04Pull\x12\x15.flare.v1.PullRequest\x1a\x16.flare.v1.PullResponse\x122\n" +
-	"\x03Ack\x12\x14.flare.v1.AckRequest\x1a\x15.flare.v1.AckResponse\x125\n" +
-	"\x04Nack\x12\x15.flare.v1.NackRequest\x1a\x16.flare.v1.NackResponse\x12J\n" +
-	"\vGetProgress\x12\x1c.flare.v1.GetProgressRequest\x1a\x1d.flare.v1.GetProgressResponse\x12A\n" +
-	"\bGetEvent\x12\x19.flare.v1.GetEventRequest\x1a\x1a.flare.v1.GetEventResponse\x12b\n" +
-	"\x13ListDeliveryHistory\x12$.flare.v1.ListDeliveryHistoryRequest\x1a%.flare.v1.ListDeliveryHistoryResponse\x12V\n" +
-	"\x0fListDeadLetters\x12 .flare.v1.ListDeadLettersRequest\x1a!.flare.v1.ListDeadLettersResponse\x12P\n" +
-	"\rGetDeadLetter\x12\x1e.flare.v1.GetDeadLetterRequest\x1a\x1f.flare.v1.GetDeadLetterResponse\x12>\n" +
-	"\aRedrive\x12\x18.flare.v1.RedriveRequest\x1a\x19.flare.v1.RedriveResponse\x12>\n" +
-	"\aDiscard\x12\x18.flare.v1.DiscardRequest\x1a\x19.flare.v1.DiscardResponseB\x8e\x01\n" +
-	"\fcom.flare.v1B\n" +
-	"FlareProtoP\x01Z1github.com/anaregdesign/flare/pb/flare/v1;flarev1\xa2\x02\x03FXX\xaa\x02\bFlare.V1\xca\x02\bFlare\\V1\xe2\x02\x14Flare\\V1\\GPBMetadata\xea\x02\tFlare::V1b\x06proto3"
+	"\rSTATE_EXPIRED\x10\t2\xbb\x06\n" +
+	"\x0eWhistleService\x12B\n" +
+	"\aPublish\x12\x1a.whistle.v1.PublishRequest\x1a\x1b.whistle.v1.PublishResponse\x129\n" +
+	"\x04Pull\x12\x17.whistle.v1.PullRequest\x1a\x18.whistle.v1.PullResponse\x126\n" +
+	"\x03Ack\x12\x16.whistle.v1.AckRequest\x1a\x17.whistle.v1.AckResponse\x129\n" +
+	"\x04Nack\x12\x17.whistle.v1.NackRequest\x1a\x18.whistle.v1.NackResponse\x12N\n" +
+	"\vGetProgress\x12\x1e.whistle.v1.GetProgressRequest\x1a\x1f.whistle.v1.GetProgressResponse\x12E\n" +
+	"\bGetEvent\x12\x1b.whistle.v1.GetEventRequest\x1a\x1c.whistle.v1.GetEventResponse\x12f\n" +
+	"\x13ListDeliveryHistory\x12&.whistle.v1.ListDeliveryHistoryRequest\x1a'.whistle.v1.ListDeliveryHistoryResponse\x12Z\n" +
+	"\x0fListDeadLetters\x12\".whistle.v1.ListDeadLettersRequest\x1a#.whistle.v1.ListDeadLettersResponse\x12T\n" +
+	"\rGetDeadLetter\x12 .whistle.v1.GetDeadLetterRequest\x1a!.whistle.v1.GetDeadLetterResponse\x12B\n" +
+	"\aRedrive\x12\x1a.whistle.v1.RedriveRequest\x1a\x1b.whistle.v1.RedriveResponse\x12B\n" +
+	"\aDiscard\x12\x1a.whistle.v1.DiscardRequest\x1a\x1b.whistle.v1.DiscardResponseB\xa0\x01\n" +
+	"\x0ecom.whistle.v1B\fWhistleProtoP\x01Z7github.com/anaregdesign/whistle/pb/whistle/v1;whistlev1\xa2\x02\x03WXX\xaa\x02\n" +
+	"Whistle.V1\xca\x02\n" +
+	"Whistle\\V1\xe2\x02\x16Whistle\\V1\\GPBMetadata\xea\x02\vWhistle::V1b\x06proto3"
 
 var (
-	file_flare_v1_flare_proto_rawDescOnce sync.Once
-	file_flare_v1_flare_proto_rawDescData []byte
+	file_whistle_v1_whistle_proto_rawDescOnce sync.Once
+	file_whistle_v1_whistle_proto_rawDescData []byte
 )
 
-func file_flare_v1_flare_proto_rawDescGZIP() []byte {
-	file_flare_v1_flare_proto_rawDescOnce.Do(func() {
-		file_flare_v1_flare_proto_rawDescData = protoimpl.X.CompressGZIP(unsafe.Slice(unsafe.StringData(file_flare_v1_flare_proto_rawDesc), len(file_flare_v1_flare_proto_rawDesc)))
+func file_whistle_v1_whistle_proto_rawDescGZIP() []byte {
+	file_whistle_v1_whistle_proto_rawDescOnce.Do(func() {
+		file_whistle_v1_whistle_proto_rawDescData = protoimpl.X.CompressGZIP(unsafe.Slice(unsafe.StringData(file_whistle_v1_whistle_proto_rawDesc), len(file_whistle_v1_whistle_proto_rawDesc)))
 	})
-	return file_flare_v1_flare_proto_rawDescData
+	return file_whistle_v1_whistle_proto_rawDescData
 }
 
-var file_flare_v1_flare_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_flare_v1_flare_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
-var file_flare_v1_flare_proto_goTypes = []any{
-	(Lane)(0),                           // 0: flare.v1.Lane
-	(Mode)(0),                           // 1: flare.v1.Mode
-	(Reason)(0),                         // 2: flare.v1.Reason
-	(State)(0),                          // 3: flare.v1.State
-	(*Message)(nil),                     // 4: flare.v1.Message
-	(*PublishRequest)(nil),              // 5: flare.v1.PublishRequest
-	(*PublishResponse)(nil),             // 6: flare.v1.PublishResponse
-	(*Origin)(nil),                      // 7: flare.v1.Origin
-	(*Delivery)(nil),                    // 8: flare.v1.Delivery
-	(*PullRequest)(nil),                 // 9: flare.v1.PullRequest
-	(*PullResponse)(nil),                // 10: flare.v1.PullResponse
-	(*Receipt)(nil),                     // 11: flare.v1.Receipt
-	(*AckRequest)(nil),                  // 12: flare.v1.AckRequest
-	(*AckResponse)(nil),                 // 13: flare.v1.AckResponse
-	(*NackRequest)(nil),                 // 14: flare.v1.NackRequest
-	(*NackResponse)(nil),                // 15: flare.v1.NackResponse
-	(*GetProgressRequest)(nil),          // 16: flare.v1.GetProgressRequest
-	(*GetProgressResponse)(nil),         // 17: flare.v1.GetProgressResponse
-	(*GetEventRequest)(nil),             // 18: flare.v1.GetEventRequest
-	(*SubscriptionStatus)(nil),          // 19: flare.v1.SubscriptionStatus
-	(*GetEventResponse)(nil),            // 20: flare.v1.GetEventResponse
-	(*HistoryRecord)(nil),               // 21: flare.v1.HistoryRecord
-	(*ListDeliveryHistoryRequest)(nil),  // 22: flare.v1.ListDeliveryHistoryRequest
-	(*ListDeliveryHistoryResponse)(nil), // 23: flare.v1.ListDeliveryHistoryResponse
-	(*DeadLetter)(nil),                  // 24: flare.v1.DeadLetter
-	(*ListDeadLettersRequest)(nil),      // 25: flare.v1.ListDeadLettersRequest
-	(*ListDeadLettersResponse)(nil),     // 26: flare.v1.ListDeadLettersResponse
-	(*GetDeadLetterRequest)(nil),        // 27: flare.v1.GetDeadLetterRequest
-	(*GetDeadLetterResponse)(nil),       // 28: flare.v1.GetDeadLetterResponse
-	(*RedriveRequest)(nil),              // 29: flare.v1.RedriveRequest
-	(*RedriveResponse)(nil),             // 30: flare.v1.RedriveResponse
-	(*DiscardRequest)(nil),              // 31: flare.v1.DiscardRequest
-	(*DiscardResponse)(nil),             // 32: flare.v1.DiscardResponse
-	nil,                                 // 33: flare.v1.Message.AttributesEntry
+var file_whistle_v1_whistle_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
+var file_whistle_v1_whistle_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
+var file_whistle_v1_whistle_proto_goTypes = []any{
+	(Lane)(0),                           // 0: whistle.v1.Lane
+	(Mode)(0),                           // 1: whistle.v1.Mode
+	(Reason)(0),                         // 2: whistle.v1.Reason
+	(State)(0),                          // 3: whistle.v1.State
+	(*Message)(nil),                     // 4: whistle.v1.Message
+	(*PublishRequest)(nil),              // 5: whistle.v1.PublishRequest
+	(*PublishResponse)(nil),             // 6: whistle.v1.PublishResponse
+	(*Origin)(nil),                      // 7: whistle.v1.Origin
+	(*Delivery)(nil),                    // 8: whistle.v1.Delivery
+	(*PullRequest)(nil),                 // 9: whistle.v1.PullRequest
+	(*PullResponse)(nil),                // 10: whistle.v1.PullResponse
+	(*Receipt)(nil),                     // 11: whistle.v1.Receipt
+	(*AckRequest)(nil),                  // 12: whistle.v1.AckRequest
+	(*AckResponse)(nil),                 // 13: whistle.v1.AckResponse
+	(*NackRequest)(nil),                 // 14: whistle.v1.NackRequest
+	(*NackResponse)(nil),                // 15: whistle.v1.NackResponse
+	(*GetProgressRequest)(nil),          // 16: whistle.v1.GetProgressRequest
+	(*GetProgressResponse)(nil),         // 17: whistle.v1.GetProgressResponse
+	(*GetEventRequest)(nil),             // 18: whistle.v1.GetEventRequest
+	(*SubscriptionStatus)(nil),          // 19: whistle.v1.SubscriptionStatus
+	(*GetEventResponse)(nil),            // 20: whistle.v1.GetEventResponse
+	(*HistoryRecord)(nil),               // 21: whistle.v1.HistoryRecord
+	(*ListDeliveryHistoryRequest)(nil),  // 22: whistle.v1.ListDeliveryHistoryRequest
+	(*ListDeliveryHistoryResponse)(nil), // 23: whistle.v1.ListDeliveryHistoryResponse
+	(*DeadLetter)(nil),                  // 24: whistle.v1.DeadLetter
+	(*ListDeadLettersRequest)(nil),      // 25: whistle.v1.ListDeadLettersRequest
+	(*ListDeadLettersResponse)(nil),     // 26: whistle.v1.ListDeadLettersResponse
+	(*GetDeadLetterRequest)(nil),        // 27: whistle.v1.GetDeadLetterRequest
+	(*GetDeadLetterResponse)(nil),       // 28: whistle.v1.GetDeadLetterResponse
+	(*RedriveRequest)(nil),              // 29: whistle.v1.RedriveRequest
+	(*RedriveResponse)(nil),             // 30: whistle.v1.RedriveResponse
+	(*DiscardRequest)(nil),              // 31: whistle.v1.DiscardRequest
+	(*DiscardResponse)(nil),             // 32: whistle.v1.DiscardResponse
+	nil,                                 // 33: whistle.v1.Message.AttributesEntry
 }
-var file_flare_v1_flare_proto_depIdxs = []int32{
-	33, // 0: flare.v1.Message.attributes:type_name -> flare.v1.Message.AttributesEntry
-	4,  // 1: flare.v1.PublishRequest.message:type_name -> flare.v1.Message
-	4,  // 2: flare.v1.Delivery.message:type_name -> flare.v1.Message
-	7,  // 3: flare.v1.Delivery.origin:type_name -> flare.v1.Origin
-	0,  // 4: flare.v1.Delivery.lane:type_name -> flare.v1.Lane
-	0,  // 5: flare.v1.PullRequest.lane:type_name -> flare.v1.Lane
-	8,  // 6: flare.v1.PullResponse.delivery:type_name -> flare.v1.Delivery
-	11, // 7: flare.v1.PullResponse.receipt:type_name -> flare.v1.Receipt
-	0,  // 8: flare.v1.Receipt.lane:type_name -> flare.v1.Lane
-	11, // 9: flare.v1.AckRequest.receipt:type_name -> flare.v1.Receipt
-	3,  // 10: flare.v1.AckResponse.disposition:type_name -> flare.v1.State
-	11, // 11: flare.v1.NackRequest.receipt:type_name -> flare.v1.Receipt
-	2,  // 12: flare.v1.NackRequest.reason_code:type_name -> flare.v1.Reason
-	3,  // 13: flare.v1.NackResponse.disposition:type_name -> flare.v1.State
-	0,  // 14: flare.v1.GetProgressRequest.lane:type_name -> flare.v1.Lane
-	0,  // 15: flare.v1.GetProgressResponse.lane:type_name -> flare.v1.Lane
-	3,  // 16: flare.v1.SubscriptionStatus.state:type_name -> flare.v1.State
-	7,  // 17: flare.v1.GetEventResponse.origin:type_name -> flare.v1.Origin
-	19, // 18: flare.v1.GetEventResponse.subscriptions:type_name -> flare.v1.SubscriptionStatus
-	7,  // 19: flare.v1.HistoryRecord.origin:type_name -> flare.v1.Origin
-	0,  // 20: flare.v1.HistoryRecord.lane:type_name -> flare.v1.Lane
-	1,  // 21: flare.v1.HistoryRecord.mode:type_name -> flare.v1.Mode
-	3,  // 22: flare.v1.HistoryRecord.outcome:type_name -> flare.v1.State
-	2,  // 23: flare.v1.HistoryRecord.reason_code:type_name -> flare.v1.Reason
-	21, // 24: flare.v1.ListDeliveryHistoryResponse.records:type_name -> flare.v1.HistoryRecord
-	7,  // 25: flare.v1.DeadLetter.origin:type_name -> flare.v1.Origin
-	2,  // 26: flare.v1.DeadLetter.reason_code:type_name -> flare.v1.Reason
-	3,  // 27: flare.v1.DeadLetter.state:type_name -> flare.v1.State
-	24, // 28: flare.v1.ListDeadLettersResponse.dead_letters:type_name -> flare.v1.DeadLetter
-	24, // 29: flare.v1.GetDeadLetterResponse.dead_letter:type_name -> flare.v1.DeadLetter
-	4,  // 30: flare.v1.GetDeadLetterResponse.message:type_name -> flare.v1.Message
-	2,  // 31: flare.v1.RedriveRequest.reason_code:type_name -> flare.v1.Reason
-	21, // 32: flare.v1.RedriveResponse.action:type_name -> flare.v1.HistoryRecord
-	2,  // 33: flare.v1.DiscardRequest.reason_code:type_name -> flare.v1.Reason
-	21, // 34: flare.v1.DiscardResponse.action:type_name -> flare.v1.HistoryRecord
-	5,  // 35: flare.v1.FlareService.Publish:input_type -> flare.v1.PublishRequest
-	9,  // 36: flare.v1.FlareService.Pull:input_type -> flare.v1.PullRequest
-	12, // 37: flare.v1.FlareService.Ack:input_type -> flare.v1.AckRequest
-	14, // 38: flare.v1.FlareService.Nack:input_type -> flare.v1.NackRequest
-	16, // 39: flare.v1.FlareService.GetProgress:input_type -> flare.v1.GetProgressRequest
-	18, // 40: flare.v1.FlareService.GetEvent:input_type -> flare.v1.GetEventRequest
-	22, // 41: flare.v1.FlareService.ListDeliveryHistory:input_type -> flare.v1.ListDeliveryHistoryRequest
-	25, // 42: flare.v1.FlareService.ListDeadLetters:input_type -> flare.v1.ListDeadLettersRequest
-	27, // 43: flare.v1.FlareService.GetDeadLetter:input_type -> flare.v1.GetDeadLetterRequest
-	29, // 44: flare.v1.FlareService.Redrive:input_type -> flare.v1.RedriveRequest
-	31, // 45: flare.v1.FlareService.Discard:input_type -> flare.v1.DiscardRequest
-	6,  // 46: flare.v1.FlareService.Publish:output_type -> flare.v1.PublishResponse
-	10, // 47: flare.v1.FlareService.Pull:output_type -> flare.v1.PullResponse
-	13, // 48: flare.v1.FlareService.Ack:output_type -> flare.v1.AckResponse
-	15, // 49: flare.v1.FlareService.Nack:output_type -> flare.v1.NackResponse
-	17, // 50: flare.v1.FlareService.GetProgress:output_type -> flare.v1.GetProgressResponse
-	20, // 51: flare.v1.FlareService.GetEvent:output_type -> flare.v1.GetEventResponse
-	23, // 52: flare.v1.FlareService.ListDeliveryHistory:output_type -> flare.v1.ListDeliveryHistoryResponse
-	26, // 53: flare.v1.FlareService.ListDeadLetters:output_type -> flare.v1.ListDeadLettersResponse
-	28, // 54: flare.v1.FlareService.GetDeadLetter:output_type -> flare.v1.GetDeadLetterResponse
-	30, // 55: flare.v1.FlareService.Redrive:output_type -> flare.v1.RedriveResponse
-	32, // 56: flare.v1.FlareService.Discard:output_type -> flare.v1.DiscardResponse
+var file_whistle_v1_whistle_proto_depIdxs = []int32{
+	33, // 0: whistle.v1.Message.attributes:type_name -> whistle.v1.Message.AttributesEntry
+	4,  // 1: whistle.v1.PublishRequest.message:type_name -> whistle.v1.Message
+	4,  // 2: whistle.v1.Delivery.message:type_name -> whistle.v1.Message
+	7,  // 3: whistle.v1.Delivery.origin:type_name -> whistle.v1.Origin
+	0,  // 4: whistle.v1.Delivery.lane:type_name -> whistle.v1.Lane
+	0,  // 5: whistle.v1.PullRequest.lane:type_name -> whistle.v1.Lane
+	8,  // 6: whistle.v1.PullResponse.delivery:type_name -> whistle.v1.Delivery
+	11, // 7: whistle.v1.PullResponse.receipt:type_name -> whistle.v1.Receipt
+	0,  // 8: whistle.v1.Receipt.lane:type_name -> whistle.v1.Lane
+	11, // 9: whistle.v1.AckRequest.receipt:type_name -> whistle.v1.Receipt
+	3,  // 10: whistle.v1.AckResponse.disposition:type_name -> whistle.v1.State
+	11, // 11: whistle.v1.NackRequest.receipt:type_name -> whistle.v1.Receipt
+	2,  // 12: whistle.v1.NackRequest.reason_code:type_name -> whistle.v1.Reason
+	3,  // 13: whistle.v1.NackResponse.disposition:type_name -> whistle.v1.State
+	0,  // 14: whistle.v1.GetProgressRequest.lane:type_name -> whistle.v1.Lane
+	0,  // 15: whistle.v1.GetProgressResponse.lane:type_name -> whistle.v1.Lane
+	3,  // 16: whistle.v1.SubscriptionStatus.state:type_name -> whistle.v1.State
+	7,  // 17: whistle.v1.GetEventResponse.origin:type_name -> whistle.v1.Origin
+	19, // 18: whistle.v1.GetEventResponse.subscriptions:type_name -> whistle.v1.SubscriptionStatus
+	7,  // 19: whistle.v1.HistoryRecord.origin:type_name -> whistle.v1.Origin
+	0,  // 20: whistle.v1.HistoryRecord.lane:type_name -> whistle.v1.Lane
+	1,  // 21: whistle.v1.HistoryRecord.mode:type_name -> whistle.v1.Mode
+	3,  // 22: whistle.v1.HistoryRecord.outcome:type_name -> whistle.v1.State
+	2,  // 23: whistle.v1.HistoryRecord.reason_code:type_name -> whistle.v1.Reason
+	21, // 24: whistle.v1.ListDeliveryHistoryResponse.records:type_name -> whistle.v1.HistoryRecord
+	7,  // 25: whistle.v1.DeadLetter.origin:type_name -> whistle.v1.Origin
+	2,  // 26: whistle.v1.DeadLetter.reason_code:type_name -> whistle.v1.Reason
+	3,  // 27: whistle.v1.DeadLetter.state:type_name -> whistle.v1.State
+	24, // 28: whistle.v1.ListDeadLettersResponse.dead_letters:type_name -> whistle.v1.DeadLetter
+	24, // 29: whistle.v1.GetDeadLetterResponse.dead_letter:type_name -> whistle.v1.DeadLetter
+	4,  // 30: whistle.v1.GetDeadLetterResponse.message:type_name -> whistle.v1.Message
+	2,  // 31: whistle.v1.RedriveRequest.reason_code:type_name -> whistle.v1.Reason
+	21, // 32: whistle.v1.RedriveResponse.action:type_name -> whistle.v1.HistoryRecord
+	2,  // 33: whistle.v1.DiscardRequest.reason_code:type_name -> whistle.v1.Reason
+	21, // 34: whistle.v1.DiscardResponse.action:type_name -> whistle.v1.HistoryRecord
+	5,  // 35: whistle.v1.WhistleService.Publish:input_type -> whistle.v1.PublishRequest
+	9,  // 36: whistle.v1.WhistleService.Pull:input_type -> whistle.v1.PullRequest
+	12, // 37: whistle.v1.WhistleService.Ack:input_type -> whistle.v1.AckRequest
+	14, // 38: whistle.v1.WhistleService.Nack:input_type -> whistle.v1.NackRequest
+	16, // 39: whistle.v1.WhistleService.GetProgress:input_type -> whistle.v1.GetProgressRequest
+	18, // 40: whistle.v1.WhistleService.GetEvent:input_type -> whistle.v1.GetEventRequest
+	22, // 41: whistle.v1.WhistleService.ListDeliveryHistory:input_type -> whistle.v1.ListDeliveryHistoryRequest
+	25, // 42: whistle.v1.WhistleService.ListDeadLetters:input_type -> whistle.v1.ListDeadLettersRequest
+	27, // 43: whistle.v1.WhistleService.GetDeadLetter:input_type -> whistle.v1.GetDeadLetterRequest
+	29, // 44: whistle.v1.WhistleService.Redrive:input_type -> whistle.v1.RedriveRequest
+	31, // 45: whistle.v1.WhistleService.Discard:input_type -> whistle.v1.DiscardRequest
+	6,  // 46: whistle.v1.WhistleService.Publish:output_type -> whistle.v1.PublishResponse
+	10, // 47: whistle.v1.WhistleService.Pull:output_type -> whistle.v1.PullResponse
+	13, // 48: whistle.v1.WhistleService.Ack:output_type -> whistle.v1.AckResponse
+	15, // 49: whistle.v1.WhistleService.Nack:output_type -> whistle.v1.NackResponse
+	17, // 50: whistle.v1.WhistleService.GetProgress:output_type -> whistle.v1.GetProgressResponse
+	20, // 51: whistle.v1.WhistleService.GetEvent:output_type -> whistle.v1.GetEventResponse
+	23, // 52: whistle.v1.WhistleService.ListDeliveryHistory:output_type -> whistle.v1.ListDeliveryHistoryResponse
+	26, // 53: whistle.v1.WhistleService.ListDeadLetters:output_type -> whistle.v1.ListDeadLettersResponse
+	28, // 54: whistle.v1.WhistleService.GetDeadLetter:output_type -> whistle.v1.GetDeadLetterResponse
+	30, // 55: whistle.v1.WhistleService.Redrive:output_type -> whistle.v1.RedriveResponse
+	32, // 56: whistle.v1.WhistleService.Discard:output_type -> whistle.v1.DiscardResponse
 	46, // [46:57] is the sub-list for method output_type
 	35, // [35:46] is the sub-list for method input_type
 	35, // [35:35] is the sub-list for extension type_name
@@ -2937,12 +2939,12 @@ var file_flare_v1_flare_proto_depIdxs = []int32{
 	0,  // [0:35] is the sub-list for field type_name
 }
 
-func init() { file_flare_v1_flare_proto_init() }
-func file_flare_v1_flare_proto_init() {
-	if File_flare_v1_flare_proto != nil {
+func init() { file_whistle_v1_whistle_proto_init() }
+func file_whistle_v1_whistle_proto_init() {
+	if File_whistle_v1_whistle_proto != nil {
 		return
 	}
-	file_flare_v1_flare_proto_msgTypes[14].OneofWrappers = []any{
+	file_whistle_v1_whistle_proto_msgTypes[14].OneofWrappers = []any{
 		(*GetEventRequest_PublicationId)(nil),
 		(*GetEventRequest_OriginalEventId)(nil),
 	}
@@ -2950,18 +2952,18 @@ func file_flare_v1_flare_proto_init() {
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
-			RawDescriptor: unsafe.Slice(unsafe.StringData(file_flare_v1_flare_proto_rawDesc), len(file_flare_v1_flare_proto_rawDesc)),
+			RawDescriptor: unsafe.Slice(unsafe.StringData(file_whistle_v1_whistle_proto_rawDesc), len(file_whistle_v1_whistle_proto_rawDesc)),
 			NumEnums:      4,
 			NumMessages:   30,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
-		GoTypes:           file_flare_v1_flare_proto_goTypes,
-		DependencyIndexes: file_flare_v1_flare_proto_depIdxs,
-		EnumInfos:         file_flare_v1_flare_proto_enumTypes,
-		MessageInfos:      file_flare_v1_flare_proto_msgTypes,
+		GoTypes:           file_whistle_v1_whistle_proto_goTypes,
+		DependencyIndexes: file_whistle_v1_whistle_proto_depIdxs,
+		EnumInfos:         file_whistle_v1_whistle_proto_enumTypes,
+		MessageInfos:      file_whistle_v1_whistle_proto_msgTypes,
 	}.Build()
-	File_flare_v1_flare_proto = out.File
-	file_flare_v1_flare_proto_goTypes = nil
-	file_flare_v1_flare_proto_depIdxs = nil
+	File_whistle_v1_whistle_proto = out.File
+	file_whistle_v1_whistle_proto_goTypes = nil
+	file_whistle_v1_whistle_proto_depIdxs = nil
 }

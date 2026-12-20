@@ -15,9 +15,9 @@ import (
 	"sync"
 	"time"
 
-	pb "github.com/anaregdesign/flare/pb/flare/v1"
-	"github.com/anaregdesign/flare/server/internal/storage"
 	"github.com/anaregdesign/hitch/sdk"
+	pb "github.com/anaregdesign/whistle/pb/whistle/v1"
+	"github.com/anaregdesign/whistle/server/internal/storage"
 )
 
 var (
@@ -195,7 +195,7 @@ func New(ctx context.Context, store storage.Store, topics []Topic) (*Broker, err
 						return nil, err
 					}
 					if info.Next > cur.Next {
-						return nil, errors.New("Hitch Group is ahead of the Flare settlement prefix")
+						return nil, errors.New("Hitch Group is ahead of the Whistle settlement prefix")
 					}
 					b.scopes = append(b.scopes, scope)
 					b.wake[scope] = make(chan struct{}, 1)
@@ -223,7 +223,7 @@ func New(ctx context.Context, store storage.Store, topics []Topic) (*Broker, err
 			tx.put("manifest", m)
 		}
 		if len(m.SigningKey) != 32 || m.Namespace == "" || !bytes.Equal(m.Topology, topology) || !bytes.Equal(incarnation, m.Incarnation) {
-			return errors.New("Flare Keyspace manifest mismatch")
+			return errors.New("Whistle Keyspace manifest mismatch")
 		}
 		b.meta = *m
 		return nil

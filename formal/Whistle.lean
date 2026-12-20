@@ -9,7 +9,7 @@ These results connect the models at the atomic KV boundary. A transaction
 either commits both projections, or neither. The transport can then crash or
 lose the ACK reply. The persistent lane watermark survives logical history GC.
 -/
-namespace Flare
+namespace Whistle
 
 def lifecycle (h : Dispatch.Head) : Recovery.Scope :=
   ⟨h.publication, h.scope.subscription⟩
@@ -296,4 +296,4 @@ theorem redrive_to_gc :
     Recovery.apply (some done.row) (command done.row 2592020 .collect) = none := by
   exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
-end Flare
+end Whistle

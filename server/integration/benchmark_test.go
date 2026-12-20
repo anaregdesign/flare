@@ -11,15 +11,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anaregdesign/flare/sdk"
+	"github.com/anaregdesign/whistle/sdk"
 	"google.golang.org/protobuf/proto"
 )
 
 // Fixed counts keep the same amount of work across runs. Go benchmark
 // calibration would repeat irreversible operations and real retry delays.
 func TestHitchBenchmark(t *testing.T) {
-	if os.Getenv("FLARE_INTEGRATION") != "1" || os.Getenv("FLARE_BENCH_N") == "" {
-		t.Skip("requires FLARE_BENCH_N and scripts/check-hitch.sh")
+	if os.Getenv("WHISTLE_INTEGRATION") != "1" || os.Getenv("WHISTLE_BENCH_N") == "" {
+		t.Skip("requires WHISTLE_BENCH_N and scripts/check-hitch.sh")
 	}
 	count := func(name string, min, max int) int {
 		n, err := strconv.Atoi(os.Getenv(name))
@@ -28,14 +28,14 @@ func TestHitchBenchmark(t *testing.T) {
 		}
 		return n
 	}
-	n := count("FLARE_BENCH_N", 1, 500)
+	n := count("WHISTLE_BENCH_N", 1, 500)
 	f := newFixture(t)
 	f.start()
-	if os.Getenv("FLARE_BENCH_BACKLOG_PARTITIONS") != "" {
-		f.benchmarkBacklog(n, count("FLARE_BENCH_BACKLOG_PARTITIONS", 1, 4))
+	if os.Getenv("WHISTLE_BENCH_BACKLOG_PARTITIONS") != "" {
+		f.benchmarkBacklog(n, count("WHISTLE_BENCH_BACKLOG_PARTITIONS", 1, 4))
 		return
 	}
-	pairs := count("FLARE_BENCH_DLQ_PAIRS", 0, 30)
+	pairs := count("WHISTLE_BENCH_DLQ_PAIRS", 0, 30)
 	var offset uint64
 	for _, c := range []struct {
 		name        string
@@ -131,7 +131,7 @@ func (p *phase) report(name string, size, width int, duration time.Duration) {
 	if err != nil {
 		p.t.Fatal(err)
 	}
-	fmt.Printf("FLARE_BENCH %s\n", line)
+	fmt.Printf("WHISTLE_BENCH %s\n", line)
 }
 
 type publication struct {

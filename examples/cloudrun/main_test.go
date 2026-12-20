@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"cloud.google.com/go/auth"
-	"github.com/anaregdesign/flare/sdk"
+	"github.com/anaregdesign/whistle/sdk"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
@@ -47,7 +47,7 @@ func TestDispatch(t *testing.T) {
 				t.Fatal("unexpected Jobs API request")
 			}
 			var got, want any
-			const expected = `{"overrides":{"containerOverrides":[{"name":"worker","env":[{"name":"FLARE_PUBLICATION_ID","value":"pub-a"},{"name":"FLARE_SUBSCRIPTION","value":"reports"}]}]}}`
+			const expected = `{"overrides":{"containerOverrides":[{"name":"worker","env":[{"name":"WHISTLE_PUBLICATION_ID","value":"pub-a"},{"name":"WHISTLE_SUBSCRIPTION","value":"reports"}]}]}}`
 			if json.NewDecoder(r.Body).Decode(&got) != nil || json.Unmarshal([]byte(expected), &want) != nil || !reflect.DeepEqual(got, want) {
 				t.Fatalf("unsafe or incomplete override: %v", got)
 			}

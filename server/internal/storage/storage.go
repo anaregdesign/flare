@@ -1,5 +1,5 @@
 // Package storage defines the guarded persistence and transport operations
-// required by Flare. All keys are within one dedicated Hitch Keyspace.
+// required by Whistle. All keys are within one dedicated Hitch Keyspace.
 package storage
 
 import (

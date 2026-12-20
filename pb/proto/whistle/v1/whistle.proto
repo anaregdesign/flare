@@ -1,9 +1,9 @@
 syntax = "proto3";
 
-package flare.v1;
+package whistle.v1;
 
-// FlareService operates on Topics and subscriptions provisioned by the operator.
-service FlareService {
+// WhistleService operates on Topics and subscriptions provisioned by the operator.
+service WhistleService {
   // Publish durably accepts a message or recognizes a retry of the same bytes.
   rpc Publish(PublishRequest) returns (PublishResponse);
   // Pull waits for one message on a single subscription partition.

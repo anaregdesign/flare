@@ -52,7 +52,7 @@ func (f *fixture) serverDelta(before serverStats) serverStats {
 		Storage: map[string]operationStats{}, Mutations: map[string]uint64{},
 		StorageNonOK: map[string]uint64{}, Push: map[string]operationStats{},
 	}
-	for _, m := range families["flare_storage_operations_total"].GetMetric() {
+	for _, m := range families["whistle_storage_operations_total"].GetMetric() {
 		status := label(m, "result")
 		if status == "ok" {
 			continue
@@ -60,12 +60,12 @@ func (f *fixture) serverDelta(before serverStats) serverStats {
 		key := label(m, "source") + "." + label(m, "operation") + "." + status
 		f.counterDelta(m, key, before.StorageNonOK, result.StorageNonOK)
 	}
-	for _, m := range families["flare_push_duration_seconds"].GetMetric() {
+	for _, m := range families["whistle_push_duration_seconds"].GetMetric() {
 		// The fixture has one Push subscription.
 		key := label(m, "result")
 		f.histogramDelta(m, key, before.Push, result.Push)
 	}
-	for _, m := range families["flare_storage_mutations_total"].GetMetric() {
+	for _, m := range families["whistle_storage_mutations_total"].GetMetric() {
 		f.counterDelta(m, label(m, "source"), before.Mutations, result.Mutations)
 	}
 	counter := func(name string) float64 {
@@ -75,9 +75,9 @@ func (f *fixture) serverDelta(before serverStats) serverStats {
 		}
 		return samples[0].GetCounter().GetValue()
 	}
-	result.PullWaitSeconds = counter("flare_pull_wait_seconds_total") - before.PullWaitSeconds
-	result.PullWaits = uint64(counter("flare_pull_waits_total")) - before.PullWaits
-	for _, m := range families["flare_storage_operation_duration_seconds"].GetMetric() {
+	result.PullWaitSeconds = counter("whistle_pull_wait_seconds_total") - before.PullWaitSeconds
+	result.PullWaits = uint64(counter("whistle_pull_waits_total")) - before.PullWaits
+	for _, m := range families["whistle_storage_operation_duration_seconds"].GetMetric() {
 		source, op := label(m, "source"), label(m, "operation")
 		if source == "" || op == "" {
 			f.t.Fatal("missing storage labels")
