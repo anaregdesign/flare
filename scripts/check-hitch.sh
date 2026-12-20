@@ -45,6 +45,16 @@ if [[ -n ${FLARE_BENCH_N:-} ]]; then
     test_name=TestHitchBenchmark
     timeout=1h
     runner+=(-e "FLARE_BENCH_N=$FLARE_BENCH_N" -e "FLARE_BENCH_DLQ_PAIRS=${FLARE_BENCH_DLQ_PAIRS:-1}")
+    if [[ -n ${FLARE_BENCH_BACKLOG_PARTITIONS:-} ]]; then
+        case "$FLARE_BENCH_BACKLOG_PARTITIONS" in
+            1|4) ;;
+            *) echo 'FLARE_BENCH_BACKLOG_PARTITIONS must be 1 or 4' >&2; exit 1 ;;
+        esac
+        # Keep the mounted policy and all three voters identical, including
+        # both private Topics. Flare checks the digest on startup.
+        FLARE_FIXTURE_POLICY=$(sed "s/\"partitions\": 1/\"partitions\": $FLARE_BENCH_BACKLOG_PARTITIONS/g" deploy/compose/messaging.json)
+        runner+=(-e "FLARE_BENCH_BACKLOG_PARTITIONS=$FLARE_BENCH_BACKLOG_PARTITIONS")
+    fi
 fi
 if [[ -n ${FLARE_TEST_IMAGE:-} ]]; then
     compose+=(--file deploy/compose/image.yaml)

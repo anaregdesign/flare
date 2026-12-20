@@ -109,3 +109,6 @@ jobs:
         run: |
           docker build --tag "$FLARE_TEST_IMAGE" .
           scripts/check-hitch.sh
+          # Smoke-test workload correctness on fresh logs, without timing gates.
+          FLARE_BENCH_N=4 FLARE_BENCH_DLQ_PAIRS=0 scripts/check-hitch.sh
+          FLARE_BENCH_N=8 FLARE_BENCH_BACKLOG_PARTITIONS=4 scripts/check-hitch.sh
