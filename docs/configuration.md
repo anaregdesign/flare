@@ -37,9 +37,11 @@ deployed Server.
 
 ## Hitch bootstrap
 
-Flare uses the Hitch SDK in Direct mode. Provision a fresh dedicated
-Keyspace and a dedicated coordinator identity. Make all advertised Store
-origins reachable from Flare. Keep the coordinator key private to Flare.
+Flare uses the Hitch SDK in Direct mode. Follow the
+[Hitch Store v0.17.0 beta setup](https://github.com/anaregdesign/hitch/blob/v0.17.0/README.md)
+to provision a fresh cluster. Preserve any earlier deployment and its data.
+Give Flare a dedicated Keyspace and coordinator identity. Make all advertised
+Store origins reachable from Flare. Keep the coordinator key private to Flare.
 
 For coordinator URI SAN `hitch://coordinator/flare-prod` and Keyspace
 `flare`, include the following grant on **every Store**.
