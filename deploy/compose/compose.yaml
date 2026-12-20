@@ -1,6 +1,6 @@
 # Private, disposable integration cluster. Run scripts/check-hitch.sh.
-# Hitch Store v0.17.0 multi-platform image, also used to run static Go tests.
-x-image: &image ghcr.io/anaregdesign/hitch-store@sha256:9af1616d5a366f1915c548eb8eab54d7c9136f3f5b8c13456670278eee96f87b
+# Hitch Store v0.18.0 multi-platform image, also used to run static Go tests.
+x-image: &image ghcr.io/anaregdesign/hitch-store@sha256:b5c7e28621b8474c07fc6a3b83eb7316965931d77d5fef7037c778eb178956f8
 x-seeds: &seeds 1=https://store-1:8443,2=https://store-2:8443,3=https://store-3:8443
 x-store-env: &store-env
   HITCH_STORE_SEEDS: *seeds
