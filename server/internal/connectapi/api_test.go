@@ -16,6 +16,7 @@ import (
 	pb "github.com/anaregdesign/flare/pb/flare/v1"
 	pbconnect "github.com/anaregdesign/flare/pb/flare/v1/flarev1connect"
 	"github.com/anaregdesign/flare/server/internal/broker"
+	"github.com/anaregdesign/flare/server/internal/metrics"
 	"github.com/anaregdesign/flare/server/internal/storage"
 )
 
@@ -29,7 +30,7 @@ func TestProbes(t *testing.T) {
 			t.Error("unbounded readiness ping")
 		}
 		return failure
-	})
+	}, nil)
 	check := func(path string, want int) {
 		t.Helper()
 		w := httptest.NewRecorder()
@@ -59,7 +60,7 @@ func jsonRPC(path string, body io.Reader) *http.Request {
 }
 
 func TestEveryRPCRequiresCredentials(t *testing.T) {
-	h := Handler(&broker.Broker{}, nil)
+	h := Handler(&broker.Broker{}, nil, nil)
 	service := pb.File_flare_v1_flare_proto.Services().ByName("FlareService")
 	for i := range service.Methods().Len() {
 		path := "/" + string(service.FullName()) + "/" + string(service.Methods().Get(i).Name())
@@ -89,7 +90,7 @@ func TestCredentialPassedToBroker(t *testing.T) {
 	if err != nil || res.Msg.Id != "a" {
 		t.Fatalf("unexpected response %v, %v", res, err)
 	}
-	server := httptest.NewServer(Handler(&broker.Broker{}, nil))
+	server := httptest.NewServer(Handler(&broker.Broker{}, nil, nil))
 	defer server.Close()
 	client := pbconnect.NewFlareServiceClient(server.Client(), server.URL)
 	req.Msg.Message.Topic, req.Msg.Message.Data = "jobs", []byte("private")
@@ -126,7 +127,7 @@ func TestPublicErrorMapping(t *testing.T) {
 }
 
 func TestOversizedCompressedRequest(t *testing.T) {
-	server := httptest.NewServer(Handler(&broker.Broker{}, nil))
+	server := httptest.NewServer(Handler(&broker.Broker{}, nil, nil))
 	defer server.Close()
 	client := pbconnect.NewFlareServiceClient(server.Client(), server.URL, connect.WithSendGzip())
 	req := connect.NewRequest(&pb.PublishRequest{Message: &pb.Message{Data: make([]byte, 512<<10)}})
@@ -151,7 +152,7 @@ func (b *pausedBody) Read(p []byte) (int, error) {
 // Keep every Pull slot busy while checking admission for the other pools.
 // Stop before invoking a broker so concurrency is deterministic.
 func TestPullPressurePreservesSettlementAndOperatorAdmission(t *testing.T) {
-	h := Handler(&broker.Broker{}, nil)
+	h := Handler(&broker.Broker{}, nil, metrics.New("scrape"))
 	const polls = 32
 	entered := make(chan struct{}, polls)
 	release := make(chan struct{})
@@ -184,5 +185,76 @@ func TestPullPressurePreservesSettlementAndOperatorAdmission(t *testing.T) {
 		if w.Code != want {
 			t.Errorf("%s returned %d, want %d", path, w.Code, want)
 		}
+	}
+	body := scrape(t, h, "Bearer scrape")
+	for _, sample := range []string{
+		`flare_admission_capacity{pool="pull"} 32`,
+		`flare_admission_in_flight{pool="pull"} 32`,
+		`flare_admission_rejections_total{pool="pull"} 1`,
+		`flare_admission_rejections_total{pool="settlements"} 0`,
+	} {
+		if !strings.Contains(body, sample+"\n") {
+			t.Errorf("missing %s", sample)
+		}
+	}
+}
+
+func scrape(t *testing.T, h http.Handler, auth ...string) string {
+	t.Helper()
+	r := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	r.Header["Authorization"] = auth
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusOK {
+		t.Fatalf("scrape returned %d", w.Code)
+	}
+	return w.Body.String()
+}
+
+func TestMetricsAccessAndMethodLabels(t *testing.T) {
+	disabled := Handler(&broker.Broker{}, nil, metrics.New(""))
+	w := httptest.NewRecorder()
+	disabled.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("disabled scrape returned %d", w.Code)
+	}
+	const token = "scrape-credential"
+	const auth = "Bearer " + token
+	h := Handler(&broker.Broker{}, nil, metrics.New(token))
+	for _, headers := range [][]string{nil, {"Bearer publisher"}, {"Basic " + token}, {auth, auth}} {
+		r := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+		r.Header["Authorization"] = headers
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusUnauthorized || w.Body.Len() != 0 {
+			t.Fatalf("invalid scrape returned %d with %d bytes", w.Code, w.Body.Len())
+		}
+	}
+	service := pb.File_flare_v1_flare_proto.Services().ByName("FlareService")
+	for i := range service.Methods().Len() {
+		path := "/" + string(service.FullName()) + "/" + string(service.Methods().Get(i).Name())
+		h.ServeHTTP(httptest.NewRecorder(), jsonRPC(path, strings.NewReader("{}")))
+	}
+	h.ServeHTTP(httptest.NewRecorder(), jsonRPC("/flare.v1.FlareService/untrusted", strings.NewReader("{}")))
+	r := jsonRPC(pbconnect.FlareServicePublishProcedure, strings.NewReader(`{"message":{"topic":"untrusted","id":"untrusted","data":"eA=="}}`))
+	r.Header.Set("Authorization", auth)
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("scrape credential on Publish returned %d", w.Code)
+	}
+	body := scrape(t, h, auth)
+	if strings.Contains(body, token) || strings.Contains(body, "untrusted") {
+		t.Fatal("credential or user input in scrape")
+	}
+	for i := range service.Methods().Len() {
+		name := service.Methods().Get(i).Name()
+		if !strings.Contains(body, fmt.Sprintf(`flare_rpc_requests_total{code="unauthenticated",method="%s"} 1`, name)) {
+			t.Errorf("missing %s request count", name)
+		}
+	}
+	if !strings.Contains(body, `flare_rpc_requests_total{code="permission_denied",method="Publish"} 1`) ||
+		!strings.Contains(body, `flare_rpc_duration_seconds_count{method="Publish"} 2`) {
+		t.Error("missing Publish samples")
 	}
 }

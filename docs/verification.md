@@ -1,4 +1,4 @@
-# Verification of the Flare v0.0.0 design
+# Verification of the Flare design
 
 The [contract](specification.md) is modeled by five Lean 4.36.0 modules.
 Run from the repository root with the pinned Lean toolchain.
@@ -53,6 +53,8 @@ before publishing an image.
 | `go test -race ./...` | [Broker tests](../server/internal/broker) exercise concurrent reservations, ambiguous Apply outcomes, stale receipts, retry boundaries, competing operator actions, scope isolation and cleanup after history expiry. Time advances through an injected clock for the 7-day and 30-day boundaries. |
 | Buf lint, format and regeneration diff | Generated Go messages and Connect handlers match the [wire schema](../pb/proto/flare/v1/flare.proto). |
 | [Image integration](../scripts/check-hitch.sh) | A public SDK client talks to the actual Server with three Hitch voters, a loopback Push endpoint, a Server restart, autonomous lease expiry, multiple dead letters, redrive and discard. This runs separately from the unit tests. |
+| [Metrics](metrics.md) | Go tests check scrape authorization, label bounds, admission pressure, saved outcomes, Pull timing and queue freshness. Image integration parses the authenticated scrape. Sampling and latency are outside the Lean model. |
+| [API benchmarks](benchmarks.md) | CI exercises all broker scenarios once. The SDK performance run with three Hitch voters is opt-in. Timings depend on workload and environment. |
 | [Subscriber tests](../examples) | A local SMTP sink and simulated Jobs API check dispatch and error handling without sending real mail or running a cloud Job. |
 
 ## Assumptions and limits

@@ -24,8 +24,16 @@ func (b *Broker) sweep(ctx context.Context) {
 		}
 		rows, err := b.store.Scan(ctx, prefix+"/", "", 32)
 		if err != nil {
+			if b.metrics != nil && ctx.Err() == nil {
+				b.metrics.maintenanceFailures.WithLabelValues(prefix).Inc()
+			}
 			slog.Warn("maintenance scan unavailable", "index", prefix)
 			continue
+		}
+		if b.metrics != nil && prefix != "purge" {
+			if ts, ok := firstTimestamp(prefix, rows); ok {
+				b.metrics.oldestDue.WithLabelValues(prefix).Set(ts)
+			}
 		}
 		for _, row := range rows {
 			if ctx.Err() != nil {
@@ -35,6 +43,9 @@ func (b *Broker) sweep(ctx context.Context) {
 				break
 			}
 			if err = b.maintain(ctx, prefix, row); err != nil && !errors.Is(err, ErrStale) && !errors.Is(err, ErrMissing) && !errors.Is(err, storage.ErrConflict) {
+				if b.metrics != nil && ctx.Err() == nil {
+					b.metrics.maintenanceFailures.WithLabelValues(prefix).Inc()
+				}
 				slog.Warn("maintenance delayed", "index", prefix)
 			}
 		}

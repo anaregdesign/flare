@@ -137,14 +137,14 @@ func (m *memoryStore) Ack(_ context.Context, s storage.Scope, _ string, token []
 }
 
 type fixture struct {
-	t      *testing.T
+	t      testing.TB
 	ctx    context.Context
 	db     *memoryStore
 	b      *Broker
 	topics []Topic
 }
 
-func newFixture(t *testing.T, groups ...string) *fixture {
+func newFixture(t testing.TB, groups ...string) *fixture {
 	t.Helper()
 	if len(groups) == 0 {
 		groups = []string{"mail"}

@@ -1,7 +1,6 @@
-# Flare v0.0.0 external specification
+# Flare external specification
 
-The contract for [Issue #1](https://github.com/anaregdesign/flare/issues/1)
-covers the [Protobuf API](../pb/proto/flare/v1/flare.proto),
+This contract covers the [Protobuf API](../pb/proto/flare/v1/flare.proto),
 [Go SDK](../sdk), [Server](../server) and [deployment](configuration.md).
 
 ## 1. Service boundary
@@ -396,7 +395,21 @@ across retries and redrives. A reused producer ID alone is insufficient
 across windows. Keep a source outbox if an application change must reliably
 produce a publication. Flare cannot atomically commit SMTP or cloud effects.
 
-## 8. Subscriber examples and exit criteria
+## 8. Operational metrics
+
+A dedicated mounted bearer credential enables [Prometheus](metrics.md) on
+the API listener. Keep scrapes independent of RPC admission, transport
+cleanup and storage access. Sample shared progress with bounded work and
+report its observation time. Limit labels to configured resources, methods,
+pools, indexes and fixed result classes. Exclude message and operation IDs,
+tokens, payloads, URLs, consumer names and error text.
+
+Record RPC results separately from confirmed lifecycle changes. A saved
+settlement or operator response cannot add a second transition. Metrics
+are process-local observations. Durable state and history remain authoritative
+across crashes, sampling delays and lost replies.
+
+## 9. Subscriber examples and exit criteria
 
 A private [Cloud Run service](https://docs.cloud.google.com/run/docs/authenticating/service-to-service)
 can accept an authenticated Push and invoke the

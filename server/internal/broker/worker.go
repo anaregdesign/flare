@@ -22,6 +22,9 @@ func (b *Broker) signal(s storage.Scope) {
 
 func (b *Broker) Run(ctx context.Context) {
 	var workers sync.WaitGroup
+	if b.metrics != nil {
+		workers.Go(func() { b.sampleQueues(ctx) })
+	}
 	workers.Go(func() {
 		for ctx.Err() == nil {
 			b.sweep(ctx)
@@ -44,6 +47,9 @@ func (b *Broker) Run(ctx context.Context) {
 				if err == nil {
 					delay = 250 * time.Millisecond
 					continue
+				}
+				if b.metrics != nil {
+					b.metrics.workerRetries.WithLabelValues(b.scopeLabels(scope)...).Inc()
 				}
 				// Never log a storage or transport error with embedded message material.
 				slog.Warn("retrying transport", "topic", scope.Topic, "group", scope.Group, "partition", scope.Partition, "delay", delay)
@@ -69,10 +75,7 @@ func (b *Broker) process(ctx context.Context, s storage.Scope, owner string) err
 		return err
 	}
 	r := b.routes[s.Group]
-	l := normal
-	if s.Topic == r.retry {
-		l = redrive
-	}
+	l := r.laneFor(s)
 	for !done {
 		c, err := cursorFor(b.transaction(ctx), s)
 		if err != nil {
@@ -125,16 +128,20 @@ func (b *Broker) send(ctx context.Context, r route, res *reservation) error {
 		return ErrStale
 	}
 	sendCtx, cancel := context.WithTimeout(ctx, time.Duration(remaining)*time.Millisecond)
+	started := time.Now()
 	status, sendErr := r.push.Send(sendCtx, body)
 	cancel()
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
 	o := outcome{receipt: res.receipt, nonce: res.nonce, status: uint32(status)}
 	if status == 0 || sendErr != nil && status >= 200 && status < 300 {
 		o.reason = pb.Reason_REASON_TRANSPORT_UNKNOWN
 	} else if status < 200 || status >= 300 {
 		o.reason = pb.Reason_REASON_HTTP_REJECTED
+	}
+	if b.metrics != nil {
+		b.metrics.observePush(r.group, status, o.reason, time.Since(started))
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
 	_, err = b.settle(ctx, r, o)
 	return err

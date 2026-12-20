@@ -94,14 +94,15 @@ type manifest struct {
 	SigningKey, Incarnation, Topology []byte
 }
 type Broker struct {
-	store  storage.Store
-	routes map[string]route
-	topics map[string][]string
-	grants map[[32]byte]access
-	scopes []storage.Scope
-	meta   manifest
-	now    func() int64
-	wake   map[storage.Scope]chan struct{}
+	metrics *brokerMetrics
+	store   storage.Store
+	routes  map[string]route
+	topics  map[string][]string
+	grants  map[[32]byte]access
+	scopes  []storage.Scope
+	meta    manifest
+	now     func() int64
+	wake    map[storage.Scope]chan struct{}
 }
 
 func (b *Broker) grant(token string, a access) error {

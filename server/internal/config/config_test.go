@@ -92,10 +92,12 @@ const (
 
 func TestLoad(t *testing.T) {
 	cert, key := identity(t, "hitch://coordinator/"+coordinatorName)
+	topics := settings(t)
 	env := map[string]string{
-		"FLARE_HITCH_SEEDS":   "1=https://one:8443,2=https://two:8443,3=https://three:8443",
-		"FLARE_HITCH_CA_FILE": cert, "FLARE_HITCH_CERT_FILE": cert, "FLARE_HITCH_KEY_FILE": key,
-		"FLARE_HITCH_POLICY_FILE": policyPath, "FLARE_TOPICS": encode(t, settings(t)),
+		"FLARE_METRICS_TOKEN_FILE": "",
+		"FLARE_HITCH_SEEDS":        "1=https://one:8443,2=https://two:8443,3=https://three:8443",
+		"FLARE_HITCH_CA_FILE":      cert, "FLARE_HITCH_CERT_FILE": cert, "FLARE_HITCH_KEY_FILE": key,
+		"FLARE_HITCH_POLICY_FILE": policyPath, "FLARE_TOPICS": encode(t, topics),
 		"FLARE_HITCH_KEYSPACE": "", "FLARE_LISTEN_ADDR": "",
 		"FLARE_TLS_CERT_FILE": "", "FLARE_TLS_KEY_FILE": "",
 	}
@@ -111,7 +113,7 @@ func TestLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	if c.Address != "127.0.0.1:8080" || c.Keyspace != "flare" || len(c.Topics) != 1 || len(c.Topics[0].Subscriptions) != 2 {
+	if c.MetricsToken != "" || c.Address != "127.0.0.1:8080" || c.Keyspace != "flare" || len(c.Topics) != 1 || len(c.Topics[0].Subscriptions) != 2 {
 		t.Fatal("unexpected defaults or routes")
 	}
 	pull, push := c.Topics[0].Subscriptions[0], c.Topics[0].Subscriptions[1]
@@ -132,6 +134,18 @@ func TestLoad(t *testing.T) {
 			}
 		})
 	}
+	t.Run("scrape credentials", func(t *testing.T) {
+		for _, path := range []string{t.TempDir() + "/missing", write(t, []byte("short")), topics[0].PublishTokenFile, topics[0].Subscriptions[1].Push.TokenFile} {
+			t.Setenv("FLARE_METRICS_TOKEN_FILE", path)
+			if _, err := Load(); err == nil {
+				t.Fatal("accepted missing, malformed or reused scrape credential")
+			}
+		}
+		t.Setenv("FLARE_METRICS_TOKEN_FILE", tokenFile(t))
+		if got, err := Load(); err != nil || got.MetricsToken == "" {
+			t.Fatalf("loading scrape credential failed: %v", err)
+		}
+	})
 	t.Setenv("FLARE_LISTEN_ADDR", ":8080")
 	t.Setenv("FLARE_TLS_CERT_FILE", cert)
 	t.Setenv("FLARE_TLS_KEY_FILE", key)
