@@ -6,7 +6,6 @@ import (
 	"maps"
 	"slices"
 
-	"connectrpc.com/connect"
 	"github.com/anaregdesign/flare/server/internal/storage"
 	"github.com/anaregdesign/hitch/sdk"
 )
@@ -103,6 +102,5 @@ func (s *Store) Apply(ctx context.Context, change storage.Change) error {
 
 func uncertain(err error) bool {
 	return errors.Is(err, sdk.ErrUnknownCommit) || errors.Is(err, sdk.ErrOperationExpired) ||
-		errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) ||
-		connect.CodeOf(err) == connect.CodeDeadlineExceeded || connect.CodeOf(err) == connect.CodeCanceled
+		errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)
 }

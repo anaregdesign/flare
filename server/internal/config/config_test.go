@@ -106,7 +106,7 @@ func TestLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	client, err := sdk.NewClient(c.Hitch)
+	client, err := sdk.NewDirectClient(c.Hitch)
 	if err != nil {
 		t.Fatal(err)
 	}

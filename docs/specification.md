@@ -28,8 +28,10 @@ has at most one active attempt per partition. Append order holds within
 each lane and partition. There is no ordering guarantee across them or by
 publisher wall time. An explicit redrive is new work on its own lane.
 
-Provision the routing table before traffic. Use Hitch Store v0.16.0 and
-SDK v0.13.0, fixed partitions, unfiltered protected bootstrap Groups and
+Provision the routing table before traffic. Use the [Hitch Store image](../deploy/compose/compose.yaml)
+and [SDK module](../go.mod) pinned for this release. Grant the Flare
+coordinator its [dedicated Keyspace](configuration.md#hitch-bootstrap) on
+every Store. Use fixed partitions, unfiltered protected bootstrap Groups and
 `retain_until_ack`. Use a unique private Topic per Subscription, with the
 same partition count as its source. A requeued event can hash to a different
 partition. Use disjoint names and operator-managed grants. Reject aliases,
@@ -42,7 +44,7 @@ Pin the deployment history. A restore or topology migration requires a
 coordinated stop, a new history namespace for new IDs, fencing of old
 receipts and reconciliation of outstanding obligations and external effects.
 
-[Hitch policy limits](https://github.com/anaregdesign/hitch/blob/v0.16.0/store/internal/messaging/policy.go)
+[Hitch policy limits](https://github.com/anaregdesign/hitch/blob/v0.17.0/store/internal/messaging/policy.go)
 apply to the whole cluster. Count other workloads, original Topics and
 private Topics together against 64 Topics. A Topic supports at most 128
 bootstrap Groups and 256 partitions. Each partition has at most 1,572,864
@@ -277,7 +279,7 @@ or in a redrive cycle. Treating all retired offsets as successes would be wrong.
 | Redrive committed before relay | The protected publication obligation and queued row survive. Recover by operation ID. |
 | GC races with an old worker | Require observed state and prefix. Reject stale writes. A removed row never reopens from an old transport replay. |
 
-Hitch's [native quarantine](https://github.com/anaregdesign/hitch/blob/v0.16.0/docs/design/subscriptions.md)
+Hitch's [native quarantine](https://github.com/anaregdesign/hitch/blob/v0.17.0/docs/design/subscriptions.md)
 holds a single failure per Group partition. A second poison event can block
 the head. AckWithEffects requires anchor-shard locality and forbids a new
 Publication. Flare uses multiple durable DLQ records, guarded ordinary Apply

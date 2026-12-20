@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"testing"
 
-	"connectrpc.com/connect"
 	"github.com/anaregdesign/flare/server/internal/storage"
 	"github.com/anaregdesign/hitch/sdk"
 	"google.golang.org/protobuf/proto"
@@ -73,7 +72,7 @@ func TestApplyReconcilesExactOperation(t *testing.T) {
 	applied := &sdk.ApplyResponse{Result: &sdk.ApplyResponse_Applied{Applied: &sdk.Applied{}}}
 	rejected := &sdk.ApplyResponse{Result: &sdk.ApplyResponse_ConditionFailed{ConditionFailed: &sdk.ConditionFailed{CheckIndex: 1}}}
 	bad := &sdk.ApplyResponse{Result: &sdk.ApplyResponse_ConditionFailed{ConditionFailed: &sdk.ConditionFailed{CheckIndex: 7}}}
-	full := connect.NewError(connect.CodeResourceExhausted, errors.New("no capacity"))
+	full := errors.Join(errors.New("no capacity"), sdk.ErrResourceExhausted)
 	for _, tc := range []struct {
 		name      string
 		result    *sdk.ApplyResponse
@@ -92,6 +91,7 @@ func TestApplyReconcilesExactOperation(t *testing.T) {
 		{"lost reply expired", nil, sdk.ErrUnknownCommit, nil, sdk.ErrOperationExpired, 1, storage.ErrUnknown},
 		{"no lookup evidence", nil, sdk.ErrUnknownCommit, nil, nil, 1, storage.ErrUnknown},
 		{"timeout", nil, context.DeadlineExceeded, nil, context.DeadlineExceeded, 1, storage.ErrUnknown},
+		{"canceled", nil, context.Canceled, nil, context.Canceled, 1, storage.ErrUnknown},
 		{"expired", nil, sdk.ErrOperationExpired, nil, sdk.ErrOperationExpired, 1, storage.ErrUnknown},
 		{"lookup at capacity", nil, sdk.ErrUnknownCommit, nil, full, 1, storage.ErrUnknown},
 		{"malformed reply", bad, nil, applied, nil, 1, nil},
@@ -134,7 +134,7 @@ func TestRejectInvalidTransactionsBeforeDispatch(t *testing.T) {
 			}
 		})
 	}
-	space := &writeSpace{prepareErr: connect.NewError(connect.CodeResourceExhausted, errors.New("too large"))}
+	space := &writeSpace{prepareErr: sdk.ErrResourceExhausted}
 	store := Store{space: space}
 	if err := store.Apply(t.Context(), guarded()); !errors.Is(err, storage.ErrFull) || space.applies != 0 {
 		t.Fatalf("invalid PrepareApply = %v, calls %+v", err, space)

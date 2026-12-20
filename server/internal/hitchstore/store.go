@@ -10,7 +10,6 @@ import (
 	"strings"
 	"sync"
 
-	"connectrpc.com/connect"
 	"github.com/anaregdesign/flare/server/internal/storage"
 	"github.com/anaregdesign/hitch/sdk"
 )
@@ -50,7 +49,7 @@ func storageError(err error) error {
 	switch {
 	case errors.Is(err, sdk.ErrTransactionConflict):
 		return storage.ErrConflict
-	case connect.CodeOf(err) == connect.CodeResourceExhausted:
+	case errors.Is(err, sdk.ErrResourceExhausted):
 		return storage.ErrFull
 	default:
 		return err

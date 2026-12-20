@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"connectrpc.com/connect"
 	"github.com/anaregdesign/flare/server/internal/storage"
 	"github.com/anaregdesign/hitch/sdk"
 	"google.golang.org/protobuf/proto"
@@ -122,7 +121,7 @@ func TestScanBounds(t *testing.T) {
 }
 
 func TestScanCapacityError(t *testing.T) {
-	space := &readSpace{pages: []*sdk.ScanResponse{nil}, err: connect.NewError(connect.CodeResourceExhausted, errors.New("scan limit"))}
+	space := &readSpace{pages: []*sdk.ScanResponse{nil}, err: sdk.ErrResourceExhausted}
 	store := Store{space: space}
 	if _, err := store.Scan(t.Context(), "a", "", 1); !errors.Is(err, storage.ErrFull) {
 		t.Fatalf("Scan = %v", err)

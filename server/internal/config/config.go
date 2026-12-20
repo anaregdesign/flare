@@ -21,7 +21,7 @@ import (
 
 type Config struct {
 	Address, Cert, Key, Keyspace string
-	Hitch                        sdk.Config
+	Hitch                        sdk.DirectConfig
 	PolicyDigest                 [sha256.Size]byte
 	Topics                       []broker.Topic
 }
