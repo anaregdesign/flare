@@ -53,6 +53,7 @@ type Operator struct {
 }
 type Topic struct {
 	Name, PublishToken string
+	TickInterval       time.Duration
 	Subscriptions      []Subscription
 }
 type Subscription struct {
@@ -85,6 +86,7 @@ func (r route) check(l pb.Lane, p uint32) error {
 type access struct {
 	publisher, group, operator string
 	consume, payload, discard  bool
+	tickInterval               time.Duration // Only the source publisher can own the reserved tick namespace.
 }
 
 func (a access) canRead(r route) bool { return a.publisher == r.topic || a.group == r.group }
@@ -131,7 +133,10 @@ func New(ctx context.Context, store storage.Store, topics []Topic) (*Broker, err
 			return nil, errors.New("invalid Topic configuration")
 		}
 		seen[t.Name] = true
-		if err := b.grant(t.PublishToken, access{publisher: t.Name}); err != nil {
+		if t.TickInterval != 0 && !ValidTickInterval(t.TickInterval) {
+			return nil, errors.New("invalid tick interval")
+		}
+		if err := b.grant(t.PublishToken, access{publisher: t.Name, tickInterval: t.TickInterval}); err != nil {
 			return nil, err
 		}
 		for _, s := range t.Subscriptions {

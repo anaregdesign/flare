@@ -50,7 +50,7 @@ consecutive samples with lag can refer to different offsets. Confirm whether
 | `whistle_storage_mutations_total` | `source` | Keys put or deleted in confirmed successful Apply calls. |
 
 Method names come from generated handlers. A source is an RPC method or
-`background` for bootstrap, sampling, maintenance and transport workers.
+`background` for bootstrap, sampling, periodic publications, maintenance and transport workers.
 A storage operation measures one call at the [Store boundary](../server/internal/storage/storage.go).
 An Apply may include reconciliation. Receive includes idle time. These totals
 cannot establish disk I/O or count internal Hitch requests. Failed decoding,

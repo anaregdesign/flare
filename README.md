@@ -23,6 +23,11 @@ or retry independently.
 | [Pull](#pull-from-a-worker) | A worker requests work when ready. It needs no inbound endpoint. | `Ack` with the Receipt | `Nack` or lease expiry |
 | [Push](#receive-a-push-over-https) | A service exposes an HTTPS endpoint for Whistle to call. | HTTP 2xx | Non-2xx or timeout |
 
+To wake a receiver even when application traffic stops, enable
+[periodic ticks](docs/configuration.md#periodic-ticks) on a dedicated Topic.
+The receiver can then scan its own durable outbox for due work. This option
+requires a Server built from this checkout and is absent from v0.2.0.
+
 To run a subscriber locally, follow the [mail example](examples/mail/README.md)
 with a Whistle Server and a local SMTP test sink. To test both modes without
 setting up a cluster yourself, run the Docker test below.

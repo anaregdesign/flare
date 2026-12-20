@@ -47,10 +47,18 @@ func enqueue(tx *transaction, topic, key string, envelope *pb.Delivery) error {
 
 func (b *Broker) Publish(ctx context.Context, token string, req *pb.PublishRequest) (*pb.PublishResponse, error) {
 	m := req.GetMessage()
+	grant := b.auth(token)
+	if grant.reservedTick(m) {
+		return nil, ErrInvalid
+	}
+	return b.publish(ctx, grant, m)
+}
+
+func (b *Broker) publish(ctx context.Context, grant access, m *pb.Message) (*pb.PublishResponse, error) {
 	if !validMessage(m) {
 		return nil, ErrInvalid
 	}
-	if b.auth(token).publisher != m.Topic {
+	if grant.publisher != m.Topic {
 		return nil, ErrDenied
 	}
 	payload, err := wire.Marshal(m)

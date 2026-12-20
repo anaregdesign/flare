@@ -199,6 +199,45 @@ token per file, 32–4096 bytes after trimming whitespace, using
 `[A-Za-z0-9._~+/-]+=*`. Keep token values out of environment variables,
 images and source control. Whistle rejects repeated values.
 
+## Periodic ticks
+
+For a receiver that periodically checks for outstanding work, add
+`"tick_interval": "1m"` beside `"name"` in a source Topic in `WHISTLE_TOPICS`.
+Use a Go duration representing whole seconds from `1s` through `24h`. Omit
+the field to disable ticks. Empty strings, null and zero are invalid.
+Apply the same interval to all replicas. A change in interval changes
+the producer ID, so overlapping configurations can both produce messages.
+Enabling the option on an existing Topic preserves its topology. Reserve
+the `whistle.tick.v1/` ID prefix before enabling it.
+
+Each replica tries to publish for the current UTC interval at startup and
+at boundaries aligned to the Unix epoch. A one-minute tick for 2026-01-01
+00:00 UTC has these fields after decoding the Delivery's Message data.
+
+| Field | Value |
+| --- | --- |
+| `id` | `whistle.tick.v1/60/1767225600` |
+| `type`, `source` | `whistle.tick.v1`, `whistle` |
+| `content_type` | `application/json` |
+| `data` | `{"interval_seconds":60,"slot_start_ms":1767225600000}` |
+
+Use a dedicated source Topic with a single Push Subscription to isolate
+reconciliation from slow deliveries. Every Subscription on the Topic gets
+all admitted ticks. Authenticate Push and check the Topic and Subscription
+before decoding application work. The receiver should read its current
+durable state, process a bounded batch and save progress before returning
+2xx. Use the receiver's trusted clock for eligibility. A tick can arrive
+late, repeat or be skipped. After downtime Whistle skips missed timer slots.
+Already admitted publications still follow the usual retry and DLQ rules.
+
+Choose the slowest interval that meets the recovery target. At one minute
+the Topic can add 1,440 publications a day even when idle. At one second
+it can add 86,400 a day, with seven days of deduplication state and 30 days
+of resolved history per Subscription. Unresolved DLQ entries persist.
+Monitor [publication failures and backlog](broker-metrics.md). See the
+[periodic publication contract](specification.md#periodic-publication)
+for guarantees and limits.
+
 ## Push authentication
 
 For HTTPS, choose either the receiver's `token_file` above or a Google ID

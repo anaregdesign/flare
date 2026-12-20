@@ -2,6 +2,8 @@ package integration
 
 import (
 	"bytes"
+	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -114,6 +116,43 @@ func TestHitch(t *testing.T) {
 	if len(f.pushes("first")) != 2 || len(f.pushes("second")) != 1 || len(f.pushes("third")) != 1 {
 		t.Fatal("redrive leaked to the other subscription or a settled Push was replayed")
 	}
+
+	t.Log("enable periodic ticks and observe authenticated Push and Pull without a publisher")
+	f.stop()
+	for i, env := range f.env {
+		if strings.HasPrefix(env, "WHISTLE_TOPICS=") {
+			f.env[i] = strings.Replace(env, `"name":"jobs"`, `"name":"jobs","tick_interval":"2s"`, 1)
+		}
+	}
+	start := time.Now().Truncate(2 * time.Second).UnixMilli()
+	f.start()
+	var previous int64
+	for range 2 {
+		// After a restart the previous native assignment can outlive a
+		// single long poll, even while new publications are accepted.
+		p := f.receiveNext(sdk.LaneNormal, 1)
+		m := p.Delivery.Message
+		var tick struct {
+			Interval int64 `json:"interval_seconds"`
+			Slot     int64 `json:"slot_start_ms"`
+		}
+		if m.Topic != "jobs" || m.Source != "whistle" || m.Type != "whistle.tick.v1" || m.ContentType != "application/json" ||
+			json.Unmarshal(m.Data, &tick) != nil || tick.Interval != 2 || tick.Slot%2000 != 0 ||
+			tick.Slot < start || tick.Slot > time.Now().UnixMilli() || tick.Slot == previous ||
+			m.Id != fmt.Sprintf("whistle.tick.v1/2/%d", tick.Slot/1000) {
+			t.Fatalf("invalid periodic tick: %v", m)
+		}
+		previous = tick.Slot
+		f.confirm(p)
+		deadline := time.Now().Add(45 * time.Second)
+		for len(f.pushes(m.Id)) == 0 && time.Now().Before(deadline) {
+			time.Sleep(100 * time.Millisecond)
+		}
+		calls := f.pushes(m.Id)
+		if len(calls) == 0 || calls[0].PublicationId != p.Delivery.PublicationId || !proto.Equal(calls[0].Message, m) {
+			t.Fatalf("missing or mismatched periodic Push for %s", m.Id)
+		}
+	}
 }
 
 func expectCode(t *testing.T, err error, want connect.Code) {
@@ -150,6 +189,15 @@ func (f *fixture) waitSettled(sub string, lane sdk.Lane, offset uint64) {
 
 func (f *fixture) receive(lane sdk.Lane, id string, attempt uint32) *sdk.PullResponse {
 	f.t.Helper()
+	p := f.receiveNext(lane, attempt)
+	if p.Delivery.PublicationId != id {
+		f.t.Fatalf("unexpected Pull publication %s, want %s", p.Delivery.PublicationId, id)
+	}
+	return p
+}
+
+func (f *fixture) receiveNext(lane sdk.Lane, attempt uint32) *sdk.PullResponse {
+	f.t.Helper()
 	for range 3 {
 		p, err := f.pull.Pull(f.t.Context(), "pull", lane, 0, "worker")
 		// Hitch may explicitly decline admission under persistence pressure.
@@ -165,7 +213,7 @@ func (f *fixture) receive(lane sdk.Lane, id string, attempt uint32) *sdk.PullRes
 		if p.Delivery == nil {
 			continue
 		}
-		if p.Delivery.PublicationId != id || p.Delivery.Attempt != attempt || p.Delivery.Deadline <= time.Now().UnixMilli() {
+		if p.Delivery.PublicationId == "" || p.Delivery.Attempt != attempt || p.Delivery.Deadline <= time.Now().UnixMilli() {
 			f.t.Fatalf("unexpected Pull reservation for %s attempt %d", p.Delivery.PublicationId, p.Delivery.Attempt)
 		}
 		return p
