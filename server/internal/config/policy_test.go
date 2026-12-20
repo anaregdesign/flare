@@ -40,7 +40,7 @@ func TestManifestDigestMatchesHitch(t *testing.T) {
 		 "retention_bytes":1024,"retention_millis":500,"retain_until_ack":false,
 		 "protected_groups":["b","a"],"cdc":{"end":"Yg==","start":"YQ=="}}
 	]`
-	// Hitch Store v0.16.0 marshals the complete array after sorting protection
+	// Hitch Store marshals the complete array after sorting protection
 	// sets. Missing publishers remain null and retention_millis defaults to 0.
 	const canonical = `[{"keyspace":"flare","id":"jobs","partitions":1,"publishers":["broker"],` +
 		`"groups":{"pull":["broker"]},"retention_bytes":524288,"retention_millis":0,"retain_until_ack":true},` +

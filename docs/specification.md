@@ -28,8 +28,10 @@ has at most one active attempt per partition. Append order holds within
 each lane and partition. There is no ordering guarantee across them or by
 publisher wall time. An explicit redrive is new work on its own lane.
 
-Provision the routing table before traffic. Use Hitch Store v0.16.0 and
-SDK v0.13.0, fixed partitions, unfiltered protected bootstrap Groups and
+Provision the routing table before traffic. Use the [Hitch Store image](../deploy/compose/compose.yaml)
+and [SDK module](../go.mod) pinned for this release. Grant the Flare
+coordinator its [dedicated Keyspace](configuration.md#hitch-bootstrap) on
+every Store. Use fixed partitions, unfiltered protected bootstrap Groups and
 `retain_until_ack`. Use a unique private Topic per Subscription, with the
 same partition count as its source. A requeued event can hash to a different
 partition. Use disjoint names and operator-managed grants. Reject aliases,

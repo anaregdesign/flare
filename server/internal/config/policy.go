@@ -15,7 +15,7 @@ import (
 	"github.com/anaregdesign/hitch/sdk"
 )
 
-// Keep field order, types and tags in sync with Hitch Store v0.16.0's
+// Keep field order, types and tags in sync with Hitch Store's
 // messaging.Topic. The JSON encoding determines Inspect.PolicyDigest.
 type policyTopic struct {
 	Keyspace        string              `json:"keyspace"`

@@ -37,7 +37,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	client, err := sdk.NewClient(c.Hitch)
+	client, err := sdk.NewDirectClient(c.Hitch)
 	if err != nil {
 		return err
 	}

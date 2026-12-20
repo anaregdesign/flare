@@ -15,7 +15,7 @@ scripts/check-hitch.sh
 ```
 
 The [script](../scripts/check-hitch.sh) creates a private network, temporary
-mTLS credentials and three digest-pinned Hitch v0.16.0 voters. It runs
+mTLS credentials and three [digest-pinned Hitch voters](../deploy/compose/compose.yaml). It runs
 [TestHitch](../server/integration/hitch_test.go) with the public SDK and
 the real Server binary. The [test policy](../deploy/compose/messaging.json)
 has two independent Groups, `pull` and `push`, on `jobs`. The test exercises
@@ -37,12 +37,20 @@ deployed Server.
 
 ## Hitch bootstrap
 
-For a deployment, provision [Hitch Store v0.16.0](https://github.com/anaregdesign/hitch/blob/v0.16.0/docs/configuration.md)
-with a fresh dedicated Keyspace and a dedicated coordinator identity. All
-advertised Store origins must be reachable from Flare. The example below
-uses coordinator URI SAN `hitch://coordinator/flare-prod` and Keyspace
-`flare`. Restrict access to the coordinator key. A Keyspace is a logical
-namespace, and other writers must stay out of Flare's records and Groups.
+Flare uses the Hitch SDK in Direct mode. Provision a fresh dedicated
+Keyspace and a dedicated coordinator identity. Make all advertised Store
+origins reachable from Flare. Keep the coordinator key private to Flare.
+
+For coordinator URI SAN `hitch://coordinator/flare-prod` and Keyspace
+`flare`, include the following grant on **every Store**.
+
+```sh
+HITCH_STORE_KEYSPACE_GRANTS=coordinator/flare-prod=flare
+```
+
+On a shared cluster, include this entry in the comma-separated grants.
+Keep other writers out of Flare's Keyspace. The Keyspace grant and the
+Topic and Group grants below are all required.
 
 This configuration delivers **every** publication on `jobs` to two
 Subscriptions. The `mail` Pull worker sends email. The `audit` Push receiver
@@ -97,7 +105,7 @@ policy digest.
   This example uses three Topics and four combinations.
 - Flare computes the [bootstrap policy digest](../server/internal/config/policy.go)
   and [checks each managed Group and partition](../server/internal/hitchstore/messaging.go).
-  Startup fails if Hitch v0.16.0 reports a different `Inspect.PolicyDigest`.
+  Startup fails if Hitch reports a different `Inspect.PolicyDigest`.
   Flare also checks the live Group grants and protection settings. Leave the
   bootstrap Groups unfiltered and unmanaged. Do not seek their cursors or
   run independent native consumers.
