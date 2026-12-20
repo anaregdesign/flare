@@ -50,7 +50,8 @@ before publishing an image.
 
 | Check | Evidence |
 | --- | --- |
-| `go test -race ./...` | [Broker tests](../server/internal/broker) exercise concurrent reservations, ambiguous Apply outcomes, stale receipts, retry boundaries, competing operator actions, scope isolation and cleanup after history expiry. Time advances through an injected clock for the 7-day and 30-day boundaries. |
+| `go test -race ./...` | [Broker tests](../server/internal/broker) exercise concurrent reservations, ambiguous Apply outcomes, stale receipts, retry boundaries, competing operator actions, scope isolation and cleanup after history expiry. Time advances through an injected clock for the 7-day and 30-day boundaries. Virtual time also covers local bind notifications, remote progress, interrupted waits and retry scheduling. |
+| Query tests | [GetEvent tests](../server/internal/broker/query_test.go) interleave descriptor reads with expiry and binding. [History page tests](../server/internal/broker/history_page_test.go) compare the chosen prefix with full Protobuf serialization at length and token boundaries. |
 | Buf lint, format and regeneration diff | Generated Go messages and Connect handlers match the [wire schema](../pb/proto/flare/v1/flare.proto). |
 | [Image integration](../scripts/check-hitch.sh) | A public SDK client talks to the actual Server with three Hitch voters, a loopback Push endpoint, a Server restart, autonomous lease expiry, multiple dead letters, redrive and discard. This runs separately from the unit tests. |
 | [Metrics](metrics.md) | Go tests check scrape authorization, label bounds, admission pressure, saved outcomes, Pull timing and queue freshness. Image integration parses the authenticated scrape. Sampling and latency are outside the Lean model. |

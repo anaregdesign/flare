@@ -240,3 +240,23 @@ func (f *fixture) history(id string) []*pb.HistoryRecord {
 func eventByID(id string) *pb.GetEventRequest {
 	return &pb.GetEventRequest{Lookup: &pb.GetEventRequest_PublicationId{PublicationId: id}}
 }
+
+// Interleave a second operation just after a particular read. Used only by
+// single-threaded tests. Nested reads must bypass the hook.
+type afterRead struct {
+	storage.Store
+	key  string
+	run  func()
+	keys []string
+}
+
+func (s *afterRead) Get(ctx context.Context, key string) (storage.Record, error) {
+	s.keys = append(s.keys, key)
+	row, err := s.Store.Get(ctx, key)
+	if key == s.key && s.run != nil {
+		run := s.run
+		s.run = nil
+		run()
+	}
+	return row, err
+}
