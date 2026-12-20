@@ -28,7 +28,7 @@ func match(t *testing.T, list []topic, manifestTopics []policyTopic) error {
 	if err != nil {
 		return err
 	}
-	_, err = routes(encode(t, list), policy.topics, coordinatorName)
+	_, err = routes(encode(t, list), policy.topics, coordinatorName, make(credentials))
 	return err
 }
 

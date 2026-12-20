@@ -104,6 +104,9 @@ func (b *Broker) Publish(ctx context.Context, token string, req *pb.PublishReque
 	if err != nil {
 		return nil, err
 	}
+	if b.metrics != nil {
+		b.metrics.observePublication(m.Topic, result.Duplicate, conflict)
+	}
 	if conflict {
 		return nil, ErrUsed
 	}

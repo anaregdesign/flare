@@ -127,3 +127,9 @@ The [release workflow](.github/workflows/release.yml) checks the tag
 on main, tests a fresh Go consumer and verifies the Linux amd64 and arm64
 image index. It exercises the published image on the runner before creating
 the GitHub Release.
+
+## Monitoring and benchmarks
+
+Enable [Prometheus metrics](docs/metrics.md) with a dedicated scrape token.
+Use the [API benchmarks](docs/benchmarks.md) to compare broker costs and
+SDK latency with three disposable Hitch Stores.

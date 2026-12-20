@@ -22,7 +22,11 @@ func (b *Broker) GetProgress(ctx context.Context, token string, req *pb.GetProgr
 	if err := r.check(req.Lane, req.Partition); err != nil {
 		return nil, err
 	}
-	s := r.lane(req.Lane, req.Partition)
+	return b.progress(ctx, r, req.Lane, req.Partition)
+}
+
+func (b *Broker) progress(ctx context.Context, r route, lane pb.Lane, partition uint32) (*pb.GetProgressResponse, error) {
+	s := r.lane(lane, partition)
 	for range 4 {
 		tx := b.transaction(ctx)
 		c, err := cursorFor(tx, s)
@@ -55,7 +59,7 @@ func (b *Broker) GetProgress(ctx context.Context, token string, req *pb.GetProgr
 		if info.Next > c.Next || c.Next > info.End || c.Next-info.Next > 1 {
 			return nil, errInvariant
 		}
-		p := &pb.GetProgressResponse{Topic: r.topic, Subscription: r.group, Lane: req.Lane, Partition: req.Partition, Partitions: r.partitions, HitchNext: info.Next, SettledNext: c.Next, EndOffset: info.End, OldestAgeMillis: info.OldestAgeMillis, CleanupLag: c.Next - info.Next, Backlog: info.End - c.Next}
+		p := &pb.GetProgressResponse{Topic: r.topic, Subscription: r.group, Lane: lane, Partition: partition, Partitions: r.partitions, HitchNext: info.Next, SettledNext: c.Next, EndOffset: info.End, OldestAgeMillis: info.OldestAgeMillis, CleanupLag: c.Next - info.Next, Backlog: info.End - c.Next}
 		if life != nil {
 			p.RetryAt = life.Due
 			if life.State == active {

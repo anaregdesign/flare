@@ -12,14 +12,16 @@ import (
 	pb "github.com/anaregdesign/flare/pb/flare/v1"
 	pbconnect "github.com/anaregdesign/flare/pb/flare/v1/flarev1connect"
 	"github.com/anaregdesign/flare/server/internal/broker"
+	"github.com/anaregdesign/flare/server/internal/metrics"
 	"github.com/anaregdesign/flare/server/internal/storage"
+	"github.com/prometheus/client_golang/prometheus"
 )
 
 type api struct {
 	broker *broker.Broker
 }
 
-func Handler(b *broker.Broker, ping func(context.Context) error) http.Handler {
+func Handler(b *broker.Broker, ping func(context.Context) error, m *metrics.Metrics) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /livez", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
@@ -31,23 +33,43 @@ func Handler(b *broker.Broker, ping func(context.Context) error) http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-	prefix, service := pbconnect.NewFlareServiceHandler(&api{b}, connect.WithReadMaxBytes(512<<10), connect.WithSendMaxBytes(512<<10))
+	opts := []connect.HandlerOption{connect.WithReadMaxBytes(512 << 10), connect.WithSendMaxBytes(512 << 10)}
+	if m != nil {
+		mux.Handle("GET /metrics", m)
+		opts = append(opts, connect.WithInterceptors(connect.UnaryInterceptorFunc(m.Intercept)))
+	}
+	prefix, service := pbconnect.NewFlareServiceHandler(&api{b}, opts...)
 	// Long polls must never consume all the slots needed to confirm deliveries.
-	polls, calls, settlements, operations := make(chan struct{}, 32), make(chan struct{}, 32), make(chan struct{}, 16), make(chan struct{}, 8)
+	type pool struct {
+		slots    chan struct{}
+		rejected prometheus.Counter
+	}
+	newPool := func(name string, size int) pool {
+		p := pool{slots: make(chan struct{}, size)}
+		if m != nil {
+			p.rejected = m.Pool(name, p.slots)
+		}
+		return p
+	}
+	polls, calls := newPool("pull", 32), newPool("calls", 32)
+	settlements, operations := newPool("settlements", 16), newPool("operations", 8)
 	mux.HandleFunc(prefix, func(w http.ResponseWriter, r *http.Request) {
-		slots := calls
+		p := calls
 		switch r.URL.Path {
 		case pbconnect.FlareServicePullProcedure:
-			slots = polls
+			p = polls
 		case pbconnect.FlareServiceAckProcedure, pbconnect.FlareServiceNackProcedure:
-			slots = settlements
+			p = settlements
 		case pbconnect.FlareServiceRedriveProcedure, pbconnect.FlareServiceDiscardProcedure:
-			slots = operations
+			p = operations
 		}
 		select {
-		case slots <- struct{}{}:
-			defer func() { <-slots }()
+		case p.slots <- struct{}{}:
+			defer func() { <-p.slots }()
 		default:
+			if p.rejected != nil {
+				p.rejected.Inc()
+			}
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}

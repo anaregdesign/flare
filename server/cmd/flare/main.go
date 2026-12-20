@@ -17,6 +17,8 @@ import (
 	"github.com/anaregdesign/flare/server/internal/config"
 	"github.com/anaregdesign/flare/server/internal/connectapi"
 	"github.com/anaregdesign/flare/server/internal/hitchstore"
+	"github.com/anaregdesign/flare/server/internal/metrics"
+	"github.com/anaregdesign/flare/server/internal/storage"
 	"github.com/anaregdesign/hitch/sdk"
 )
 
@@ -46,18 +48,26 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	b, err := broker.New(ctx, hitchstore.New(space, c.PolicyDigest), c.Topics)
+	var store storage.Store = hitchstore.New(space, c.PolicyDigest)
+	m := metrics.New(c.MetricsToken)
+	if m != nil {
+		store = m.Store(store)
+	}
+	b, err := broker.New(ctx, store, c.Topics)
 	if err != nil {
 		return err
 	}
 
+	if m != nil {
+		b.EnableMetrics(m.Registry)
+	}
 	listener, err := net.Listen("tcp", c.Address)
 	if err != nil {
 		return err
 	}
 	defer listener.Close()
 	srv := &http.Server{
-		Handler:           connectapi.Handler(b, client.Ping),
+		Handler:           connectapi.Handler(b, client.Ping, m),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
 		WriteTimeout: 35 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 16384,
 		BaseContext: func(net.Listener) context.Context { return ctx },

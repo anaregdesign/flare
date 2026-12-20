@@ -24,6 +24,7 @@ type Config struct {
 	Hitch                        sdk.DirectConfig
 	PolicyDigest                 [sha256.Size]byte
 	Topics                       []broker.Topic
+	MetricsToken                 string
 }
 
 func Load() (*Config, error) {
@@ -74,7 +75,14 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("FLARE_HITCH_POLICY_FILE: %w", err)
 	}
 	c.PolicyDigest = policy.digest
-	c.Topics, err = routes(os.Getenv("FLARE_TOPICS"), policy.topics, principal)
+	used := make(credentials)
+	if path := os.Getenv("FLARE_METRICS_TOKEN_FILE"); path != "" {
+		c.MetricsToken, err = used.read(path)
+		if err != nil {
+			return nil, fmt.Errorf("FLARE_METRICS_TOKEN_FILE: %w", err)
+		}
+	}
+	c.Topics, err = routes(os.Getenv("FLARE_TOPICS"), policy.topics, principal, used)
 	if err != nil {
 		return nil, fmt.Errorf("FLARE_TOPICS: %w", err)
 	}

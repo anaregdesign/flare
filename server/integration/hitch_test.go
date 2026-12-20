@@ -31,6 +31,12 @@ func TestHitch(t *testing.T) {
 		t.Fatalf("first Publish: %v, %v", pub, err)
 	}
 	f.checkDuplicate(first, pub)
+	scrape := f.metrics()
+	for _, name := range []string{"flare_rpc_requests_total", "flare_storage_operations_total", "flare_publications_total", "flare_queue_sample_timestamp_seconds"} {
+		if len(scrape[name].GetMetric()) == 0 {
+			t.Fatalf("missing %s after Publish", name)
+		}
+	}
 	changed := proto.CloneOf(first)
 	changed.Attributes["lang"] = "en"
 	_, err = f.publisher.Publish(ctx, changed)

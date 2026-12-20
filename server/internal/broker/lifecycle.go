@@ -168,6 +168,9 @@ func (b *Broker) reserve(ctx context.Context, r route, l pb.Lane, p uint32, cons
 	if x == nil || x.State != active || x.Delivery != deliveryID || subtle.ConstantTimeCompare(x.Owner, proof) != 1 || b.now() >= x.Deadline {
 		return nil, err
 	}
+	if b.metrics != nil {
+		b.metrics.reservations.WithLabelValues(r.group, laneLabel(l)).Inc()
+	}
 	return claim, nil
 }
 
@@ -196,15 +199,36 @@ func (b *Broker) Pull(ctx context.Context, token string, req *pb.PullRequest) (*
 			return nil, err
 		}
 		if claim != nil {
+			if b.metrics != nil {
+				b.metrics.pullResponses.WithLabelValues("delivered").Inc()
+			}
 			return &pb.PullResponse{Delivery: claim.delivery, Receipt: claim.receipt}, nil
 		}
-		select {
-		case <-stop.C:
-			return &pb.PullResponse{}, nil
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(200 * time.Millisecond):
+		empty, err := b.waitPull(ctx, stop.C)
+		if err != nil {
+			return nil, err
 		}
+		if empty {
+			if b.metrics != nil {
+				b.metrics.pullResponses.WithLabelValues("empty").Inc()
+			}
+			return &pb.PullResponse{}, nil
+		}
+	}
+}
+
+// Time only the polling pause, excluding storage calls and conflict backoff.
+func (b *Broker) waitPull(ctx context.Context, stop <-chan time.Time) (bool, error) {
+	if b.metrics != nil {
+		defer b.metrics.observePullWait(time.Now())
+	}
+	select {
+	case <-stop:
+		return true, nil
+	case <-ctx.Done():
+		return false, ctx.Err()
+	case <-time.After(200 * time.Millisecond):
+		return false, nil
 	}
 }
 
@@ -260,6 +284,7 @@ func (b *Broker) settle(ctx context.Context, r route, o outcome) (*pb.HistoryRec
 	saved := historyPrefix(id, r.group) + "decision/" + rec.DeliveryId
 	proof := receiptHash(rec)
 	var result *pb.HistoryRecord
+	var replay bool
 	err := b.update(ctx, func(tx *transaction) error {
 		result = nil
 		x, err := read[lifecycle](tx, key)
@@ -282,7 +307,7 @@ func (b *Broker) settle(ctx context.Context, r route, o outcome) (*pb.HistoryRec
 				if subtle.ConstantTimeCompare(previous.Proof, proof) != 1 || previous.Result.ReasonCode != o.reason {
 					return ErrStale
 				}
-				result = previous.Result
+				result, replay = previous.Result, true
 				return nil
 			}
 		}
@@ -349,7 +374,7 @@ func (b *Broker) settle(ctx context.Context, r route, o outcome) (*pb.HistoryRec
 			tx.put(saved, savedDecision{proof, h})
 		}
 		tx.put(key, x)
-		result = h
+		result, replay = h, false
 		return nil
 	})
 	if errors.Is(err, errExpired) {
@@ -359,5 +384,8 @@ func (b *Broker) settle(ctx context.Context, r route, o outcome) (*pb.HistoryRec
 		return nil, err
 	}
 	b.signal(r.lane(rec.Lane, rec.Partition))
+	if b.metrics != nil && !replay {
+		b.metrics.settlements.WithLabelValues(r.group, laneLabel(rec.Lane), result.Outcome.String(), o.reason.String()).Inc()
+	}
 	return result, nil
 }

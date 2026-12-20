@@ -63,13 +63,12 @@ func (used credentials) read(path string) (string, error) {
 
 // Consume each source and redrive Topic exactly once. The remaining map
 // must be empty, otherwise an unmanaged transport shares the Keyspace.
-func routes(raw string, policy map[string]policyTopic, principal string) ([]broker.Topic, error) {
+func routes(raw string, policy map[string]policyTopic, principal string, used credentials) ([]broker.Topic, error) {
 	list, err := array[topic]([]byte(raw))
 	if err != nil {
 		return nil, err
 	}
 	var topics []broker.Topic
-	used := make(credentials)
 	seen := map[string]bool{}
 	for _, t := range list {
 		source, ok := policy[t.Name]
