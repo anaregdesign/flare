@@ -210,6 +210,12 @@ and returns either an empty result or a Delivery and its Receipt. Clients
 poll both lanes to receive redrives. No reservation is created without a
 live Pull request. A due scan only makes Pull work eligible and can close
 expired attempts. Use stable, distinct live Consumer IDs.
+
+After a local bind commits, the Server can wake a waiting Pull for that
+Subscription, lane and partition. Notifications are hints. Periodic checks
+cover remote binds and missed signals. Every wake requires a fresh guarded
+reservation before delivery.
+
 No second Pull can reclaim an outstanding attempt. The receipt contains a
 fresh 32-byte secret distinct from the native Hitch token. Keep a bound
 verifier only in protected state. Exclude it from history and logs.

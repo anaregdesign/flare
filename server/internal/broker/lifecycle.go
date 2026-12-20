@@ -191,9 +191,24 @@ func (b *Broker) Pull(ctx context.Context, token string, req *pb.PullRequest) (*
 	if r.check(req.Lane, req.Partition) != nil || !sdk.ValidKeyspace(req.Consumer) {
 		return nil, ErrInvalid
 	}
-	stop := time.NewTimer(15 * time.Second)
-	defer stop.Stop()
+	notify := b.pullReady[r.lane(req.Lane, req.Partition)]
+	until := time.Now().Add(15 * time.Second)
 	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if time.Until(until) <= 0 {
+			if b.metrics != nil {
+				b.metrics.pullResponses.WithLabelValues("empty").Inc()
+			}
+			return &pb.PullResponse{}, nil
+		}
+		// Drain only before reading the cursor. A bind racing the read
+		// leaves a buffered hint even if the caller has yet to wait.
+		select {
+		case <-notify:
+		default:
+		}
 		claim, err := b.reserve(ctx, r, req.Lane, req.Partition, req.Consumer, nil)
 		if err != nil {
 			return nil, err
@@ -204,31 +219,20 @@ func (b *Broker) Pull(ctx context.Context, token string, req *pb.PullRequest) (*
 			}
 			return &pb.PullResponse{Delivery: claim.delivery, Receipt: claim.receipt}, nil
 		}
-		empty, err := b.waitPull(ctx, stop.C)
-		if err != nil {
-			return nil, err
-		}
-		if empty {
-			if b.metrics != nil {
-				b.metrics.pullResponses.WithLabelValues("empty").Inc()
-			}
-			return &pb.PullResponse{}, nil
-		}
+		// A different replica may bind the head or a waiter may cancel.
+		b.waitPull(ctx, notify, min(200*time.Millisecond, time.Until(until)))
 	}
 }
 
 // Time only the polling pause, excluding storage calls and conflict backoff.
-func (b *Broker) waitPull(ctx context.Context, stop <-chan time.Time) (bool, error) {
+func (b *Broker) waitPull(ctx context.Context, notify <-chan struct{}, delay time.Duration) {
 	if b.metrics != nil {
 		defer b.metrics.observePullWait(time.Now())
 	}
 	select {
-	case <-stop:
-		return true, nil
+	case <-notify:
 	case <-ctx.Done():
-		return false, ctx.Err()
-	case <-time.After(200 * time.Millisecond):
-		return false, nil
+	case <-time.After(delay):
 	}
 }
 

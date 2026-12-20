@@ -130,8 +130,9 @@ func (b *Broker) bind(ctx context.Context, s storage.Scope, f storage.Frame) (bo
 	if err != nil || msg.Topic != r.topic {
 		return false, errInvariant
 	}
-	var settled bool
+	var settled, bound bool
 	err = b.update(ctx, func(tx *transaction) error {
+		bound = false
 		c, err := cursorFor(tx, s)
 		if err != nil {
 			return err
@@ -192,7 +193,16 @@ func (b *Broker) bind(ctx context.Context, s storage.Scope, f storage.Frame) (bo
 		}
 		tx.put(laneKey(s), c)
 		tx.put(rowKey(id, s.Group), life)
+		bound = true
 		return nil
 	})
+	if err == nil && bound && r.push == nil {
+		// One head permits one reservation. Wake one local waiter without
+		// competing for the worker's separate settlement notification.
+		select {
+		case b.pullReady[s] <- struct{}{}:
+		default:
+		}
+	}
 	return settled, err
 }
