@@ -10,6 +10,23 @@ independent services. Flare talks directly to
 [Hitch](https://github.com/anaregdesign/hitch) over mTLS. Hitch Stores own
 the log and durable state. Flare Servers need no local data volume.
 
+## Choose Pull or Push
+
+Choose one delivery mode per Subscription. In the
+[example configuration](docs/configuration.md#topics-and-credentials), you
+[publish a job](#publish-a-job) once to `jobs`. A worker pulls it from
+`mail` while Flare pushes a copy to `audit`. Each Subscription can finish
+or retry independently.
+
+| Mode | When to use it | Success | Failure |
+| --- | --- | --- | --- |
+| [Pull](#pull-from-a-worker) | A worker requests work when ready. It needs no inbound endpoint. | `Ack` with the Receipt | `Nack` or lease expiry |
+| [Push](#receive-a-push-over-https) | A service exposes an HTTPS endpoint for Flare to call. | HTTP 2xx | Non-2xx or timeout |
+
+To run a subscriber locally, follow the [mail example](examples/mail/README.md)
+with a Flare Server and a local SMTP test sink. To test both modes without
+setting up a cluster yourself, run the Docker test below.
+
 ## Try it with Docker
 
 From a checkout with Go 1.26.11 or later, Docker Compose, Bash and OpenSSL 3,
@@ -35,14 +52,19 @@ docker pull ghcr.io/anaregdesign/flare:v0.0.0
 ```
 
 The SDK, Protobuf bindings and Server share a root Go module and release
-tag. During v0, review the API, configuration and storage contract before
-upgrading. No backward compatibility is promised.
+tag. The [v0.0.0 setup guide](https://github.com/anaregdesign/flare/blob/v0.0.0/docs/configuration.md)
+uses Hitch Store v0.16.0. The [guide in this checkout](docs/configuration.md)
+uses Hitch Store v0.17.0. During v0, review the API, configuration and
+storage contract before upgrading. No backward compatibility is promised.
 
-## Publish and track a job
+## Publish a job
 
-Use a stable producer ID for retries and keep the returned publication ID
-for tracking. This Go function takes a caller-owned context, HTTPS endpoint
-and Topic credential.
+Configure the Topic and its Subscriptions in `FLARE_TOPICS` before starting
+Flare. The Go examples use the Flare base URL as `endpoint` and credentials
+read from separate mounted files with surrounding whitespace trimmed.
+Use the Topic's `publish_token_file` for this call. Give each new job a
+unique ID such as `mail-demo`. Sending just that reference keeps the address
+and message body in the application.
 
 ```go
 package jobs
@@ -59,7 +81,8 @@ func publish(ctx context.Context, endpoint, token, jobID string) (string, error)
         return "", err
     }
     result, err := client.Publish(ctx, &sdk.Message{
-        Topic: "jobs", Id: jobID, Type: "report.requested", Data: []byte(jobID),
+        Topic: "jobs", Id: jobID, Data: []byte(jobID),
+        Type: "mail.send", Source: "mail-example",
     })
     if err != nil {
         return "", err
@@ -68,29 +91,149 @@ func publish(ctx context.Context, endpoint, token, jobID string) (string, error)
 }
 ```
 
-A successful Publish records a durable obligation. The original Hitch
-Event ID becomes available when Flare observes the event. A publisher can
-[look up the event](sdk/example_test.go) and follow each Subscription
-independently. A Subscription reader sees only its own delivery state.
+Keep `PublicationId` to [track delivery](#track-delivery-and-recover-failures).
+Publish succeeds once Flare has durably accepted the message. Either
+subscriber may still be working. If the reply is lost, retry the identical
+Message within seven days of acceptance to get the original publication
+ID. Changing any field while reusing the same Topic and ID in that window
+returns `ALREADY_EXISTS`.
+
+## Pull from a worker
+
+Read `pullToken` from the `mail` Subscription's `pull_token_file` and call
+`sdk.NewClient(nil, endpoint, pullToken)`. Run one loop per lane and
+partition, each with a distinct, stable consumer ID. For this example,
+start two `pullMail` loops on partition `0`. Use `sdk.LaneNormal` for
+new jobs and `sdk.LaneRedrive` for jobs an operator requeues from the
+dead-letter queue.
+
+Each Pull waits up to 15 seconds. An empty poll simply starts another
+poll. Your `process` function reads the job ID from `string(d.Message.Data)`
+and returns `nil` only after it has durably processed the job.
+
+```go
+package jobs
+
+import (
+    "context"
+    "time"
+
+    "github.com/anaregdesign/flare/sdk"
+)
+
+func pullMail(ctx context.Context, client *sdk.Client, lane sdk.Lane,
+    partition uint32, consumer string,
+    process func(context.Context, *sdk.Delivery) error) error {
+    for {
+        poll, cancel := context.WithTimeout(ctx, 20*time.Second)
+        p, err := client.Pull(poll, "mail", lane, partition, consumer)
+        cancel()
+        if err != nil {
+            return err
+        }
+        if p.Delivery == nil {
+            continue
+        }
+
+        // Leave time for Ack or Nack before the lease expires.
+        deadline := time.UnixMilli(p.Delivery.Deadline)
+        work, stop := context.WithDeadline(ctx, deadline.Add(-time.Second))
+        err = process(work, p.Delivery)
+        stop()
+
+        settle, finish := context.WithDeadline(ctx, deadline)
+        if err == nil {
+            _, err = client.Ack(settle, p.Receipt)
+        } else {
+            _, err = client.Nack(settle, p.Receipt, sdk.ReasonRetryRequested)
+        }
+        finish()
+        if err != nil {
+            return err
+        }
+    }
+}
+```
+
+Keep the Receipt private and pass it back unchanged. This loop exits on
+an RPC error. To reconcile a lost Ack or Nack reply, retain the Receipt
+and repeat the same decision with it to retrieve the saved result.
+Never switch to Nack after an uncertain Ack.
+
+## Receive a Push over HTTPS
+
+Set `push.endpoint` on the `audit` Subscription to your receiver URL, such as
+`https://audit.example.com/delivery`. Flare sends a Protobuf JSON
+`Delivery` by POST. The receiver checks the bearer from `push.token_file`
+before decoding the body. This token grants no Flare RPC access.
+
+```go
+package jobs
+
+import (
+    "context"
+    "crypto/subtle"
+    "net/http"
+
+    "github.com/anaregdesign/flare/sdk"
+)
+
+func registerAudit(mux *http.ServeMux, token string,
+    record func(context.Context, *sdk.Delivery) error) {
+    mux.HandleFunc("POST /delivery", func(w http.ResponseWriter, r *http.Request) {
+        auth := r.Header.Values("Authorization")
+        if token == "" || len(auth) != 1 ||
+            subtle.ConstantTimeCompare([]byte(auth[0]), []byte("Bearer "+token)) != 1 {
+            w.WriteHeader(http.StatusUnauthorized)
+            return
+        }
+        d, err := sdk.DecodePush(r.Body)
+        if err != nil || d.Subscription != "audit" || d.Message.Topic != "jobs" {
+            w.WriteHeader(http.StatusBadRequest)
+            return
+        }
+        if err := record(r.Context(), d); err != nil {
+            w.WriteHeader(http.StatusServiceUnavailable)
+            return
+        }
+        w.WriteHeader(http.StatusNoContent)
+    })
+}
+```
+
+Have `record` commit the audit entry before returning `nil`. The HTTP
+response is the acknowledgement. Push has no Receipt or separate Ack RPC.
+Flare waits up to 10 seconds by default, bounded by the remaining lease,
+and never follows redirects. For Google ID tokens, see
+[Push authentication](docs/configuration.md#push-authentication).
+
+The [Cloud Run example](examples/cloudrun/README.md) receives Push in a
+private service and starts a Job. Its HTTP success acknowledges dispatch.
+Monitor Job completion separately.
+
+## Track delivery and recover failures
+
+Use the publisher client to call
+`event, err := client.GetEvent(ctx, sdk.ByPublicationID(publicationID))`.
+On success, inspect `event.Subscriptions` for each Subscription's state,
+cycle and attempt. For example, `mail` can be acknowledged while `audit`
+waits to retry a 503. A Subscription reader sees only its own state.
+See the [Go lookup example](sdk/example_test.go).
 
 | RPC | Purpose |
 | --- | --- |
-| `Publish` | Accept a message or return the original receipt for an identical retry within seven days. Conflicting reuse returns `ALREADY_EXISTS`. |
-| `Pull`, `Ack`, `Nack` | Long poll one lane and partition. Return the Receipt unchanged after processing. Poll both normal and redrive lanes. |
-| `GetEvent`, `ListDeliveryHistory` | Look up a publication or its original Event ID, then read reservations, outcomes and operator actions in revision order. |
+| `GetEvent`, `ListDeliveryHistory` | Look up a publication by its ID or, after relay, the original Hitch Event ID. Read attempts, outcomes and operator actions in revision order. |
 | `GetProgress` | Compare backlog, settled offsets and native ACK progress per lane and partition. |
 | `ListDeadLetters`, `GetDeadLetter` | Inspect a Subscription's unresolved entries. Reading the retained message requires a separate grant. |
 | `Redrive`, `Discard` | Supply the current revision, an operation ID and a reason. Redrive starts a new cycle for that Subscription alone. Discard is irreversible. |
 
-## Delivery and recovery
-
 - Ordering holds within a Subscription, lane and partition. One active
-  attempt owns a 30-second lease. Push uses HTTPS and accepts a 2xx response
-  within the lease. A Pull worker calls Ack after durable processing.
-- Failures retry after 1, 2, 4 and 8 seconds. The fifth failure records a
-  dead letter and releases the partition head in one guarded transaction.
-  Only then can Flare retire the native delivery. Unresolved entries retain
-  their message until redrive or discard.
+  attempt owns a 30-second lease covering delivery, processing and settlement.
+- Automatic retries stay on the same lane after delays of 1, 2, 4 and 8
+  seconds. On the fifth failure, Flare records a dead letter and releases
+  the partition head in one transaction. Only then can Flare retire the
+  native delivery. Unresolved entries retain their message until redrive
+  or discard.
 - Success or discard starts a 30-day history window. Publisher deduplication
   expires independently seven days after admission. A new publication with
   the same producer ID gets its own identity and history.
@@ -98,12 +241,6 @@ independently. A Subscription reader sees only its own delivery state.
   when publishing from a database transaction. Make subscribers idempotent
   across attempts and redrives, for example by recording a business key or
   the pair of publication ID and Subscription.
-
-The [mail example](examples/mail/README.md) resolves a job reference and
-uses a local SMTP sink with either Pull or Push. The
-[Cloud Run example](examples/cloudrun/README.md) receives Push in a private
-service and starts a Job. Its HTTP success acknowledges dispatch. Monitor
-Job completion separately.
 
 ## Development
 
