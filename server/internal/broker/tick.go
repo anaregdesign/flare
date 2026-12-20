@@ -2,9 +2,9 @@ package broker
 
 import (
 	"context"
-	"crypto/sha256"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	pb "github.com/anaregdesign/flare/pb/flare/v1"
@@ -13,21 +13,20 @@ import (
 const tickType = "flare.tick.v1"
 const tickPrefix = tickType + "/"
 
-type tickSource struct {
-	interval   time.Duration
-	credential [sha256.Size]byte
-}
-
 func ValidTickInterval(d time.Duration) bool {
 	return d >= time.Second && d <= 24*time.Hour && d%time.Second == 0
 }
 
+func (a access) reservedTick(m *pb.Message) bool {
+	return a.tickInterval > 0 && a.publisher == m.GetTopic() && strings.HasPrefix(m.GetId(), tickPrefix)
+}
+
 // Every replica produces identical bytes for this Topic and UTC slot.
 // The ordinary Publish decision handles races and same-slot restarts.
-func (s tickSource) message(topic string, startMS int64) *pb.Message {
-	seconds := int64(s.interval / time.Second)
+func (a access) tickMessage(startMS int64) *pb.Message {
+	seconds := int64(a.tickInterval / time.Second)
 	return &pb.Message{
-		Topic: topic, Id: fmt.Sprintf("%s%d/%d", tickPrefix, seconds, startMS/1000),
+		Topic: a.publisher, Id: fmt.Sprintf("%s%d/%d", tickPrefix, seconds, startMS/1000),
 		Source: "flare", Type: tickType, ContentType: "application/json",
 		Data: fmt.Appendf(nil, `{"interval_seconds":%d,"slot_start_ms":%d}`, seconds, startMS),
 	}
@@ -35,8 +34,8 @@ func (s tickSource) message(topic string, startMS int64) *pb.Message {
 
 // Only the current slot is useful for reconciliation. Never queue a backlog
 // of missed timer firings or retry an uncertain decision under a new ID.
-func (b *Broker) runTicks(ctx context.Context, topic string, s tickSource) {
-	step := s.interval.Milliseconds()
+func (b *Broker) runTicks(ctx context.Context, grant access) {
+	step := grant.tickInterval.Milliseconds()
 	last := int64(-1)
 	for ctx.Err() == nil {
 		now := b.now()
@@ -44,13 +43,13 @@ func (b *Broker) runTicks(ctx context.Context, topic string, s tickSource) {
 		if now > 0 && start > last {
 			last = start
 			attempt, cancel := context.WithTimeout(ctx, 5*time.Second)
-			_, err := b.publish(attempt, b.grants[s.credential], s.message(topic, start))
+			_, err := b.publish(attempt, grant, grant.tickMessage(start))
 			cancel()
 			if err != nil && ctx.Err() == nil {
 				if b.metrics != nil {
-					b.metrics.tickFailures.WithLabelValues(topic).Inc()
+					b.metrics.tickFailures.WithLabelValues(grant.publisher).Inc()
 				}
-				slog.Warn("periodic publication unconfirmed", "topic", topic)
+				slog.Warn("periodic publication unconfirmed", "topic", grant.publisher)
 			}
 			continue // Recompute the current slot after a slow Publish.
 		}

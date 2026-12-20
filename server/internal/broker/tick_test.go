@@ -16,7 +16,7 @@ import (
 
 func TestTickPublisherScope(t *testing.T) {
 	f := newFixture(t)
-	if len(f.b.ticks) != 0 {
+	if f.b.auth("publisher").tickInterval != 0 {
 		t.Fatal("unexpected periodic publisher")
 	}
 	f.publish(tickPrefix + "ordinary") // No reserved IDs when disabled.
@@ -26,15 +26,16 @@ func TestTickPublisherScope(t *testing.T) {
 	}
 	f.topics[0].TickInterval = time.Minute
 	f.restart()
-	s := f.b.ticks["jobs"]
-	m := s.message("jobs", 1699999980000)
+	grant := f.b.auth("publisher")
+	m := grant.tickMessage(1699999980000)
 	req := &pb.PublishRequest{Message: m}
 	for token, want := range map[string]error{"publisher": ErrInvalid, "mail-worker": ErrDenied} {
 		if _, err := f.b.Publish(f.ctx, token, req); !errors.Is(err, want) {
 			t.Fatalf("external tick: %v, want %v", err, want)
 		}
 	}
-	if _, err := f.b.publish(f.ctx, f.b.grants[s.credential], s.message("retry-mail", 1699999980000)); !errors.Is(err, ErrDenied) {
+	m.Topic = "retry-mail"
+	if _, err := f.b.publish(f.ctx, grant, m); !errors.Is(err, ErrDenied) {
 		t.Fatal("publisher escaped its source Topic")
 	}
 	f.publish("ordinary")
@@ -51,7 +52,7 @@ func TestTickReplicasAndRestart(t *testing.T) {
 			f.restart()
 			f.b.now = func() int64 { return 1700000039999 + time.Since(epoch).Milliseconds() }
 			ctx, cancel := context.WithCancel(f.ctx)
-			go f.b.runTicks(ctx, "jobs", f.b.ticks["jobs"])
+			go f.b.runTicks(ctx, f.b.auth("publisher"))
 			synctest.Wait()
 			return cancel
 		}
@@ -95,7 +96,7 @@ func TestTickSkipsMissedSlotsAndRecovers(t *testing.T) {
 		ctx, cancel := context.WithCancel(f.ctx)
 		defer cancel()
 		f.db.fail = storage.ErrFull
-		go f.b.runTicks(ctx, "jobs", f.b.ticks["jobs"])
+		go f.b.runTicks(ctx, f.b.auth("publisher"))
 		synctest.Wait()
 		checkMetric(t, f.b.metrics.tickFailures.WithLabelValues("jobs"), 1)
 		if len(f.db.logs) != 0 {
