@@ -42,7 +42,10 @@ func array[T any](raw []byte) ([]T, error) {
 	if !utf8.Valid(raw) || d.Decode(&values) != nil || len(values) == 0 || d.Decode(new(any)) != io.EOF {
 		return nil, errors.New("expected one nonempty JSON array with valid fields")
 	}
-	if err := checkFields(json.NewDecoder(bytes.NewReader(raw)), false); err != nil {
+	// The Hitch manifest can contain nulls, including absent grants on
+	// unrelated Keyspaces. Route options use omission for defaults.
+	_, manifest := any(values).([]policyTopic)
+	if err := checkFields(json.NewDecoder(bytes.NewReader(raw)), false, manifest); err != nil {
 		return nil, err
 	}
 	return values, nil
@@ -50,10 +53,13 @@ func array[T any](raw []byte) ([]T, error) {
 
 // encoding/json merges repeated keys and folds field names. Neither is
 // appropriate for grants. Group names are user identifiers and keep case.
-func checkFields(d *json.Decoder, groups bool) error {
+func checkFields(d *json.Decoder, groups, allowNull bool) error {
 	token, err := d.Token()
 	if err != nil {
 		return err
+	}
+	if token == nil && !allowNull {
+		return errors.New("null route field")
 	}
 	if token != json.Delim('{') && token != json.Delim('[') {
 		return nil
@@ -72,7 +78,7 @@ func checkFields(d *json.Decoder, groups bool) error {
 			}
 			seen[field] = true
 		}
-		if err := checkFields(d, field == "groups"); err != nil {
+		if err := checkFields(d, field == "groups", allowNull); err != nil {
 			return err
 		}
 	}

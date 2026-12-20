@@ -3,6 +3,9 @@
 This contract covers the [Protobuf API](../pb/proto/whistle/v1/whistle.proto),
 [Go SDK](../sdk), [Server](../server) and [deployment](configuration.md).
 
+The [v0.3 delivery decisions](delivery-plan.md) and the linked scheduling,
+flow and delivery policy specifications are part of this contract.
+
 ## 1. Service boundary
 
 Whistle is a general-purpose asynchronous Pub/Sub service alongside Flashlight.
@@ -18,7 +21,7 @@ database or cloud provider participates in a Whistle transaction.
                                                  ↓
                                      Hitch ACK and eventual log trim
 
-A Topic has one or more named Subscriptions. Each receives the original
+A Topic has one or more named Subscriptions. Each receives a released
 publication independently. Each Subscription selects Pull or Push. Consumers
 share its work. An ordered unit is one (Subscription, lane, partition).
 The normal lane reads the source Topic. The redrive lane reads a separate
@@ -65,12 +68,12 @@ lowerCamelCase names and decimal strings for 64-bit integers.
 
 | Record | Required fields | Semantics |
 | --- | --- | --- |
-| Message | `topic: string`, `id: string`, `data: bytes` | Producer input. ID is scoped to the Topic during the deduplication window. |
+| Message | `topic: string`, `id: string`, `data: bytes`, `not_before`, `expires_at` | Producer input. ID is scoped to the Topic during the deduplication window. |
 | PublishResponse | `topic`, `id`, `publication_id`, `admitted_at`, `dedup_expires_at`, `duplicate: bool` | Durable source decision. Relay, delivery and completion may still be pending. |
-| Origin | `event_id: bytes`, `partition: uint32`, `offset: uint64`, `published_at`, `appended_at` | Original Hitch event, source admission time and partition append time. Stable across fan-out, retry and redrive. Available after relay is observed. |
-| Delivery | `message`, `publication_id`, `origin`, `subscription`, `lane`, `transport_event_id`, `partition`, `offset`, `cycle`, `attempt`, `delivery_id`, `deadline` | Current transport and attempt plus original identity. No ACK credential. |
+| Origin | `event_id: bytes`, `partition: uint32`, `offset: uint64`, `published_at`, `appended_at` | Original Hitch event, transport publication time and partition append time. Stable across fan-out, retry and redrive. Available after relay is observed. |
+| Delivery | `message`, `publication_id`, `origin`, `subscription`, `lane`, `transport_event_id`, `partition`, `offset`, `cycle`, `attempt`, `delivery_id`, `deadline`, `push_deadline` | Current transport and attempt plus original identity. No ACK credential. |
 | Receipt | `subscription`, `lane`, `partition`, `consumer`, `publication_id`, `cycle`, `delivery_id`, `ack_token: bytes` | Whistle capability scoped to one active Pull attempt. Pass back unchanged. |
-| Attempt history | `publication_id`, `origin`, `subscription`, `lane`, current transport coordinates, `cycle`, `attempt`, `delivery_id`, `mode`, `reserved_at`, `deadline`, outcome, optional `finished_at`, `reason_code`, `http_status`, `retry_at` | An open reservation is visible before dispatch. An immutable closing record supplies the outcome. |
+| Attempt history | `publication_id`, `origin`, `subscription`, `lane`, current transport coordinates, `cycle`, `attempt`, `delivery_id`, `mode`, `reserved_at`, `deadline`, outcome, optional `finished_at`, `reason_code`, `http_status`, `retry_at`, `lease_extended` | An open reservation is visible before dispatch. An immutable closing record supplies the outcome. |
 | DeadLetter | `dead_letter_id`, `publication_id`, `subscription`, `cycle`, `origin`, final delivery reference, `failed_at`, `reason_code`, `revision`, state | The unresolved entry also owns a durable copy or reference to the immutable Message. Metadata lists omit the body. |
 | Operator action | `dead_letter_id`, `expected_revision`, `operation_id`, action, reason code, authenticated actor, decision time | Durable, scoped and auditable. Server derives actor and time. |
 
@@ -111,8 +114,9 @@ fits. Do not split a single record.
   Each dead-letter ID uniquely encodes publication, Subscription and cycle.
 - External times are UTC Unix milliseconds. All elapsed durations below are
   fixed SI seconds, independent of calendar time. Offset and cycle counters
-  are unsigned 64-bit. Fail closed on overflow. The Lean model uses seconds
-  and unbounded natural counters.
+  are unsigned 64-bit. Fail closed on overflow. Default-policy Lean examples use seconds.
+  The scheduling, retry, flow and settlement projections use milliseconds.
+  All use unbounded natural counters.
 
 ## 3. Publish and deduplication
 
@@ -127,7 +131,7 @@ routing by the high byte of SHA-256 of an unambiguous length-prefixed key.
 
 | Observed slot | Decision | Durable effect |
 | --- | --- | --- |
-| Absent or expired | Accepted, new publication ID | One guarded Apply replaces the slot, increments the serial, creates the publication descriptor and emits exactly one Hitch Publication. |
+| Absent or expired | Accepted, new publication ID | One guarded Apply replaces the slot, increments the serial, creates the descriptor and either stages future work or emits one Hitch Publication. |
 | Live, same digest | Duplicate success | Return the original ID and times. No new obligation. |
 | Live, different digest | ALREADY_EXISTS | Preserve the original decision. |
 
@@ -146,7 +150,7 @@ The publication descriptor records the intended Subscriptions, acceptance
 time and opaque identity. It survives expiry of the dedup slot. Record the
 original Event ID to publication mapping under a guarded first observation.
 The index and descriptor live until the last Subscription history has expired.
-Each lifecycle clock starts at or after the admission clock. A fresh
+Each lifecycle clock starts at or after the release clock. A fresh
 Keyspace starts all serials at zero. The first accepted serial is one. A guarded duplicate or conflict decision
 may advance the bucket clock but never changes the ID, serial or deadline.
 Never confuse a reused producer ID with a lookup of old delivery history.
@@ -180,9 +184,12 @@ do not change the transport topology. A receiver must tolerate missed,
 repeated and late wake-ups and maintain its own durable work schedule.
 Whistle has no access to application records or business deadlines.
 
+Scheduled messages follow [the guarded release protocol](scheduling.md).
+
 ## 4. Delivery and completion
 
-The durable state per publication and Subscription starts awaiting relay.
+Released work starts awaiting relay. Apply the [admission gate](flow-control.md)
+and [delivery policy](delivery-policy.md) at each head.
 When a protected Group presents its head, check the durable settled prefix
 and bind that head to its immutable source. Record the active payload in KV
 before relying on it for retry or recovery. A missing, malformed or mismatched
@@ -193,12 +200,13 @@ revision, cycle, phase and attempt identity.
 
 | Current state | Input | Atomic result |
 | --- | --- | --- |
-| Ready and due | Reserve | Issue a unique lease, increment attempt and append a reservation before sending bytes. |
-| Active before deadline | Matching Pull Ack or Push HTTP 200–299 | Append success, settle this offset and release Whistle's payload reference. |
-| Active before deadline | Matching Nack, HTTP non-2xx, or transport failure | Close once. Retry after the delay below or enter DLQ on attempt 5. |
-| Active at or after deadline | Expiry worker | Close once as unknown outcome. Apply the same retry budget. |
+| Ready or retrying at message expiry | TTL check | Settle as TTL_EXPIRED without another reservation, including during pause. |
+| Live, due and admitted | Reserve | Issue a unique lease, increment attempt and append a reservation before sending bytes. |
+| Active before deadline | Matching Pull Ack or timely Push HTTP 200–299 | Append success, settle this offset and release Whistle's payload reference. |
+| Active before deadline | Matching Nack, HTTP non-2xx, or transport failure | Close once. Retry after the delay below or enter DLQ at the configured limit. |
+| Active at or after deadline | Expiry worker | Close once as unknown outcome. Resolve elapsed TTL first, otherwise apply the same retry budget. |
 | Active | Wrong receipt, mode, owner, cycle, expired client response, or early expiry worker | Reject without closing or consuming a new attempt. |
-| Held in DLQ | Authorized Redrive | Audit and enqueue exactly one new cycle to the private Topic. |
+| Held in DLQ | Authorized Redrive before message expiry | Audit and enqueue exactly one new cycle to the private Topic. |
 | Held in DLQ | Authorized Discard | Audit, resolve as discarded and release the payload reference. |
 | Queued for redrive | Matching private transport arrival | Bind the new transport, preserve origin and start the new cycle ready with zero attempts. |
 
@@ -211,8 +219,9 @@ dispatch from that reservation. Disable automatic transport retries. A late
 external effect remains possible even if an invocation checks immediately
 before sending.
 
-A reservation starts a **30-second Whistle lease**. It includes the entire
-dispatch, processing and settlement interval. Only the server can expire it.
+A reservation starts a **30-second Whistle lease** capped by message expiry.
+The lease includes dispatch, processing and settlement. Only the active
+Pull owner can request a bounded [extension](delivery-policy.md#pull-extension). Only the server can expire it.
 A disconnect does not establish failure. Once an attempt is reserved, loss
 of the worker or an uncertain send consumes that attempt at expiry. A
 confirmed transport failure can close early with unknown external outcome.
@@ -222,12 +231,12 @@ second dispatch. Reconcile by revision and delivery ID. After restart leave
 an active reservation alone until its result or expiry. Recovery scans durable
 due and expiry indexes in bounded batches, including when no subscriber polls.
 
-Close failures 1–4 with a durable retry due time of 1, 2, 4 or 8 seconds
-respectively after the decision. A worker must wait until due. Close failure
-5 as a dead letter in the **same KV transaction** as the attempt outcome,
+By default failures 1–4 set a durable retry due time of 1, 2, 4 or 8 seconds
+respectively after the decision. A worker must wait until due. Close the
+last allowed failure of a live message as a dead letter in the **same KV transaction** as the attempt outcome,
 open entry, payload retention, index and settled prefix. Record the failure
 and DLQ transition as one closure with one new history revision. There is
-no sixth attempt in a cycle. If persistence is unavailable, keep the head protected,
+no further attempt in that cycle. If persistence is unavailable, keep the head protected,
 back off internally and reconcile. A critical resource error cannot become
 a false ACK. Reserve capacity for recovery and impose backpressure on new
 publishes when exhausted.
@@ -269,7 +278,7 @@ POST Delivery to a fixed HTTPS URL with an endpoint-specific bearer or
 Google ID token for its configured audience. Do not follow redirects.
 Only literal loopback development endpoints may use HTTP. Bound each
 request to the remaining lease and a configured 1–20 seconds, default 10.
-A 2xx permits settlement only while the attempt is valid. No receiver
+A 2xx observed before push_deadline permits settlement only while the lease is valid. No receiver
 response can bypass the KV decision. Never put Whistle receipts in the body.
 
 ## 5. Durable history and physical ACK
@@ -291,7 +300,7 @@ on a fresh log. A native delivery below it is cleanup only, even after
 history GC. At equality, use a guarded transaction to bind the original head or match
 the queued redrive cycle. Never open a missing row from a private Topic. A gap
 above it requires a fresh consistent observation and then a stop if unresolved.
-Success or a complete DLQ decision at the head advances it by exactly one.
+Success, durable TTL expiry or a complete DLQ decision at the head advances it by exactly one.
 Retry, operator actions and GC never advance it. A worker must revalidate
 the prefix and KV binding to the same head on every application decision.
 A live result requires the Whistle lease holder. Only the expiry worker may
@@ -330,9 +339,14 @@ records and indexes are separate keys, never a growing blob in the head.
 
 | RPC | Result and access |
 | --- | --- |
+| `LookupPublish(topic, id)` | Publisher lookup of the live seven-day admission decision. |
+| `CancelScheduled(publication_id)` | Topic publisher, before promotion only. |
+| `GetSubscription(subscription)` | Scoped readers inspect the shared admission gate. |
+| `SetPaused(subscription, paused, expected_revision, operation_id)` | Subscription operator CAS with saved replay and bounded audit. |
+| `ExtendLease(receipt, deadline)` | Pull owner, absolute deadline up to five minutes from reservation and no later than TTL. |
 | `GetProgress(subscription, lane, partition)` | Publisher or corresponding subscriber reader. Report partition count, Hitch next and end offsets, settled_next, active attempt, retry due time and physical oldest pending age (may include cleanup lag). |
-| `GetEvent(oneof publication_id, original_event_id)` | Topic publisher or scoped history reader. Use exactly one ID. Publication lookup works from acceptance. An original Event ID is searchable after binding, otherwise NOT_FOUND. A private transport ID is not a lookup key. Return origin when bound, dedup expiry and visible current Subscription states. |
-| `ListDeliveryHistory(publication_id, subscription, page_size, page_token)` | Authorized reader. Return reservation, closure, DLQ, redrive, arrival and discard records in ascending per-entry revision order. |
+| `GetEvent(oneof publication_id, original_event_id)` | Topic publisher or scoped history reader. Use exactly one ID. Publication lookup works from acceptance. An original Event ID is searchable after binding, otherwise NOT_FOUND. A private transport ID is not a lookup key. Return origin when bound, dedup expiry, schedule bounds, cancellation metadata and visible current Subscription states. |
+| `ListDeliveryHistory(publication_id, subscription, page_size, page_token)` | Authorized reader. Return reservation, extension, closure, DLQ, redrive, arrival and discard records in ascending per-entry revision order. |
 | `ListDeadLetters(subscription, page_size, page_token)` | Subscription operator. List unresolved metadata in stable (failure time, ID) key order. |
 | `GetDeadLetter(dead_letter_id)` | Operator. Return metadata and current revision. Separate payload-read grant required for body access. |
 | `Redrive(dead_letter_id, expected_revision, operation_id, reason_code)` | Subscription operator. Return recorded action and queued cycle. |
@@ -346,7 +360,7 @@ appended events in this lane. It excludes pre-relay obligations and DLQ
 entries already taken out of the lane. Report cleanup lag separately.
 A Subscription may have several independent unresolved DLQ entries.
 
-Every operator command is bound to the authenticated actor, action, reason,
+Each DLQ operator command is bound to the authenticated actor, action, reason,
 entry, expected revision and unique operation ID within that entry.
 Validate exact open state and cycle by CAS. Concurrent redrive and discard
 are mutually exclusive. An exact replay returns the committed result while
@@ -356,8 +370,7 @@ leaves the open index. A redrive atomically commits an immutable action
 record, increments the cycle, resets attempts and emits the original
 immutable contents to the private Topic with its new cycle and original
 identity. Bind the Hitch Publication to the same lifecycle key mutated
-by this Apply. The original Publish likewise binds to its new descriptor
-key. The original Topic and its other Groups are untouched. Do not
+by this Apply. Immediate Publish or later promotion binds to the descriptor key. The original Topic and its other Groups are untouched. Do not
 rewind any offset. Validate the queued cycle and payload before admitting
 the new transport. Repeated failure produces a distinct open entry.
 
@@ -397,9 +410,9 @@ established. A client-side timeout can also mask a commit.
 | State | Lifetime |
 | --- | --- |
 | Dedup slot | Exactly 7 days from Whistle admission, independent of delivery and history. |
-| Awaiting relay, active, retrying, queued or held | No time-based deletion of pending work or its history. |
+| Scheduled, awaiting relay, active, retrying, queued or held | Retain pending work until resolution. An optional message TTL prevents new delivery and settles elapsed heads. |
 | Open DLQ | Preserve payload and all prior cycles until authorized action. No implicit discard. |
-| Success or discard | Release the application payload reference immediately. Preserve all cycles of metadata and saved decisions for the affected Subscription for 30 days (2,592,000 seconds) from that final resolution. |
+| Success, cancellation, TTL expiry or discard | Release the application payload reference immediately. Preserve all cycles of metadata and saved decisions for the affected Subscription for 30 days (2,592,000 seconds) from that final resolution. |
 | Settlement and ID allocation | Keep permanent per-scope prefixes, bucket serials and clock floors through ordinary GC. |
 
 The end of each retention interval is exclusive. Enforce history expiry on
@@ -416,7 +429,7 @@ Long outages and unbounded redrive cycles can consume storage. Monitor
 oldest pending age, backlog, open DLQ, disk, cleanup lag and GC lag.
 
 Use trusted service UTC and persisted nondecreasing clock floors within
-the guarded decision domains (publish bucket and delivery lifecycle).
+the guarded decision domains (publish bucket, schedule, Subscription and delivery lifecycle).
 Use the maximum of the saved floor and observed time. A deadline is tested
 at guarded decision time and a late commit response does not change the
 stored decision. Validate revisions and re-evaluate time on a new attempt
@@ -427,7 +440,7 @@ outcomes must never be blindly replayed as new operations.
 
 The delivery contract is bounded retry with durable dead lettering.
 Under a stable quorum, sufficient capacity, available consumers and fair
-retries, eligible work is attempted until confirmed or dead-lettered.
+retries, eligible work is attempted until confirmed, expired or dead-lettered, provided that admission resumes.
 Crashes can exhaust reservations without any successful handler invocation.
 The same external effect can also occur more than once. Deduplicate external
 effects by application key or by (publication ID, Subscription), consistently

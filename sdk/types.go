@@ -13,7 +13,12 @@ type (
 	DeadLetter         = pb.DeadLetter
 
 	PublishResponse             = pb.PublishResponse
+	CancelScheduledResponse     = pb.CancelScheduledResponse
 	PullResponse                = pb.PullResponse
+	ExtendLeaseResponse         = pb.ExtendLeaseResponse
+	GetSubscriptionResponse     = pb.GetSubscriptionResponse
+	SetPausedRequest            = pb.SetPausedRequest
+	SetPausedResponse           = pb.SetPausedResponse
 	AckResponse                 = pb.AckResponse
 	NackResponse                = pb.NackResponse
 	GetProgressResponse         = pb.GetProgressResponse
@@ -49,6 +54,7 @@ const (
 	ReasonHTTPRejected      = pb.Reason_REASON_HTTP_REJECTED
 	ReasonTransportUnknown  = pb.Reason_REASON_TRANSPORT_UNKNOWN
 	ReasonLeaseExpired      = pb.Reason_REASON_LEASE_EXPIRED
+	ReasonTTLExpired        = pb.Reason_REASON_TTL_EXPIRED
 	ReasonRemediated        = pb.Reason_REASON_REMEDIATED
 	ReasonRetryApproved     = pb.Reason_REASON_RETRY_APPROVED
 	ReasonDuplicate         = pb.Reason_REASON_DUPLICATE
@@ -64,6 +70,9 @@ const (
 	StateRedriveQueued = pb.State_STATE_REDRIVE_QUEUED
 	StateDiscarded     = pb.State_STATE_DISCARDED
 	StateExpired       = pb.State_STATE_EXPIRED
+	StateScheduled     = pb.State_STATE_SCHEDULED
+	StateCanceled      = pb.State_STATE_CANCELED
+	StateTTLExpired    = pb.State_STATE_TTL_EXPIRED
 )
 
 // ByPublicationID looks up the ID returned by Publish.

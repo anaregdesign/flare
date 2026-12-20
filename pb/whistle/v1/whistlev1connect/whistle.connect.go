@@ -35,12 +35,27 @@ const (
 const (
 	// WhistleServicePublishProcedure is the fully-qualified name of the WhistleService's Publish RPC.
 	WhistleServicePublishProcedure = "/whistle.v1.WhistleService/Publish"
+	// WhistleServiceLookupPublishProcedure is the fully-qualified name of the WhistleService's
+	// LookupPublish RPC.
+	WhistleServiceLookupPublishProcedure = "/whistle.v1.WhistleService/LookupPublish"
+	// WhistleServiceCancelScheduledProcedure is the fully-qualified name of the WhistleService's
+	// CancelScheduled RPC.
+	WhistleServiceCancelScheduledProcedure = "/whistle.v1.WhistleService/CancelScheduled"
 	// WhistleServicePullProcedure is the fully-qualified name of the WhistleService's Pull RPC.
 	WhistleServicePullProcedure = "/whistle.v1.WhistleService/Pull"
 	// WhistleServiceAckProcedure is the fully-qualified name of the WhistleService's Ack RPC.
 	WhistleServiceAckProcedure = "/whistle.v1.WhistleService/Ack"
 	// WhistleServiceNackProcedure is the fully-qualified name of the WhistleService's Nack RPC.
 	WhistleServiceNackProcedure = "/whistle.v1.WhistleService/Nack"
+	// WhistleServiceExtendLeaseProcedure is the fully-qualified name of the WhistleService's
+	// ExtendLease RPC.
+	WhistleServiceExtendLeaseProcedure = "/whistle.v1.WhistleService/ExtendLease"
+	// WhistleServiceGetSubscriptionProcedure is the fully-qualified name of the WhistleService's
+	// GetSubscription RPC.
+	WhistleServiceGetSubscriptionProcedure = "/whistle.v1.WhistleService/GetSubscription"
+	// WhistleServiceSetPausedProcedure is the fully-qualified name of the WhistleService's SetPaused
+	// RPC.
+	WhistleServiceSetPausedProcedure = "/whistle.v1.WhistleService/SetPaused"
 	// WhistleServiceGetProgressProcedure is the fully-qualified name of the WhistleService's
 	// GetProgress RPC.
 	WhistleServiceGetProgressProcedure = "/whistle.v1.WhistleService/GetProgress"
@@ -64,12 +79,22 @@ const (
 // WhistleServiceClient is a client for the whistle.v1.WhistleService service.
 type WhistleServiceClient interface {
 	// Publish durably accepts a message or recognizes a retry of the same bytes.
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	Publish(context.Context, *connect.Request[v1.PublishRequest]) (*connect.Response[v1.PublishResponse], error)
+	// LookupPublish returns the same receipt as an identical Publish replay.
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	LookupPublish(context.Context, *connect.Request[v1.LookupPublishRequest]) (*connect.Response[v1.PublishResponse], error)
+	CancelScheduled(context.Context, *connect.Request[v1.CancelScheduledRequest]) (*connect.Response[v1.CancelScheduledResponse], error)
 	// Pull waits for one message on a single subscription partition.
 	Pull(context.Context, *connect.Request[v1.PullRequest]) (*connect.Response[v1.PullResponse], error)
 	// Confirm a live Pull reservation after durable processing.
 	Ack(context.Context, *connect.Request[v1.AckRequest]) (*connect.Response[v1.AckResponse], error)
 	Nack(context.Context, *connect.Request[v1.NackRequest]) (*connect.Response[v1.NackResponse], error)
+	// ExtendLease uses an absolute UTC Unix millisecond deadline.
+	ExtendLease(context.Context, *connect.Request[v1.ExtendLeaseRequest]) (*connect.Response[v1.ExtendLeaseResponse], error)
+	GetSubscription(context.Context, *connect.Request[v1.GetSubscriptionRequest]) (*connect.Response[v1.GetSubscriptionResponse], error)
+	SetPaused(context.Context, *connect.Request[v1.SetPausedRequest]) (*connect.Response[v1.SetPausedResponse], error)
 	GetProgress(context.Context, *connect.Request[v1.GetProgressRequest]) (*connect.Response[v1.GetProgressResponse], error)
 	GetEvent(context.Context, *connect.Request[v1.GetEventRequest]) (*connect.Response[v1.GetEventResponse], error)
 	ListDeliveryHistory(context.Context, *connect.Request[v1.ListDeliveryHistoryRequest]) (*connect.Response[v1.ListDeliveryHistoryResponse], error)
@@ -96,6 +121,18 @@ func NewWhistleServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(whistleServiceMethods.ByName("Publish")),
 			connect.WithClientOptions(opts...),
 		),
+		lookupPublish: connect.NewClient[v1.LookupPublishRequest, v1.PublishResponse](
+			httpClient,
+			baseURL+WhistleServiceLookupPublishProcedure,
+			connect.WithSchema(whistleServiceMethods.ByName("LookupPublish")),
+			connect.WithClientOptions(opts...),
+		),
+		cancelScheduled: connect.NewClient[v1.CancelScheduledRequest, v1.CancelScheduledResponse](
+			httpClient,
+			baseURL+WhistleServiceCancelScheduledProcedure,
+			connect.WithSchema(whistleServiceMethods.ByName("CancelScheduled")),
+			connect.WithClientOptions(opts...),
+		),
 		pull: connect.NewClient[v1.PullRequest, v1.PullResponse](
 			httpClient,
 			baseURL+WhistleServicePullProcedure,
@@ -112,6 +149,24 @@ func NewWhistleServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			httpClient,
 			baseURL+WhistleServiceNackProcedure,
 			connect.WithSchema(whistleServiceMethods.ByName("Nack")),
+			connect.WithClientOptions(opts...),
+		),
+		extendLease: connect.NewClient[v1.ExtendLeaseRequest, v1.ExtendLeaseResponse](
+			httpClient,
+			baseURL+WhistleServiceExtendLeaseProcedure,
+			connect.WithSchema(whistleServiceMethods.ByName("ExtendLease")),
+			connect.WithClientOptions(opts...),
+		),
+		getSubscription: connect.NewClient[v1.GetSubscriptionRequest, v1.GetSubscriptionResponse](
+			httpClient,
+			baseURL+WhistleServiceGetSubscriptionProcedure,
+			connect.WithSchema(whistleServiceMethods.ByName("GetSubscription")),
+			connect.WithClientOptions(opts...),
+		),
+		setPaused: connect.NewClient[v1.SetPausedRequest, v1.SetPausedResponse](
+			httpClient,
+			baseURL+WhistleServiceSetPausedProcedure,
+			connect.WithSchema(whistleServiceMethods.ByName("SetPaused")),
 			connect.WithClientOptions(opts...),
 		),
 		getProgress: connect.NewClient[v1.GetProgressRequest, v1.GetProgressResponse](
@@ -162,9 +217,14 @@ func NewWhistleServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 // whistleServiceClient implements WhistleServiceClient.
 type whistleServiceClient struct {
 	publish             *connect.Client[v1.PublishRequest, v1.PublishResponse]
+	lookupPublish       *connect.Client[v1.LookupPublishRequest, v1.PublishResponse]
+	cancelScheduled     *connect.Client[v1.CancelScheduledRequest, v1.CancelScheduledResponse]
 	pull                *connect.Client[v1.PullRequest, v1.PullResponse]
 	ack                 *connect.Client[v1.AckRequest, v1.AckResponse]
 	nack                *connect.Client[v1.NackRequest, v1.NackResponse]
+	extendLease         *connect.Client[v1.ExtendLeaseRequest, v1.ExtendLeaseResponse]
+	getSubscription     *connect.Client[v1.GetSubscriptionRequest, v1.GetSubscriptionResponse]
+	setPaused           *connect.Client[v1.SetPausedRequest, v1.SetPausedResponse]
 	getProgress         *connect.Client[v1.GetProgressRequest, v1.GetProgressResponse]
 	getEvent            *connect.Client[v1.GetEventRequest, v1.GetEventResponse]
 	listDeliveryHistory *connect.Client[v1.ListDeliveryHistoryRequest, v1.ListDeliveryHistoryResponse]
@@ -177,6 +237,16 @@ type whistleServiceClient struct {
 // Publish calls whistle.v1.WhistleService.Publish.
 func (c *whistleServiceClient) Publish(ctx context.Context, req *connect.Request[v1.PublishRequest]) (*connect.Response[v1.PublishResponse], error) {
 	return c.publish.CallUnary(ctx, req)
+}
+
+// LookupPublish calls whistle.v1.WhistleService.LookupPublish.
+func (c *whistleServiceClient) LookupPublish(ctx context.Context, req *connect.Request[v1.LookupPublishRequest]) (*connect.Response[v1.PublishResponse], error) {
+	return c.lookupPublish.CallUnary(ctx, req)
+}
+
+// CancelScheduled calls whistle.v1.WhistleService.CancelScheduled.
+func (c *whistleServiceClient) CancelScheduled(ctx context.Context, req *connect.Request[v1.CancelScheduledRequest]) (*connect.Response[v1.CancelScheduledResponse], error) {
+	return c.cancelScheduled.CallUnary(ctx, req)
 }
 
 // Pull calls whistle.v1.WhistleService.Pull.
@@ -192,6 +262,21 @@ func (c *whistleServiceClient) Ack(ctx context.Context, req *connect.Request[v1.
 // Nack calls whistle.v1.WhistleService.Nack.
 func (c *whistleServiceClient) Nack(ctx context.Context, req *connect.Request[v1.NackRequest]) (*connect.Response[v1.NackResponse], error) {
 	return c.nack.CallUnary(ctx, req)
+}
+
+// ExtendLease calls whistle.v1.WhistleService.ExtendLease.
+func (c *whistleServiceClient) ExtendLease(ctx context.Context, req *connect.Request[v1.ExtendLeaseRequest]) (*connect.Response[v1.ExtendLeaseResponse], error) {
+	return c.extendLease.CallUnary(ctx, req)
+}
+
+// GetSubscription calls whistle.v1.WhistleService.GetSubscription.
+func (c *whistleServiceClient) GetSubscription(ctx context.Context, req *connect.Request[v1.GetSubscriptionRequest]) (*connect.Response[v1.GetSubscriptionResponse], error) {
+	return c.getSubscription.CallUnary(ctx, req)
+}
+
+// SetPaused calls whistle.v1.WhistleService.SetPaused.
+func (c *whistleServiceClient) SetPaused(ctx context.Context, req *connect.Request[v1.SetPausedRequest]) (*connect.Response[v1.SetPausedResponse], error) {
+	return c.setPaused.CallUnary(ctx, req)
 }
 
 // GetProgress calls whistle.v1.WhistleService.GetProgress.
@@ -232,12 +317,22 @@ func (c *whistleServiceClient) Discard(ctx context.Context, req *connect.Request
 // WhistleServiceHandler is an implementation of the whistle.v1.WhistleService service.
 type WhistleServiceHandler interface {
 	// Publish durably accepts a message or recognizes a retry of the same bytes.
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
 	Publish(context.Context, *connect.Request[v1.PublishRequest]) (*connect.Response[v1.PublishResponse], error)
+	// LookupPublish returns the same receipt as an identical Publish replay.
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+	// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+	LookupPublish(context.Context, *connect.Request[v1.LookupPublishRequest]) (*connect.Response[v1.PublishResponse], error)
+	CancelScheduled(context.Context, *connect.Request[v1.CancelScheduledRequest]) (*connect.Response[v1.CancelScheduledResponse], error)
 	// Pull waits for one message on a single subscription partition.
 	Pull(context.Context, *connect.Request[v1.PullRequest]) (*connect.Response[v1.PullResponse], error)
 	// Confirm a live Pull reservation after durable processing.
 	Ack(context.Context, *connect.Request[v1.AckRequest]) (*connect.Response[v1.AckResponse], error)
 	Nack(context.Context, *connect.Request[v1.NackRequest]) (*connect.Response[v1.NackResponse], error)
+	// ExtendLease uses an absolute UTC Unix millisecond deadline.
+	ExtendLease(context.Context, *connect.Request[v1.ExtendLeaseRequest]) (*connect.Response[v1.ExtendLeaseResponse], error)
+	GetSubscription(context.Context, *connect.Request[v1.GetSubscriptionRequest]) (*connect.Response[v1.GetSubscriptionResponse], error)
+	SetPaused(context.Context, *connect.Request[v1.SetPausedRequest]) (*connect.Response[v1.SetPausedResponse], error)
 	GetProgress(context.Context, *connect.Request[v1.GetProgressRequest]) (*connect.Response[v1.GetProgressResponse], error)
 	GetEvent(context.Context, *connect.Request[v1.GetEventRequest]) (*connect.Response[v1.GetEventResponse], error)
 	ListDeliveryHistory(context.Context, *connect.Request[v1.ListDeliveryHistoryRequest]) (*connect.Response[v1.ListDeliveryHistoryResponse], error)
@@ -260,6 +355,18 @@ func NewWhistleServiceHandler(svc WhistleServiceHandler, opts ...connect.Handler
 		connect.WithSchema(whistleServiceMethods.ByName("Publish")),
 		connect.WithHandlerOptions(opts...),
 	)
+	whistleServiceLookupPublishHandler := connect.NewUnaryHandler(
+		WhistleServiceLookupPublishProcedure,
+		svc.LookupPublish,
+		connect.WithSchema(whistleServiceMethods.ByName("LookupPublish")),
+		connect.WithHandlerOptions(opts...),
+	)
+	whistleServiceCancelScheduledHandler := connect.NewUnaryHandler(
+		WhistleServiceCancelScheduledProcedure,
+		svc.CancelScheduled,
+		connect.WithSchema(whistleServiceMethods.ByName("CancelScheduled")),
+		connect.WithHandlerOptions(opts...),
+	)
 	whistleServicePullHandler := connect.NewUnaryHandler(
 		WhistleServicePullProcedure,
 		svc.Pull,
@@ -276,6 +383,24 @@ func NewWhistleServiceHandler(svc WhistleServiceHandler, opts ...connect.Handler
 		WhistleServiceNackProcedure,
 		svc.Nack,
 		connect.WithSchema(whistleServiceMethods.ByName("Nack")),
+		connect.WithHandlerOptions(opts...),
+	)
+	whistleServiceExtendLeaseHandler := connect.NewUnaryHandler(
+		WhistleServiceExtendLeaseProcedure,
+		svc.ExtendLease,
+		connect.WithSchema(whistleServiceMethods.ByName("ExtendLease")),
+		connect.WithHandlerOptions(opts...),
+	)
+	whistleServiceGetSubscriptionHandler := connect.NewUnaryHandler(
+		WhistleServiceGetSubscriptionProcedure,
+		svc.GetSubscription,
+		connect.WithSchema(whistleServiceMethods.ByName("GetSubscription")),
+		connect.WithHandlerOptions(opts...),
+	)
+	whistleServiceSetPausedHandler := connect.NewUnaryHandler(
+		WhistleServiceSetPausedProcedure,
+		svc.SetPaused,
+		connect.WithSchema(whistleServiceMethods.ByName("SetPaused")),
 		connect.WithHandlerOptions(opts...),
 	)
 	whistleServiceGetProgressHandler := connect.NewUnaryHandler(
@@ -324,12 +449,22 @@ func NewWhistleServiceHandler(svc WhistleServiceHandler, opts ...connect.Handler
 		switch r.URL.Path {
 		case WhistleServicePublishProcedure:
 			whistleServicePublishHandler.ServeHTTP(w, r)
+		case WhistleServiceLookupPublishProcedure:
+			whistleServiceLookupPublishHandler.ServeHTTP(w, r)
+		case WhistleServiceCancelScheduledProcedure:
+			whistleServiceCancelScheduledHandler.ServeHTTP(w, r)
 		case WhistleServicePullProcedure:
 			whistleServicePullHandler.ServeHTTP(w, r)
 		case WhistleServiceAckProcedure:
 			whistleServiceAckHandler.ServeHTTP(w, r)
 		case WhistleServiceNackProcedure:
 			whistleServiceNackHandler.ServeHTTP(w, r)
+		case WhistleServiceExtendLeaseProcedure:
+			whistleServiceExtendLeaseHandler.ServeHTTP(w, r)
+		case WhistleServiceGetSubscriptionProcedure:
+			whistleServiceGetSubscriptionHandler.ServeHTTP(w, r)
+		case WhistleServiceSetPausedProcedure:
+			whistleServiceSetPausedHandler.ServeHTTP(w, r)
 		case WhistleServiceGetProgressProcedure:
 			whistleServiceGetProgressHandler.ServeHTTP(w, r)
 		case WhistleServiceGetEventProcedure:
@@ -357,6 +492,14 @@ func (UnimplementedWhistleServiceHandler) Publish(context.Context, *connect.Requ
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("whistle.v1.WhistleService.Publish is not implemented"))
 }
 
+func (UnimplementedWhistleServiceHandler) LookupPublish(context.Context, *connect.Request[v1.LookupPublishRequest]) (*connect.Response[v1.PublishResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("whistle.v1.WhistleService.LookupPublish is not implemented"))
+}
+
+func (UnimplementedWhistleServiceHandler) CancelScheduled(context.Context, *connect.Request[v1.CancelScheduledRequest]) (*connect.Response[v1.CancelScheduledResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("whistle.v1.WhistleService.CancelScheduled is not implemented"))
+}
+
 func (UnimplementedWhistleServiceHandler) Pull(context.Context, *connect.Request[v1.PullRequest]) (*connect.Response[v1.PullResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("whistle.v1.WhistleService.Pull is not implemented"))
 }
@@ -367,6 +510,18 @@ func (UnimplementedWhistleServiceHandler) Ack(context.Context, *connect.Request[
 
 func (UnimplementedWhistleServiceHandler) Nack(context.Context, *connect.Request[v1.NackRequest]) (*connect.Response[v1.NackResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("whistle.v1.WhistleService.Nack is not implemented"))
+}
+
+func (UnimplementedWhistleServiceHandler) ExtendLease(context.Context, *connect.Request[v1.ExtendLeaseRequest]) (*connect.Response[v1.ExtendLeaseResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("whistle.v1.WhistleService.ExtendLease is not implemented"))
+}
+
+func (UnimplementedWhistleServiceHandler) GetSubscription(context.Context, *connect.Request[v1.GetSubscriptionRequest]) (*connect.Response[v1.GetSubscriptionResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("whistle.v1.WhistleService.GetSubscription is not implemented"))
+}
+
+func (UnimplementedWhistleServiceHandler) SetPaused(context.Context, *connect.Request[v1.SetPausedRequest]) (*connect.Response[v1.SetPausedResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("whistle.v1.WhistleService.SetPaused is not implemented"))
 }
 
 func (UnimplementedWhistleServiceHandler) GetProgress(context.Context, *connect.Request[v1.GetProgressRequest]) (*connect.Response[v1.GetProgressResponse], error) {

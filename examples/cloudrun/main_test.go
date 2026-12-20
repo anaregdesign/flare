@@ -40,8 +40,12 @@ func TestDispatch(t *testing.T) {
 		{"reports", 200, `{"name":"operations/1"}`, 204},
 	} {
 		dispatched := false
+		pushDeadline := time.Now().Add(3 * time.Second).UnixMilli()
 		client := &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
 			dispatched = true
+			if deadline, ok := r.Context().Deadline(); !ok || deadline.UnixMilli() >= pushDeadline {
+				t.Fatal("Jobs API call exceeds the Push budget")
+			}
 			if r.Method != "POST" || r.URL.String() != "https://run.googleapis.com/v2/"+job+":run" ||
 				r.Header.Get("Authorization") != "Bearer access" {
 				t.Fatal("unexpected Jobs API request")
@@ -56,7 +60,8 @@ func TestDispatch(t *testing.T) {
 		d := dispatcher{topic: "jobs", subscription: "reports", job: job, container: "worker", identity: identity{}, client: client}
 		body, err := protojson.Marshal(&sdk.Delivery{
 			Subscription: tc.sub, PublicationId: "pub-a", Attempt: 1, DeliveryId: "delivery-a", Lane: sdk.LaneNormal,
-			Deadline: time.Now().Add(time.Minute).UnixMilli(), Origin: &sdk.Origin{EventId: make([]byte, 32)}, TransportEventId: make([]byte, 32),
+			Deadline: time.Now().Add(30 * time.Second).UnixMilli(), PushDeadline: pushDeadline,
+			Origin: &sdk.Origin{EventId: make([]byte, 32)}, TransportEventId: make([]byte, 32),
 			Message: &sdk.Message{Topic: "jobs", Id: "a", Data: []byte("private"), Attributes: map[string]string{"job": "untrusted"}},
 		})
 		if err != nil {

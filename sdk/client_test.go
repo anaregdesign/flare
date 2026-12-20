@@ -51,6 +51,41 @@ func (s service) Publish(_ context.Context, req *connect.Request[pb.PublishReque
 	return connect.NewResponse(&pb.PublishResponse{Topic: "jobs", Id: "mail-a", PublicationId: "publication-a", Duplicate: true}), nil
 }
 
+func (s service) LookupPublish(_ context.Context, req *connect.Request[pb.LookupPublishRequest]) (*connect.Response[pb.PublishResponse], error) {
+	if req.Msg.Topic != "jobs" || req.Msg.Id != "mail-a" {
+		s.t.Error("incorrect lookup")
+	}
+	return connect.NewResponse(&pb.PublishResponse{Topic: "jobs", Id: "mail-a", PublicationId: "publication-a", Duplicate: true}), nil
+}
+
+func (s service) CancelScheduled(_ context.Context, req *connect.Request[pb.CancelScheduledRequest]) (*connect.Response[pb.CancelScheduledResponse], error) {
+	if req.Msg.PublicationId != "publication-b" {
+		s.t.Error("incorrect cancellation")
+	}
+	return connect.NewResponse(&pb.CancelScheduledResponse{PublicationId: "publication-b", State: sdk.StateCanceled, CanceledAt: 800, Actor: "publisher"}), nil
+}
+
+func (s service) GetSubscription(_ context.Context, req *connect.Request[pb.GetSubscriptionRequest]) (*connect.Response[pb.GetSubscriptionResponse], error) {
+	if req.Msg.Subscription != "mail" {
+		s.t.Error("incorrect Subscription")
+	}
+	return connect.NewResponse(&pb.GetSubscriptionResponse{Subscription: "mail", Revision: 3, MaxInFlight: 12, InFlight: 2, MinIntervalMillis: 25, NextAllowedAt: 900}), nil
+}
+
+func (s service) SetPaused(_ context.Context, req *connect.Request[pb.SetPausedRequest]) (*connect.Response[pb.SetPausedResponse], error) {
+	if req.Msg.Subscription != "mail" || req.Msg.ExpectedRevision != 3 || req.Msg.OperationId != "stop" || !req.Msg.Paused {
+		s.t.Error("incorrect pause operation")
+	}
+	return connect.NewResponse(&pb.SetPausedResponse{Subscription: "mail", Paused: true, Revision: 4, OperationId: "stop", Actor: "ops", RecordedAt: 850}), nil
+}
+
+func (s service) ExtendLease(_ context.Context, req *connect.Request[pb.ExtendLeaseRequest]) (*connect.Response[pb.ExtendLeaseResponse], error) {
+	if !proto.Equal(req.Msg.Receipt, receiptForDelivery()) || req.Msg.Deadline != 60000 {
+		s.t.Error("incorrect extension request")
+	}
+	return connect.NewResponse(&pb.ExtendLeaseResponse{Deadline: 61000}), nil
+}
+
 func (s service) Pull(_ context.Context, req *connect.Request[pb.PullRequest]) (*connect.Response[pb.PullResponse], error) {
 	if req.Msg.Subscription != "mail" || req.Msg.Lane != sdk.LaneNormal || req.Msg.Partition != 1 {
 		s.t.Error("incorrect Pull route")
@@ -58,7 +93,12 @@ func (s service) Pull(_ context.Context, req *connect.Request[pb.PullRequest]) (
 	if req.Msg.Consumer == "idle" {
 		return connect.NewResponse(&pb.PullResponse{}), nil
 	}
-	return connect.NewResponse(&pb.PullResponse{Delivery: delivery(), Receipt: receiptForDelivery()}), nil
+	d, receipt := delivery(), receiptForDelivery()
+	if req.Msg.Consumer == "push" {
+		d.PushDeadline = d.Deadline
+		receipt.Consumer = "push"
+	}
+	return connect.NewResponse(&pb.PullResponse{Delivery: d, Receipt: receipt}), nil
 }
 
 func (s service) Ack(_ context.Context, req *connect.Request[pb.AckRequest]) (*connect.Response[pb.AckResponse], error) {
@@ -99,6 +139,25 @@ func TestClient(t *testing.T) {
 	if err != nil || !receipt.GetDuplicate() {
 		t.Fatalf("Publish = %v, %v", receipt, err)
 	}
+	lookup, err := client.LookupPublish(ctx, "jobs", "mail-a")
+	if err != nil || !proto.Equal(lookup, receipt) {
+		t.Fatalf("LookupPublish = %v, %v", lookup, err)
+	}
+	canceled, err := client.CancelScheduled(ctx, "publication-b")
+	if err != nil || canceled.CanceledAt != 800 || canceled.Actor != "publisher" {
+		t.Fatalf("CancelScheduled = %v, %v", canceled, err)
+	}
+	sub, err := client.GetSubscription(ctx, "mail")
+	if err != nil || sub.MaxInFlight != 12 || sub.InFlight != 2 || sub.MinIntervalMillis != 25 || sub.NextAllowedAt != 900 {
+		t.Fatalf("GetSubscription = %v, %v", sub, err)
+	}
+	paused, err := client.SetPaused(ctx, &sdk.SetPausedRequest{Subscription: sub.Subscription, ExpectedRevision: sub.Revision, OperationId: "stop", Paused: true})
+	if err != nil || !paused.Paused || paused.Revision != 4 || paused.Actor != "ops" || paused.RecordedAt != 850 {
+		t.Fatalf("SetPaused = %v, %v", paused, err)
+	}
+	if _, err := client.Pull(ctx, "mail", sdk.LaneNormal, 1, "push"); err == nil {
+		t.Fatal("accepted Push deadline on Pull")
+	}
 	poll, err := client.Pull(ctx, "mail", sdk.LaneNormal, 1, "idle")
 	if err != nil || poll == nil || poll.Delivery != nil || poll.Receipt != nil {
 		t.Fatalf("empty poll = %v, %v", poll, err)
@@ -109,6 +168,13 @@ func TestClient(t *testing.T) {
 	poll, err = client.Pull(ctx, "mail", sdk.LaneNormal, 1, "worker")
 	if err != nil || !proto.Equal(poll.GetDelivery(), delivery()) || !proto.Equal(poll.GetReceipt(), receiptForDelivery()) {
 		t.Fatalf("Pull = %v, %v", poll, err)
+	}
+	extended, err := client.ExtendLease(ctx, poll.Receipt, 60000)
+	if err != nil || extended.Deadline != 61000 {
+		t.Fatalf("ExtendLease = %v, %v", extended, err)
+	}
+	if _, err := client.ExtendLease(ctx, nil, 60000); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Fatalf("nil receipt = %v", err)
 	}
 	confirmed, err := client.Ack(ctx, poll.Receipt)
 	if err != nil || confirmed.GetSettledNext() != 6 {

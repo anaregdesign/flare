@@ -54,7 +54,8 @@ func (d dispatcher) dispatch(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	ctx, cancel := context.WithDeadline(r.Context(), time.UnixMilli(delivery.Deadline))
+	// Leave time to send the response before Whistle's HTTP timeout.
+	ctx, cancel := context.WithDeadline(r.Context(), time.UnixMilli(delivery.PushDeadline).Add(-100*time.Millisecond))
 	defer cancel()
 	ctx, stop := context.WithTimeout(ctx, 8*time.Second)
 	defer stop()

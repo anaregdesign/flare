@@ -25,8 +25,11 @@ or retry independently.
 
 To wake a receiver even when application traffic stops, enable
 [periodic ticks](docs/configuration.md#periodic-ticks) on a dedicated Topic.
-The receiver can then scan its own durable outbox for due work. This option
-requires a Server built from this checkout and is absent from v0.2.0.
+The receiver can then scan its own durable outbox for due work. To
+schedule an individual Message, set `NotBefore` and optionally `ExpiresAt`
+in UTC Unix milliseconds. Whistle stages future work outside the partition
+until it is due. A later immediate publication can proceed first. See
+[scheduled publication](docs/scheduling.md) for ordering and cancellation.
 
 To run a subscriber locally, follow the [mail example](examples/mail/README.md)
 with a Whistle Server and a local SMTP test sink. To test both modes without
@@ -44,22 +47,25 @@ scripts/check-hitch.sh
 The script starts three disposable Hitch Stores and a Whistle Server. It
 publishes through the Go SDK, checks independent Pull and Push delivery,
 restarts with a live lease, and exercises retries, dead letters, redrive
-and discard. It removes the temporary cluster and credentials at exit.
+discard, scheduling, TTL, pause, resume and lease extension. It removes the temporary cluster and credentials at exit.
 See the [configuration guide](docs/configuration.md) for setup with your
 own cluster, TLS, roles and Push endpoints.
 
-## Install v0.2.0
+## Install v0.3.0
 
 ```sh
-go get github.com/anaregdesign/whistle/sdk@v0.2.0
-go install github.com/anaregdesign/whistle/server/cmd/whistle@v0.2.0
-docker pull ghcr.io/anaregdesign/whistle:v0.2.0
+go get github.com/anaregdesign/whistle/sdk@v0.3.0
+go install github.com/anaregdesign/whistle/server/cmd/whistle@v0.3.0
+docker pull ghcr.io/anaregdesign/whistle:v0.3.0
 ```
 
 The SDK, Protobuf bindings and Server share a root Go module and release
 tag. Follow the [Hitch bootstrap guide](docs/configuration.md#hitch-bootstrap)
-to set up the Stores. During v0, review the API, configuration and storage
-contract before upgrading. No backward compatibility is promised.
+to set up the Stores. **Use a fresh dedicated Keyspace for v0.3.0.**
+Drain and fence the previous installation first. Review the
+[cutover instructions](docs/delivery-plan.md#storage-and-rollout) before
+moving traffic. Upgrade subscribers with the Server. Push requires
+`pushDeadline` and the SDK rejects deliveries missing it.
 
 ## Publish a job
 
@@ -180,6 +186,7 @@ import (
     "context"
     "crypto/subtle"
     "net/http"
+    "time"
 
     "github.com/anaregdesign/whistle/sdk"
 )
@@ -198,7 +205,9 @@ func registerAudit(mux *http.ServeMux, token string,
             w.WriteHeader(http.StatusBadRequest)
             return
         }
-        if err := record(r.Context(), d); err != nil {
+        ctx, cancel := context.WithDeadline(r.Context(), time.UnixMilli(d.PushDeadline))
+        defer cancel()
+        if ctx.Err() != nil || record(ctx, d) != nil {
             w.WriteHeader(http.StatusServiceUnavailable)
             return
         }
@@ -228,19 +237,28 @@ See the [Go lookup example](sdk/example_test.go).
 
 | RPC | Purpose |
 | --- | --- |
+| `LookupPublish` | Reconcile an uncertain Publish by Topic and producer ID within the seven-day window. |
+| `CancelScheduled` | Cancel a pending publication by publication ID before release. |
+| `GetSubscription`, `SetPaused` | Inspect activity and limits. An operator uses the current control revision and a fresh operation ID to pause or resume new reservations. |
+| `ExtendLease` | A Pull worker supplies its Receipt and an absolute deadline. Repeat the same target after a lost reply. |
 | `GetEvent`, `ListDeliveryHistory` | Look up a publication by its ID or, after relay, the original Hitch Event ID. Read attempts, outcomes and operator actions in revision order. |
 | `GetProgress` | Compare backlog, settled offsets and native ACK progress per lane and partition. |
 | `ListDeadLetters`, `GetDeadLetter` | Inspect a Subscription's unresolved entries. Reading the retained message requires a separate grant. |
 | `Redrive`, `Discard` | Supply the current revision, an operation ID and a reason. Redrive starts a new cycle for that Subscription alone. Discard is irreversible. |
 
 - Ordering holds within a Subscription, lane and partition. One active
-  attempt owns a 30-second lease covering delivery, processing and settlement.
-- Automatic retries stay on the same lane after delays of 1, 2, 4 and 8
+  attempt starts with a 30-second lease capped by message expiry. A Pull
+  worker can extend it up to five minutes from the original reservation.
+  Use [flow control](docs/flow-control.md) to limit concurrent reservations
+  and minimum spacing across partitions and replicas.
+- By default, automatic retries stay on the same lane after delays of 1, 2, 4 and 8
   seconds. On the fifth failure, Whistle records a dead letter and releases
   the partition head in one transaction. Only then can Whistle retire the
   native delivery. Unresolved entries retain their message until redrive
-  or discard.
-- Success or discard starts a 30-day history window. Publisher deduplication
+  or discard. Set the [retry policy](docs/delivery-policy.md) per Subscription
+  to change the budget, backoff and jitter. TTL takes priority over retry
+  and dead lettering. An open dead letter past TTL can only be discarded.
+- Success, cancellation, TTL expiry or discard starts a 30-day history window. Publisher deduplication
   expires independently seven days after admission. A new publication with
   the same producer ID gets its own identity and history.
 - A lost reply can repeat an external effect. Use an application outbox
@@ -262,7 +280,7 @@ go test -race ./...
 go build ./...
 (cd pb && buf lint && buf format --diff --exit-code && buf generate)
 git diff --exit-code -- pb/whistle
-(cd formal && lake build && for m in Publication Dispatch Recovery Transport Whistle; do lake env leanchecker "$m" || exit 1; done)
+(cd formal && lake build && for m in Publication Dispatch Recovery Transport Whistle Schedule DeliveryPolicy Flow Settlement; do lake env leanchecker "$m" || exit 1; done)
 ```
 
 [CI](.github/workflows/ci.yml) also runs the Server image against Hitch.
