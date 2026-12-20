@@ -38,7 +38,7 @@ deployed Server.
 ## Hitch bootstrap
 
 Flare uses the Hitch SDK in Direct mode. Follow the
-[Hitch Store v0.17.0 beta setup](https://github.com/anaregdesign/hitch/blob/v0.17.0/README.md)
+[Hitch Store v0.18.0 beta setup](https://github.com/anaregdesign/hitch/blob/v0.18.0/README.md)
 to provision a fresh cluster.
 Give Flare a dedicated Keyspace and coordinator identity. Make all advertised
 Store origins reachable from Flare. Keep the coordinator key private to Flare.

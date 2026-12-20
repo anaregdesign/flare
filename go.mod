@@ -5,7 +5,7 @@ go 1.26.11
 require (
 	cloud.google.com/go/auth v0.24.8
 	connectrpc.com/connect v1.21.1
-	github.com/anaregdesign/hitch/sdk v0.14.2
+	github.com/anaregdesign/hitch/sdk v0.15.0
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/client_model v0.6.3
 	github.com/prometheus/common v0.72.0
