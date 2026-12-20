@@ -2,8 +2,10 @@ package config
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/anaregdesign/flare/server/internal/hitchstore"
 	"github.com/anaregdesign/hitch/sdk"
@@ -102,6 +104,27 @@ func TestManifest(t *testing.T) {
 	}
 	if _, err := manifest([]byte(encode(t, p)), "flare", coordinatorName); err == nil {
 		t.Fatal("ignored cluster-wide Topic limit")
+	}
+}
+
+func TestTickInterval(t *testing.T) {
+	list := settings(t)
+	for _, invalid := range []string{`null`, `1`, `true`, `""`, `"bad"`, `"0s"`, `"-1s"`, `"1.5s"`, `"24h1s"`} {
+		list[0].TickInterval = json.RawMessage(invalid)
+		if err := match(t, list, fixtureManifest(t)); err == nil {
+			t.Errorf("accepted tick_interval %s", invalid)
+		}
+	}
+	for raw, want := range map[string]time.Duration{"": 0, `"1s"`: time.Second, `"60s"`: time.Minute, `"24h"`: 24 * time.Hour} {
+		list[0].TickInterval = json.RawMessage(raw)
+		policy, err := manifest([]byte(encode(t, fixtureManifest(t))), "flare", coordinatorName)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := routes(encode(t, list), policy.topics, coordinatorName, make(credentials))
+		if err != nil || len(got) != 1 || got[0].TickInterval != want {
+			t.Fatalf("tick_interval %q failed: %v", raw, err)
+		}
 	}
 }
 

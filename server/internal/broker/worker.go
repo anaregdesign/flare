@@ -22,6 +22,9 @@ func (b *Broker) signal(s storage.Scope) {
 
 func (b *Broker) Run(ctx context.Context) {
 	var workers sync.WaitGroup
+	for topic, source := range b.ticks {
+		workers.Go(func() { b.runTicks(ctx, topic, source) })
+	}
 	if b.metrics != nil {
 		workers.Go(func() { b.sampleQueues(ctx) })
 	}

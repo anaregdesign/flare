@@ -11,6 +11,7 @@ Scope the examples below to one deployment.
 | Metric | Labels and meaning |
 | --- | --- |
 | `flare_publications_total` | Confirmed decisions per `topic`. The `result` is `accepted` for a new publication, `duplicate` for a successful retry, or `conflict` for ID reuse with changed content. |
+| `flare_tick_publish_failures_total` | [Periodic Publish](configuration.md#periodic-ticks) calls without a confirmed success per `topic`, excluding shutdown. Other replicas may have succeeded. Confirmed decisions also use `flare_publications_total`. Each replica can observe a duplicate for the same slot. |
 | `flare_pull_responses_total` | Successful broker responses by `result` (`delivered` or `empty`). |
 | `flare_pull_waits_total`, `flare_pull_wait_seconds_total` | Count and elapsed time of completed polling pauses after an unsuccessful reservation. A confirmed local bind wakes one waiter. Absent and active heads are rechecked after 200 ms. A waiting head uses the remaining retry delay, capped at 2 seconds per check. A long poll may pause many times. Includes partial pauses on cancellation or timeout. Excludes storage calls and transaction backoff. |
 | `flare_delivery_reservations_total` | Reservations confirmed for dispatch per `subscription` and `lane` (`normal` or `redrive`). A handler may still fail to run. |

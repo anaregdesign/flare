@@ -151,6 +151,35 @@ Keyspace starts all serials at zero. The first accepted serial is one. A guarded
 may advance the bucket clock but never changes the ID, serial or deadline.
 Never confuse a reused producer ID with a lookup of old delivery history.
 
+### Periodic publication
+
+A source Topic may enable one periodic producer through
+[`tick_interval`](configuration.md#periodic-ticks). Omission disables it.
+For a positive whole-second interval `n` from 1 through 86,400 and a UTC
+sample in Unix seconds, let `s = floor(sample / n) * n`. Each replica
+attempts the current slot at startup and on observing a later slot. It
+keeps at most one call in flight per enabled Topic with a five-second
+context budget. Recompute the slot after each call. Skip missed slots
+and wait for a later slot after a failed or unconfirmed call. In-process
+clock rollback cannot move that producer to an earlier slot.
+
+Use the configured Topic's publisher grant and the ordinary guarded
+Publish decision. The Message ID is `flare.tick.v1/<n>/<s>` in canonical
+decimal. Set `source` to `flare`, `type` to `flare.tick.v1`, and
+`content_type` to `application/json`. Encode data as the UTF-8 bytes of
+`{"interval_seconds":<n>,"slot_start_ms":<s times 1000>}` in that order,
+without whitespace. Leave all other producer metadata unset. On enabled
+Topics reject external Publish IDs beginning with `flare.tick.v1/` as
+INVALID_ARGUMENT. The prefix and metadata confer no authority.
+
+The same Topic, interval and slot give identical producer inputs across
+replicas and restarts. The normal seven-day deduplication window applies.
+Tick production is best effort. Once accepted, a tick has all the delivery,
+history and retention obligations of any other publication. Timer settings
+do not change the transport topology. A receiver must tolerate missed,
+repeated and late wake-ups and maintain its own durable work schedule.
+Flare has no access to application records or business deadlines.
+
 ## 4. Delivery and completion
 
 The durable state per publication and Subscription starts awaiting relay.

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -13,9 +14,10 @@ import (
 )
 
 type topic struct {
-	Name             string         `json:"name"`
-	PublishTokenFile string         `json:"publish_token_file"`
-	Subscriptions    []subscription `json:"subscriptions"`
+	Name             string          `json:"name"`
+	PublishTokenFile string          `json:"publish_token_file"`
+	TickInterval     json.RawMessage `json:"tick_interval,omitempty"`
+	Subscriptions    []subscription  `json:"subscriptions"`
 }
 
 type subscription struct {
@@ -81,6 +83,16 @@ func routes(raw string, policy map[string]policyTopic, principal string, used cr
 			return nil, fmt.Errorf("Topic %s publisher: %w", t.Name, err)
 		}
 		item := broker.Topic{Name: t.Name, PublishToken: token}
+		if t.TickInterval != nil {
+			var interval string
+			if json.Unmarshal(t.TickInterval, &interval) != nil {
+				return nil, errors.New("tick_interval must be a duration string")
+			}
+			item.TickInterval, err = time.ParseDuration(interval)
+			if err != nil || !broker.ValidTickInterval(item.TickInterval) {
+				return nil, errors.New("tick_interval must be whole seconds from 1s through 24h")
+			}
+		}
 		for _, s := range t.Subscriptions {
 			if seen[s.Name] || source.Groups[s.Name] == nil {
 				return nil, errors.New("duplicate Subscription or missing source Group")

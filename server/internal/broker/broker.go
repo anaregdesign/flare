@@ -53,6 +53,7 @@ type Operator struct {
 }
 type Topic struct {
 	Name, PublishToken string
+	TickInterval       time.Duration
 	Subscriptions      []Subscription
 }
 type Subscription struct {
@@ -98,6 +99,7 @@ type Broker struct {
 	store     storage.Store
 	routes    map[string]route
 	topics    map[string][]string
+	ticks     map[string]tickSource
 	grants    map[[32]byte]access
 	scopes    []storage.Scope
 	meta      manifest
@@ -120,6 +122,7 @@ func New(ctx context.Context, store storage.Store, topics []Topic) (*Broker, err
 	b := &Broker{
 		store: store, routes: map[string]route{}, topics: map[string][]string{},
 		grants: map[[32]byte]access{}, now: func() int64 { return time.Now().UnixMilli() },
+		ticks:     make(map[string]tickSource),
 		wake:      make(map[storage.Scope]chan struct{}),
 		pullReady: make(map[storage.Scope]chan struct{}),
 	}
@@ -133,6 +136,12 @@ func New(ctx context.Context, store storage.Store, topics []Topic) (*Broker, err
 		seen[t.Name] = true
 		if err := b.grant(t.PublishToken, access{publisher: t.Name}); err != nil {
 			return nil, err
+		}
+		if t.TickInterval != 0 {
+			if !ValidTickInterval(t.TickInterval) {
+				return nil, errors.New("invalid tick interval")
+			}
+			b.ticks[t.Name] = tickSource{t.TickInterval, sha256.Sum256([]byte(t.PublishToken))}
 		}
 		for _, s := range t.Subscriptions {
 			if _, exists := b.routes[s.Name]; exists || !sdk.ValidKeyspace(s.Name) || !sdk.ValidKeyspace(s.RedriveTopic) || seen[s.RedriveTopic] || s.Partitions == 0 || s.Partitions > 256 || s.Principal == "" || (s.PullToken == "") == (s.Push == nil) {
