@@ -8,8 +8,8 @@ import (
 	"math"
 	"slices"
 
-	"github.com/anaregdesign/flare/server/internal/storage"
 	"github.com/anaregdesign/hitch/sdk"
+	"github.com/anaregdesign/whistle/server/internal/storage"
 )
 
 const (
@@ -48,7 +48,7 @@ func (s *Store) Inspect(ctx context.Context, scope storage.Scope) (storage.Progr
 		return storage.Progress{}, fmt.Errorf("expected protected bootstrap Group %q on Topic %q partition %d", scope.Group, scope.Topic, scope.Partition)
 	}
 	if !bytes.Equal(info.PolicyDigest, s.policyDigest[:]) {
-		return storage.Progress{}, errors.New("Hitch bootstrap policy digest does not match FLARE_HITCH_POLICY_FILE")
+		return storage.Progress{}, errors.New("Hitch bootstrap policy digest does not match WHISTLE_HITCH_POLICY_FILE")
 	}
 	if info.CapacityBytes < MinimumRetentionBytes {
 		return storage.Progress{}, fmt.Errorf("Topic %q requires at least %d retained bytes per partition", scope.Topic, MinimumRetentionBytes)
@@ -73,7 +73,7 @@ func (s *Store) Inspect(ctx context.Context, scope storage.Scope) (storage.Progr
 
 // Receive resumes at the durable Group head. Closing the stream releases only
 // the transport. Hitch retains its own assignment and token until expiry,
-// independently of any application lease persisted by Flare.
+// independently of any application lease persisted by Whistle.
 func (s *Store) Receive(ctx context.Context, scope storage.Scope, owner string) (storage.Frame, error) {
 	sub := s.subscription(scope, owner)
 	if len(sub.ClusterIncarnation) == 0 {

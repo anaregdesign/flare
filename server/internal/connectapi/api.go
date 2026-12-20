@@ -1,4 +1,4 @@
-// Package connectapi maps Flare's public Connect RPCs to the broker.
+// Package connectapi maps Whistle's public Connect RPCs to the broker.
 package connectapi
 
 import (
@@ -9,11 +9,11 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	pb "github.com/anaregdesign/flare/pb/flare/v1"
-	pbconnect "github.com/anaregdesign/flare/pb/flare/v1/flarev1connect"
-	"github.com/anaregdesign/flare/server/internal/broker"
-	"github.com/anaregdesign/flare/server/internal/metrics"
-	"github.com/anaregdesign/flare/server/internal/storage"
+	pb "github.com/anaregdesign/whistle/pb/whistle/v1"
+	pbconnect "github.com/anaregdesign/whistle/pb/whistle/v1/whistlev1connect"
+	"github.com/anaregdesign/whistle/server/internal/broker"
+	"github.com/anaregdesign/whistle/server/internal/metrics"
+	"github.com/anaregdesign/whistle/server/internal/storage"
 	"github.com/prometheus/client_golang/prometheus"
 )
 
@@ -38,7 +38,7 @@ func Handler(b *broker.Broker, ping func(context.Context) error, m *metrics.Metr
 		mux.Handle("GET /metrics", m)
 		opts = append(opts, connect.WithInterceptors(connect.UnaryInterceptorFunc(m.Intercept)))
 	}
-	prefix, service := pbconnect.NewFlareServiceHandler(&api{b}, opts...)
+	prefix, service := pbconnect.NewWhistleServiceHandler(&api{b}, opts...)
 	// Long polls must never consume all the slots needed to confirm deliveries.
 	type pool struct {
 		slots    chan struct{}
@@ -56,11 +56,11 @@ func Handler(b *broker.Broker, ping func(context.Context) error, m *metrics.Metr
 	mux.HandleFunc(prefix, func(w http.ResponseWriter, r *http.Request) {
 		p := calls
 		switch r.URL.Path {
-		case pbconnect.FlareServicePullProcedure:
+		case pbconnect.WhistleServicePullProcedure:
 			p = polls
-		case pbconnect.FlareServiceAckProcedure, pbconnect.FlareServiceNackProcedure:
+		case pbconnect.WhistleServiceAckProcedure, pbconnect.WhistleServiceNackProcedure:
 			p = settlements
-		case pbconnect.FlareServiceRedriveProcedure, pbconnect.FlareServiceDiscardProcedure:
+		case pbconnect.WhistleServiceRedriveProcedure, pbconnect.WhistleServiceDiscardProcedure:
 			p = operations
 		}
 		select {

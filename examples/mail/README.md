@@ -1,11 +1,11 @@
 # Deliver a mail job to a local SMTP sink
 
-This example runs against a Flare server and a local SMTP test sink such as
+This example runs against a Whistle server and a local SMTP test sink such as
 Mailpit. It uses a single-partition Topic named `jobs` and a Subscription named
-`mail`. Set `FLARE_TOPIC` and `FLARE_SUBSCRIPTION` to use different names.
+`mail`. Set `WHISTLE_TOPIC` and `WHISTLE_SUBSCRIPTION` to use different names.
 Use fictional addresses and test messages. The SMTP client and Push listener
-only accept literal loopback addresses. The default Flare URL is
-`http://127.0.0.1:8080`. Override it with `FLARE_URL` for HTTPS.
+only accept literal loopback addresses. The default Whistle URL is
+`http://127.0.0.1:8080`. Override it with `WHISTLE_URL` for HTTPS.
 
 Run the self-contained SMTP test from the repository root with
 `go test ./examples/mail -run TestPushToSMTP`. It opens a temporary local
@@ -23,7 +23,7 @@ cat >"$MAIL_JOB_DIR/mail-demo.json" <<'JSON'
   "From": "sender@example.invalid",
   "To": "reader@example.invalid",
   "Subject": "Local notification",
-  "Text": "Delivered through Flare.",
+  "Text": "Delivered through Whistle.",
   "ExpiresAt": "2099-01-01T00:00:00Z"
 }
 JSON
@@ -37,22 +37,22 @@ For Pull, the following worker polls the normal and redrive lanes on partition
 zero. It passes back the receipt after processing and sends a Nack on failure.
 
 ```sh
-MAIL_MODE=pull FLARE_TOKEN_FILE=/path/to/pull-token go run ./examples/mail
+MAIL_MODE=pull WHISTLE_TOKEN_FILE=/path/to/pull-token go run ./examples/mail
 ```
 
-For Push, configure Flare with endpoint `http://127.0.0.1:8090/mail` and
-the matching Push bearer file. Run Flare and the receiver in the same network
+For Push, configure Whistle with endpoint `http://127.0.0.1:8090/mail` and
+the matching Push bearer file. Run Whistle and the receiver in the same network
 namespace. To change the loopback listener set `MAIL_PUSH_ADDR`.
 
 ```sh
-MAIL_MODE=push FLARE_TOKEN_FILE=/path/to/push-token go run ./examples/mail
+MAIL_MODE=push WHISTLE_TOKEN_FILE=/path/to/push-token go run ./examples/mail
 ```
 
 In a second terminal, publish the job reference. The publisher needs only
 the opaque ID and its own credential.
 
 ```sh
-MAIL_MODE=publish MAIL_JOB_ID=mail-demo FLARE_TOKEN_FILE=/path/to/publisher-token go run ./examples/mail
+MAIL_MODE=publish MAIL_JOB_ID=mail-demo WHISTLE_TOKEN_FILE=/path/to/publisher-token go run ./examples/mail
 ```
 
 Check the test sink for the message and the private directory for

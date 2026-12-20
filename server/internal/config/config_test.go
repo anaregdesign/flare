@@ -87,19 +87,19 @@ func encode(t *testing.T, value any) string {
 
 const (
 	policyPath      = "../../../deploy/compose/messaging.json"
-	coordinatorName = "flare-fixture"
+	coordinatorName = "whistle-fixture"
 )
 
 func TestLoad(t *testing.T) {
 	cert, key := identity(t, "hitch://coordinator/"+coordinatorName)
 	topics := settings(t)
 	env := map[string]string{
-		"FLARE_METRICS_TOKEN_FILE": "",
-		"FLARE_HITCH_SEEDS":        "1=https://one:8443,2=https://two:8443,3=https://three:8443",
-		"FLARE_HITCH_CA_FILE":      cert, "FLARE_HITCH_CERT_FILE": cert, "FLARE_HITCH_KEY_FILE": key,
-		"FLARE_HITCH_POLICY_FILE": policyPath, "FLARE_TOPICS": encode(t, topics),
-		"FLARE_HITCH_KEYSPACE": "", "FLARE_LISTEN_ADDR": "",
-		"FLARE_TLS_CERT_FILE": "", "FLARE_TLS_KEY_FILE": "",
+		"WHISTLE_METRICS_TOKEN_FILE": "",
+		"WHISTLE_HITCH_SEEDS":        "1=https://one:8443,2=https://two:8443,3=https://three:8443",
+		"WHISTLE_HITCH_CA_FILE":      cert, "WHISTLE_HITCH_CERT_FILE": cert, "WHISTLE_HITCH_KEY_FILE": key,
+		"WHISTLE_HITCH_POLICY_FILE": policyPath, "WHISTLE_TOPICS": encode(t, topics),
+		"WHISTLE_HITCH_KEYSPACE": "", "WHISTLE_LISTEN_ADDR": "",
+		"WHISTLE_TLS_CERT_FILE": "", "WHISTLE_TLS_KEY_FILE": "",
 	}
 	for name, value := range env {
 		t.Setenv(name, value)
@@ -113,7 +113,7 @@ func TestLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	if c.MetricsToken != "" || c.Address != "127.0.0.1:8080" || c.Keyspace != "flare" || len(c.Topics) != 1 || len(c.Topics[0].Subscriptions) != 2 {
+	if c.MetricsToken != "" || c.Address != "127.0.0.1:8080" || c.Keyspace != "whistle" || len(c.Topics) != 1 || len(c.Topics[0].Subscriptions) != 2 {
 		t.Fatal("unexpected defaults or routes")
 	}
 	pull, push := c.Topics[0].Subscriptions[0], c.Topics[0].Subscriptions[1]
@@ -123,9 +123,9 @@ func TestLoad(t *testing.T) {
 		t.Fatal("incorrect role or grant assignment")
 	}
 	for name, value := range map[string]string{
-		"FLARE_HITCH_SEEDS": "", "FLARE_HITCH_CA_FILE": key, "FLARE_HITCH_KEY_FILE": cert,
-		"FLARE_HITCH_POLICY_FILE": "", "FLARE_HITCH_KEYSPACE": "wrong", "FLARE_TOPICS": "[]",
-		"FLARE_LISTEN_ADDR": "0.0.0.0:8080", "FLARE_TLS_CERT_FILE": cert, "FLARE_TLS_KEY_FILE": key,
+		"WHISTLE_HITCH_SEEDS": "", "WHISTLE_HITCH_CA_FILE": key, "WHISTLE_HITCH_KEY_FILE": cert,
+		"WHISTLE_HITCH_POLICY_FILE": "", "WHISTLE_HITCH_KEYSPACE": "wrong", "WHISTLE_TOPICS": "[]",
+		"WHISTLE_LISTEN_ADDR": "0.0.0.0:8080", "WHISTLE_TLS_CERT_FILE": cert, "WHISTLE_TLS_KEY_FILE": key,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(name, value)
@@ -136,19 +136,19 @@ func TestLoad(t *testing.T) {
 	}
 	t.Run("scrape credentials", func(t *testing.T) {
 		for _, path := range []string{t.TempDir() + "/missing", write(t, []byte("short")), topics[0].PublishTokenFile, topics[0].Subscriptions[1].Push.TokenFile} {
-			t.Setenv("FLARE_METRICS_TOKEN_FILE", path)
+			t.Setenv("WHISTLE_METRICS_TOKEN_FILE", path)
 			if _, err := Load(); err == nil {
 				t.Fatal("accepted missing, malformed or reused scrape credential")
 			}
 		}
-		t.Setenv("FLARE_METRICS_TOKEN_FILE", tokenFile(t))
+		t.Setenv("WHISTLE_METRICS_TOKEN_FILE", tokenFile(t))
 		if got, err := Load(); err != nil || got.MetricsToken == "" {
 			t.Fatalf("loading scrape credential failed: %v", err)
 		}
 	})
-	t.Setenv("FLARE_LISTEN_ADDR", ":8080")
-	t.Setenv("FLARE_TLS_CERT_FILE", cert)
-	t.Setenv("FLARE_TLS_KEY_FILE", key)
+	t.Setenv("WHISTLE_LISTEN_ADDR", ":8080")
+	t.Setenv("WHISTLE_TLS_CERT_FILE", cert)
+	t.Setenv("WHISTLE_TLS_KEY_FILE", key)
 	if _, err := Load(); err != nil {
 		t.Fatal(err)
 	}

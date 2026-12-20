@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/anaregdesign/flare/sdk"
+	"github.com/anaregdesign/whistle/sdk"
 )
 
 var errInvalid = errors.New("invalid mail job")
@@ -102,7 +102,7 @@ func (j job) send(ctx context.Context, addr, id string) error {
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(data, "From: %s\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nMessage-ID: <%s@flare.invalid>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n",
+	_, err = fmt.Fprintf(data, "From: %s\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nMessage-ID: <%s@whistle.invalid>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n",
 		j.From, j.To, mime.QEncoding.Encode("utf-8", j.Subject), time.Now().UTC().Format(time.RFC1123Z), id)
 	if err != nil {
 		return err

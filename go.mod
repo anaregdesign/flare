@@ -1,4 +1,4 @@
-module github.com/anaregdesign/flare
+module github.com/anaregdesign/whistle
 
 go 1.26.11
 

@@ -15,8 +15,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/anaregdesign/flare/server/internal/broker"
 	"github.com/anaregdesign/hitch/sdk"
+	"github.com/anaregdesign/whistle/server/internal/broker"
 )
 
 type Config struct {
@@ -29,30 +29,30 @@ type Config struct {
 
 func Load() (*Config, error) {
 	c := &Config{
-		Address:  os.Getenv("FLARE_LISTEN_ADDR"),
-		Cert:     os.Getenv("FLARE_TLS_CERT_FILE"),
-		Key:      os.Getenv("FLARE_TLS_KEY_FILE"),
-		Keyspace: os.Getenv("FLARE_HITCH_KEYSPACE"),
+		Address:  os.Getenv("WHISTLE_LISTEN_ADDR"),
+		Cert:     os.Getenv("WHISTLE_TLS_CERT_FILE"),
+		Key:      os.Getenv("WHISTLE_TLS_KEY_FILE"),
+		Keyspace: os.Getenv("WHISTLE_HITCH_KEYSPACE"),
 	}
 	if c.Address == "" {
 		c.Address = "127.0.0.1:8080"
 	}
 	if c.Keyspace == "" {
-		c.Keyspace = "flare"
+		c.Keyspace = "whistle"
 	}
 	host, port, err := net.SplitHostPort(c.Address)
 	_, portErr := strconv.ParseUint(port, 10, 16)
 	if err != nil || portErr != nil || (c.Cert == "") != (c.Key == "") || c.Cert == "" && !net.ParseIP(host).IsLoopback() {
-		return nil, errors.New("FLARE_LISTEN_ADDR requires a numeric port and TLS outside literal loopback")
+		return nil, errors.New("WHISTLE_LISTEN_ADDR requires a numeric port and TLS outside literal loopback")
 	}
 	if !sdk.ValidKeyspace(c.Keyspace) {
-		return nil, errors.New("invalid FLARE_HITCH_KEYSPACE")
+		return nil, errors.New("invalid WHISTLE_HITCH_KEYSPACE")
 	}
-	c.Hitch.SeedStores, err = seedStores(os.Getenv("FLARE_HITCH_SEEDS"))
+	c.Hitch.SeedStores, err = seedStores(os.Getenv("WHISTLE_HITCH_SEEDS"))
 	if err != nil {
-		return nil, fmt.Errorf("FLARE_HITCH_SEEDS: %w", err)
+		return nil, fmt.Errorf("WHISTLE_HITCH_SEEDS: %w", err)
 	}
-	cert, err := tls.LoadX509KeyPair(os.Getenv("FLARE_HITCH_CERT_FILE"), os.Getenv("FLARE_HITCH_KEY_FILE"))
+	cert, err := tls.LoadX509KeyPair(os.Getenv("WHISTLE_HITCH_CERT_FILE"), os.Getenv("WHISTLE_HITCH_KEY_FILE"))
 	if err != nil {
 		return nil, fmt.Errorf("Hitch client certificate: %w", err)
 	}
@@ -60,31 +60,31 @@ func Load() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	ca, err := readFile(os.Getenv("FLARE_HITCH_CA_FILE"), 1<<20)
+	ca, err := readFile(os.Getenv("WHISTLE_HITCH_CA_FILE"), 1<<20)
 	roots := x509.NewCertPool()
 	if err != nil || !roots.AppendCertsFromPEM(ca) {
-		return nil, errors.New("cannot load FLARE_HITCH_CA_FILE")
+		return nil, errors.New("cannot load WHISTLE_HITCH_CA_FILE")
 	}
 	c.Hitch.Credentials = sdk.Credentials{Certificate: cert, RootCAs: roots}
-	raw, err := readFile(os.Getenv("FLARE_HITCH_POLICY_FILE"), 1<<20)
+	raw, err := readFile(os.Getenv("WHISTLE_HITCH_POLICY_FILE"), 1<<20)
 	if err != nil {
-		return nil, errors.New("cannot load FLARE_HITCH_POLICY_FILE")
+		return nil, errors.New("cannot load WHISTLE_HITCH_POLICY_FILE")
 	}
 	policy, err := manifest(raw, c.Keyspace, principal)
 	if err != nil {
-		return nil, fmt.Errorf("FLARE_HITCH_POLICY_FILE: %w", err)
+		return nil, fmt.Errorf("WHISTLE_HITCH_POLICY_FILE: %w", err)
 	}
 	c.PolicyDigest = policy.digest
 	used := make(credentials)
-	if path := os.Getenv("FLARE_METRICS_TOKEN_FILE"); path != "" {
+	if path := os.Getenv("WHISTLE_METRICS_TOKEN_FILE"); path != "" {
 		c.MetricsToken, err = used.read(path)
 		if err != nil {
-			return nil, fmt.Errorf("FLARE_METRICS_TOKEN_FILE: %w", err)
+			return nil, fmt.Errorf("WHISTLE_METRICS_TOKEN_FILE: %w", err)
 		}
 	}
-	c.Topics, err = routes(os.Getenv("FLARE_TOPICS"), policy.topics, principal, used)
+	c.Topics, err = routes(os.Getenv("WHISTLE_TOPICS"), policy.topics, principal, used)
 	if err != nil {
-		return nil, fmt.Errorf("FLARE_TOPICS: %w", err)
+		return nil, fmt.Errorf("WHISTLE_TOPICS: %w", err)
 	}
 	return c, nil
 }

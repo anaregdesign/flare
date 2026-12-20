@@ -8,14 +8,14 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	pb "github.com/anaregdesign/flare/pb/flare/v1"
-	pbconnect "github.com/anaregdesign/flare/pb/flare/v1/flarev1connect"
-	"github.com/anaregdesign/flare/sdk"
+	pb "github.com/anaregdesign/whistle/pb/whistle/v1"
+	pbconnect "github.com/anaregdesign/whistle/pb/whistle/v1/whistlev1connect"
+	"github.com/anaregdesign/whistle/sdk"
 	"google.golang.org/protobuf/proto"
 )
 
 type mailService struct {
-	pbconnect.UnimplementedFlareServiceHandler
+	pbconnect.UnimplementedWhistleServiceHandler
 	t        *testing.T
 	decision chan sdk.Reason
 	receipt  *sdk.Receipt
@@ -67,7 +67,7 @@ func TestPullDisposition(t *testing.T) {
 				save(t, w, job{"sender@example.invalid", "user@example.invalid", "old", "body", time.Now().Add(-time.Minute)})
 			}
 			s := &mailService{t: t, decision: make(chan sdk.Reason, 1), invalid: reason == sdk.ReasonInvalidData}
-			_, handler := pbconnect.NewFlareServiceHandler(s)
+			_, handler := pbconnect.NewWhistleServiceHandler(s)
 			server := httptest.NewServer(handler)
 			defer server.Close()
 			c, err := sdk.NewClient(server.Client(), server.URL, "token")

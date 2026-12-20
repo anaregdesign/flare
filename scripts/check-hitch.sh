@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build Flare and exercise the actual binary against three fresh Hitch voters.
+# Build Whistle and exercise the actual binary against three fresh Hitch voters.
 set -euo pipefail
 umask 077
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -13,12 +13,12 @@ fi
 export GOOS=linux CGO_ENABLED=0
 GOARCH=$(docker version --format '{{.Server.Arch}}')
 export GOARCH
-FLARE_FIXTURE_INCARNATION=$(openssl rand -hex 16)
-FLARE_FIXTURE_POLICY=$(cat deploy/compose/messaging.json)
-work=$(mktemp -d "${TMPDIR:-/tmp}/flare-test.XXXXXXXX")
-FLARE_FIXTURE_DIR=$(cd "$work" && pwd -P)
-export FLARE_FIXTURE_DIR FLARE_FIXTURE_INCARNATION FLARE_FIXTURE_POLICY
-compose=(docker compose --project-name "flare-test-$FLARE_FIXTURE_INCARNATION" --file deploy/compose/compose.yaml)
+WHISTLE_FIXTURE_INCARNATION=$(openssl rand -hex 16)
+WHISTLE_FIXTURE_POLICY=$(cat deploy/compose/messaging.json)
+work=$(mktemp -d "${TMPDIR:-/tmp}/whistle-test.XXXXXXXX")
+WHISTLE_FIXTURE_DIR=$(cd "$work" && pwd -P)
+export WHISTLE_FIXTURE_DIR WHISTLE_FIXTURE_INCARNATION WHISTLE_FIXTURE_POLICY
+compose=(docker compose --project-name "whistle-test-$WHISTLE_FIXTURE_INCARNATION" --file deploy/compose/compose.yaml)
 if [[ -n ${HITCH_FIXTURE_SUBNET:-} ]]; then
     compose+=(--file deploy/compose/subnet.yaml)
 fi
@@ -41,17 +41,17 @@ trap 'exit 143' TERM
 runner=(run --rm -T)
 test_name=TestHitch
 timeout=300s
-if [[ -n ${FLARE_BENCH_N:-} ]]; then
+if [[ -n ${WHISTLE_BENCH_N:-} ]]; then
     test_name=TestHitchBenchmark
     timeout=1h
-    runner+=(-e "FLARE_BENCH_N=$FLARE_BENCH_N" -e "FLARE_BENCH_DLQ_PAIRS=${FLARE_BENCH_DLQ_PAIRS:-1}")
+    runner+=(-e "WHISTLE_BENCH_N=$WHISTLE_BENCH_N" -e "WHISTLE_BENCH_DLQ_PAIRS=${WHISTLE_BENCH_DLQ_PAIRS:-1}")
 fi
-if [[ -n ${FLARE_TEST_IMAGE:-} ]]; then
+if [[ -n ${WHISTLE_TEST_IMAGE:-} ]]; then
     compose+=(--file deploy/compose/image.yaml)
 else
-    go build -mod=readonly -o "$work/flare" ./server/cmd/flare
-    chmod 755 "$work/flare"
-    runner+=(--volume "$FLARE_FIXTURE_DIR/flare:/flare:ro")
+    go build -mod=readonly -o "$work/whistle" ./server/cmd/whistle
+    chmod 755 "$work/whistle"
+    runner+=(--volume "$WHISTLE_FIXTURE_DIR/whistle:/whistle:ro")
 fi
 go test -mod=readonly -c -o "$work/integration.test" ./server/integration
 chmod 755 "$work/integration.test"
@@ -59,7 +59,7 @@ chmod 755 "$work/integration.test"
 credentials() {
     local role usage san dir
     openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
-        -subj /CN=Flare-Integration -config /dev/null -addext basicConstraints=critical,CA:TRUE \
+        -subj /CN=Whistle-Integration -config /dev/null -addext basicConstraints=critical,CA:TRUE \
         -addext keyUsage=critical,keyCertSign -keyout "$work/ca.key" -out "$work/ca.pem"
     while read -r role usage san; do
         dir="$work/$role"
@@ -81,11 +81,11 @@ EOF
 store-1 serverAuth,clientAuth DNS:store-1,URI:hitch://store/1
 store-2 serverAuth,clientAuth DNS:store-2,URI:hitch://store/2
 store-3 serverAuth,clientAuth DNS:store-3,URI:hitch://store/3
-coordinator clientAuth URI:hitch://coordinator/flare-fixture
+coordinator clientAuth URI:hitch://coordinator/whistle-fixture
 EOF
 }
 credentials
-printf '%s\n' "$FLARE_FIXTURE_POLICY" > "$work/coordinator/messaging.json"
+printf '%s\n' "$WHISTLE_FIXTURE_POLICY" > "$work/coordinator/messaging.json"
 chmod 644 "$work/coordinator/messaging.json"
 
 started=true

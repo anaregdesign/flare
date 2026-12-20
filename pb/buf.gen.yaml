@@ -3,7 +3,7 @@ managed:
   enabled: true
   override:
     - file_option: go_package_prefix
-      value: github.com/anaregdesign/flare/pb
+      value: github.com/anaregdesign/whistle/pb
 plugins:
   - local: [go, run, -mod=readonly, google.golang.org/protobuf/cmd/protoc-gen-go]
     out: .

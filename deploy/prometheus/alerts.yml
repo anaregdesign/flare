@@ -1,43 +1,43 @@
-# Example thresholds for one job per Flare deployment. Tune to the delivery SLO.
+# Example thresholds for one job per Whistle deployment. Tune to the delivery SLO.
 groups:
-  - name: flare
+  - name: whistle
     rules:
-      - alert: FlareScrapeFailed
-        expr: up{job="flare"} == 0
+      - alert: WhistleScrapeFailed
+        expr: up{job="whistle"} == 0
         for: 2m
         annotations:
-          summary: 'Cannot scrape Flare on {{ $labels.instance }}'
-      - alert: FlareAdmissionPressure
-        expr: rate(flare_admission_rejections_total[5m]) > 0
+          summary: 'Cannot scrape Whistle on {{ $labels.instance }}'
+      - alert: WhistleAdmissionPressure
+        expr: rate(whistle_admission_rejections_total[5m]) > 0
         for: 1m
         annotations:
-          summary: 'Flare is rejecting requests in the {{ $labels.pool }} pool on {{ $labels.instance }}'
-      - alert: FlareQueueSampleStale
+          summary: 'Whistle is rejecting requests in the {{ $labels.pool }} pool on {{ $labels.instance }}'
+      - alert: WhistleQueueSampleStale
         expr: |
-          time() - flare_queue_sample_timestamp_seconds > 300
-          or time() - flare_dead_letter_sample_timestamp_seconds > 300
+          time() - whistle_queue_sample_timestamp_seconds > 300
+          or time() - whistle_dead_letter_sample_timestamp_seconds > 300
         for: 5m
         annotations:
           summary: 'Check Hitch access for {{ $labels.subscription }} on {{ $labels.instance }}'
-      - alert: FlareOldBacklog
+      - alert: WhistleOldBacklog
         expr: |
-          (flare_queue_oldest_age_seconds > 300)
-          and (flare_queue_backlog > 0)
-          and (time() - flare_queue_sample_timestamp_seconds < 300)
+          (whistle_queue_oldest_age_seconds > 300)
+          and (whistle_queue_backlog > 0)
+          and (time() - whistle_queue_sample_timestamp_seconds < 300)
         for: 5m
         annotations:
           summary: 'Check consumers for {{ $labels.subscription }} {{ $labels.lane }} partition {{ $labels.partition }}'
-      - alert: FlareCleanupBehind
+      - alert: WhistleCleanupBehind
         expr: |
-          (flare_queue_cleanup_lag > 0)
-          and (time() - flare_queue_sample_timestamp_seconds < 300)
+          (whistle_queue_cleanup_lag > 0)
+          and (time() - whistle_queue_sample_timestamp_seconds < 300)
         for: 5m
         annotations:
           summary: 'Check Hitch ACK progress on {{ $labels.subscription }} {{ $labels.lane }} partition {{ $labels.partition }}'
-      - alert: FlareOpenDeadLetter
+      - alert: WhistleOpenDeadLetter
         expr: |
-          (flare_dead_letter_oldest_timestamp_seconds > 0)
-          and (time() - flare_dead_letter_sample_timestamp_seconds < 300)
+          (whistle_dead_letter_oldest_timestamp_seconds > 0)
+          and (time() - whistle_dead_letter_sample_timestamp_seconds < 300)
         for: 2m
         annotations:
           summary: 'Inspect unresolved dead letters for {{ $labels.subscription }}'

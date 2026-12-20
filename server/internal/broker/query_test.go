@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	pb "github.com/anaregdesign/flare/pb/flare/v1"
+	pb "github.com/anaregdesign/whistle/pb/whistle/v1"
 	"google.golang.org/protobuf/proto"
 )
 

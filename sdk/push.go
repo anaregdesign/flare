@@ -36,15 +36,15 @@ func validDelivery(d *Delivery) bool {
 func DecodePush(r io.Reader) (*Delivery, error) {
 	const maxBytes = 512 << 10
 	if r == nil {
-		return nil, errors.New("missing Flare Push body")
+		return nil, errors.New("missing Whistle Push body")
 	}
 	body, err := io.ReadAll(io.LimitReader(r, maxBytes+1))
 	if err != nil || len(body) > maxBytes {
-		return nil, errors.New("unreadable or oversized Flare Push body")
+		return nil, errors.New("unreadable or oversized Whistle Push body")
 	}
 	var d Delivery
 	if protojson.Unmarshal(body, &d) != nil || !validDelivery(&d) {
-		return nil, errors.New("invalid Flare Push delivery")
+		return nil, errors.New("invalid Whistle Push delivery")
 	}
 	return &d, nil
 }

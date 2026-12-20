@@ -13,7 +13,7 @@ import (
 	"math"
 	"time"
 
-	"github.com/anaregdesign/flare/server/internal/storage"
+	"github.com/anaregdesign/whistle/server/internal/storage"
 )
 
 // Every read contributing to a write becomes an exact presence/revision guard.

@@ -1,6 +1,6 @@
 import Publication
 
-namespace Flare
+namespace Whistle
 
 -- Scope identifies one physical Group cursor. Retry Topics have their own
 -- cursor even if their partition numbers coincide with the original ones.
@@ -245,4 +245,4 @@ theorem only_success_acknowledged (h : Head) (s : State) (good : Safe h s)
   cases he : x.reply <;> simp_all [confirms]
 
 end Dispatch
-end Flare
+end Whistle

@@ -1,30 +1,30 @@
-# Flare
+# Whistle
 
-Flare is a general-purpose Pub/Sub service for asynchronous work. A publisher
+Whistle is a general-purpose Pub/Sub service for asynchronous work. A publisher
 sends one message to a Topic. Each Subscription receives its own copy through
 a Pull worker or an authenticated HTTP Push. Consumers of the same
 Subscription share the work.
 
-Flare and [Flashlight](https://github.com/anaregdesign/flashlight) are
-independent services. Flare talks directly to
+Whistle and [Flashlight](https://github.com/anaregdesign/flashlight) are
+independent services. Whistle talks directly to
 [Hitch](https://github.com/anaregdesign/hitch) over mTLS. Hitch Stores own
-the log and durable state. Flare Servers need no local data volume.
+the log and durable state. Whistle Servers need no local data volume.
 
 ## Choose Pull or Push
 
 Choose one delivery mode per Subscription. In the
 [example configuration](docs/configuration.md#topics-and-credentials), you
 [publish a job](#publish-a-job) once to `jobs`. A worker pulls it from
-`mail` while Flare pushes a copy to `audit`. Each Subscription can finish
+`mail` while Whistle pushes a copy to `audit`. Each Subscription can finish
 or retry independently.
 
 | Mode | When to use it | Success | Failure |
 | --- | --- | --- | --- |
 | [Pull](#pull-from-a-worker) | A worker requests work when ready. It needs no inbound endpoint. | `Ack` with the Receipt | `Nack` or lease expiry |
-| [Push](#receive-a-push-over-https) | A service exposes an HTTPS endpoint for Flare to call. | HTTP 2xx | Non-2xx or timeout |
+| [Push](#receive-a-push-over-https) | A service exposes an HTTPS endpoint for Whistle to call. | HTTP 2xx | Non-2xx or timeout |
 
 To run a subscriber locally, follow the [mail example](examples/mail/README.md)
-with a Flare Server and a local SMTP test sink. To test both modes without
+with a Whistle Server and a local SMTP test sink. To test both modes without
 setting up a cluster yourself, run the Docker test below.
 
 ## Try it with Docker
@@ -36,19 +36,19 @@ run the end-to-end test.
 scripts/check-hitch.sh
 ```
 
-The script starts three disposable Hitch Stores and a Flare Server. It
+The script starts three disposable Hitch Stores and a Whistle Server. It
 publishes through the Go SDK, checks independent Pull and Push delivery,
 restarts with a live lease, and exercises retries, dead letters, redrive
 and discard. It removes the temporary cluster and credentials at exit.
 See the [configuration guide](docs/configuration.md) for setup with your
 own cluster, TLS, roles and Push endpoints.
 
-## Install v0.1.1
+## Install v0.2.0
 
 ```sh
-go get github.com/anaregdesign/flare/sdk@v0.1.1
-go install github.com/anaregdesign/flare/server/cmd/flare@v0.1.1
-docker pull ghcr.io/anaregdesign/flare:v0.1.1
+go get github.com/anaregdesign/whistle/sdk@v0.2.0
+go install github.com/anaregdesign/whistle/server/cmd/whistle@v0.2.0
+docker pull ghcr.io/anaregdesign/whistle:v0.2.0
 ```
 
 The SDK, Protobuf bindings and Server share a root Go module and release
@@ -58,8 +58,8 @@ contract before upgrading. No backward compatibility is promised.
 
 ## Publish a job
 
-Configure the Topic and its Subscriptions in `FLARE_TOPICS` before starting
-Flare. The Go examples use the Flare base URL as `endpoint` and credentials
+Configure the Topic and its Subscriptions in `WHISTLE_TOPICS` before starting
+Whistle. The Go examples use the Whistle base URL as `endpoint` and credentials
 read from separate mounted files with surrounding whitespace trimmed.
 Use the Topic's `publish_token_file` for this call. Give each new job a
 unique ID such as `mail-demo`. Sending just that reference keeps the address
@@ -71,7 +71,7 @@ package jobs
 import (
     "context"
 
-    "github.com/anaregdesign/flare/sdk"
+    "github.com/anaregdesign/whistle/sdk"
 )
 
 func publish(ctx context.Context, endpoint, token, jobID string) (string, error) {
@@ -91,7 +91,7 @@ func publish(ctx context.Context, endpoint, token, jobID string) (string, error)
 ```
 
 Keep `PublicationId` to [track delivery](#track-delivery-and-recover-failures).
-Publish succeeds once Flare has durably accepted the message. Either
+Publish succeeds once Whistle has durably accepted the message. Either
 subscriber may still be working. If the reply is lost, retry the identical
 Message within seven days of acceptance to get the original publication
 ID. Changing any field while reusing the same Topic and ID in that window
@@ -117,7 +117,7 @@ import (
     "context"
     "time"
 
-    "github.com/anaregdesign/flare/sdk"
+    "github.com/anaregdesign/whistle/sdk"
 )
 
 func pullMail(ctx context.Context, client *sdk.Client, lane sdk.Lane,
@@ -157,16 +157,16 @@ func pullMail(ctx context.Context, client *sdk.Client, lane sdk.Lane,
 Keep the Receipt private and pass it back unchanged. This loop exits on
 an RPC error. To recover from a lost reply, retain the Receipt and retry
 the same authenticated `Ack` or `Nack`, including the original `Nack` reason.
-If Flare recorded the decision, it returns the saved result while the
+If Whistle recorded the decision, it returns the saved result while the
 [delivery history](docs/specification.md#pull) is available, even after
 the lease expires. Never switch to `Nack` after an uncertain `Ack`.
 
 ## Receive a Push over HTTPS
 
 Set `push.endpoint` on the `audit` Subscription to your receiver URL, such as
-`https://audit.example.com/delivery`. Flare sends a Protobuf JSON
+`https://audit.example.com/delivery`. Whistle sends a Protobuf JSON
 `Delivery` by POST. The receiver checks the bearer from `push.token_file`
-before decoding the body. This token grants no Flare RPC access.
+before decoding the body. This token grants no Whistle RPC access.
 
 ```go
 package jobs
@@ -176,7 +176,7 @@ import (
     "crypto/subtle"
     "net/http"
 
-    "github.com/anaregdesign/flare/sdk"
+    "github.com/anaregdesign/whistle/sdk"
 )
 
 func registerAudit(mux *http.ServeMux, token string,
@@ -204,7 +204,7 @@ func registerAudit(mux *http.ServeMux, token string,
 
 Have `record` commit the audit entry before returning `nil`. The HTTP
 response is the acknowledgement. Push has no Receipt or separate Ack RPC.
-Flare waits up to 10 seconds by default, bounded by the remaining lease,
+Whistle waits up to 10 seconds by default, bounded by the remaining lease,
 and never follows redirects. For Google ID tokens, see
 [Push authentication](docs/configuration.md#push-authentication).
 
@@ -231,8 +231,8 @@ See the [Go lookup example](sdk/example_test.go).
 - Ordering holds within a Subscription, lane and partition. One active
   attempt owns a 30-second lease covering delivery, processing and settlement.
 - Automatic retries stay on the same lane after delays of 1, 2, 4 and 8
-  seconds. On the fifth failure, Flare records a dead letter and releases
-  the partition head in one transaction. Only then can Flare retire the
+  seconds. On the fifth failure, Whistle records a dead letter and releases
+  the partition head in one transaction. Only then can Whistle retire the
   native delivery. Unresolved entries retain their message until redrive
   or discard.
 - Success or discard starts a 30-day history window. Publisher deduplication
@@ -246,7 +246,7 @@ See the [Go lookup example](sdk/example_test.go).
 ## Development
 
 Start with a GitHub Issue. Review the [specification](docs/specification.md),
-[wire schema](pb/proto/flare/v1/flare.proto) and
+[wire schema](pb/proto/whistle/v1/whistle.proto) and
 [verification scope](docs/verification.md) together.
 
 ```sh
@@ -256,8 +256,8 @@ go vet ./...
 go test -race ./...
 go build ./...
 (cd pb && buf lint && buf format --diff --exit-code && buf generate)
-git diff --exit-code -- pb/flare
-(cd formal && lake build && for m in Publication Dispatch Recovery Transport Flare; do lake env leanchecker "$m" || exit 1; done)
+git diff --exit-code -- pb/whistle
+(cd formal && lake build && for m in Publication Dispatch Recovery Transport Whistle; do lake env leanchecker "$m" || exit 1; done)
 ```
 
 [CI](.github/workflows/ci.yml) also runs the Server image against Hitch.

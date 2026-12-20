@@ -13,11 +13,11 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	pb "github.com/anaregdesign/flare/pb/flare/v1"
-	pbconnect "github.com/anaregdesign/flare/pb/flare/v1/flarev1connect"
-	"github.com/anaregdesign/flare/server/internal/broker"
-	"github.com/anaregdesign/flare/server/internal/metrics"
-	"github.com/anaregdesign/flare/server/internal/storage"
+	pb "github.com/anaregdesign/whistle/pb/whistle/v1"
+	pbconnect "github.com/anaregdesign/whistle/pb/whistle/v1/whistlev1connect"
+	"github.com/anaregdesign/whistle/server/internal/broker"
+	"github.com/anaregdesign/whistle/server/internal/metrics"
+	"github.com/anaregdesign/whistle/server/internal/storage"
 )
 
 func TestProbes(t *testing.T) {
@@ -61,7 +61,7 @@ func jsonRPC(path string, body io.Reader) *http.Request {
 
 func TestEveryRPCRequiresCredentials(t *testing.T) {
 	h := Handler(&broker.Broker{}, nil, nil)
-	service := pb.File_flare_v1_flare_proto.Services().ByName("FlareService")
+	service := pb.File_whistle_v1_whistle_proto.Services().ByName("WhistleService")
 	for i := range service.Methods().Len() {
 		path := "/" + string(service.FullName()) + "/" + string(service.Methods().Get(i).Name())
 		for _, headers := range [][]string{nil, {"Basic secret"}, {"Bearer "}, {"Bearer secret", "Bearer second"}} {
@@ -92,7 +92,7 @@ func TestCredentialPassedToBroker(t *testing.T) {
 	}
 	server := httptest.NewServer(Handler(&broker.Broker{}, nil, nil))
 	defer server.Close()
-	client := pbconnect.NewFlareServiceClient(server.Client(), server.URL)
+	client := pbconnect.NewWhistleServiceClient(server.Client(), server.URL)
 	req.Msg.Message.Topic, req.Msg.Message.Data = "jobs", []byte("private")
 	_, err = client.Publish(t.Context(), req)
 	if connect.CodeOf(err) != connect.CodePermissionDenied || strings.Contains(err.Error(), "private") {
@@ -129,7 +129,7 @@ func TestPublicErrorMapping(t *testing.T) {
 func TestOversizedCompressedRequest(t *testing.T) {
 	server := httptest.NewServer(Handler(&broker.Broker{}, nil, nil))
 	defer server.Close()
-	client := pbconnect.NewFlareServiceClient(server.Client(), server.URL, connect.WithSendGzip())
+	client := pbconnect.NewWhistleServiceClient(server.Client(), server.URL, connect.WithSendGzip())
 	req := connect.NewRequest(&pb.PublishRequest{Message: &pb.Message{Data: make([]byte, 512<<10)}})
 	req.Header().Set("Authorization", "Bearer token")
 	if _, err := client.Publish(t.Context(), req); connect.CodeOf(err) != connect.CodeResourceExhausted {
@@ -160,7 +160,7 @@ func TestPullPressurePreservesSettlementAndOperatorAdmission(t *testing.T) {
 	defer func() { close(release); workers.Wait() }()
 	for range polls {
 		workers.Go(func() {
-			r := jsonRPC(pbconnect.FlareServicePullProcedure, &pausedBody{started: entered, release: release, Reader: strings.NewReader("{}")})
+			r := jsonRPC(pbconnect.WhistleServicePullProcedure, &pausedBody{started: entered, release: release, Reader: strings.NewReader("{}")})
 			h.ServeHTTP(httptest.NewRecorder(), r)
 		})
 	}
@@ -173,12 +173,12 @@ func TestPullPressurePreservesSettlementAndOperatorAdmission(t *testing.T) {
 		}
 	}
 	for path, want := range map[string]int{
-		pbconnect.FlareServicePullProcedure:    http.StatusServiceUnavailable,
-		pbconnect.FlareServicePublishProcedure: http.StatusUnauthorized,
-		pbconnect.FlareServiceAckProcedure:     http.StatusUnauthorized,
-		pbconnect.FlareServiceNackProcedure:    http.StatusUnauthorized,
-		pbconnect.FlareServiceRedriveProcedure: http.StatusUnauthorized,
-		pbconnect.FlareServiceDiscardProcedure: http.StatusUnauthorized,
+		pbconnect.WhistleServicePullProcedure:    http.StatusServiceUnavailable,
+		pbconnect.WhistleServicePublishProcedure: http.StatusUnauthorized,
+		pbconnect.WhistleServiceAckProcedure:     http.StatusUnauthorized,
+		pbconnect.WhistleServiceNackProcedure:    http.StatusUnauthorized,
+		pbconnect.WhistleServiceRedriveProcedure: http.StatusUnauthorized,
+		pbconnect.WhistleServiceDiscardProcedure: http.StatusUnauthorized,
 	} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, jsonRPC(path, strings.NewReader("{}")))
@@ -188,10 +188,10 @@ func TestPullPressurePreservesSettlementAndOperatorAdmission(t *testing.T) {
 	}
 	body := scrape(t, h, "Bearer scrape")
 	for _, sample := range []string{
-		`flare_admission_capacity{pool="pull"} 32`,
-		`flare_admission_in_flight{pool="pull"} 32`,
-		`flare_admission_rejections_total{pool="pull"} 1`,
-		`flare_admission_rejections_total{pool="settlements"} 0`,
+		`whistle_admission_capacity{pool="pull"} 32`,
+		`whistle_admission_in_flight{pool="pull"} 32`,
+		`whistle_admission_rejections_total{pool="pull"} 1`,
+		`whistle_admission_rejections_total{pool="settlements"} 0`,
 	} {
 		if !strings.Contains(body, sample+"\n") {
 			t.Errorf("missing %s", sample)
@@ -230,13 +230,13 @@ func TestMetricsAccessAndMethodLabels(t *testing.T) {
 			t.Fatalf("invalid scrape returned %d with %d bytes", w.Code, w.Body.Len())
 		}
 	}
-	service := pb.File_flare_v1_flare_proto.Services().ByName("FlareService")
+	service := pb.File_whistle_v1_whistle_proto.Services().ByName("WhistleService")
 	for i := range service.Methods().Len() {
 		path := "/" + string(service.FullName()) + "/" + string(service.Methods().Get(i).Name())
 		h.ServeHTTP(httptest.NewRecorder(), jsonRPC(path, strings.NewReader("{}")))
 	}
-	h.ServeHTTP(httptest.NewRecorder(), jsonRPC("/flare.v1.FlareService/untrusted", strings.NewReader("{}")))
-	r := jsonRPC(pbconnect.FlareServicePublishProcedure, strings.NewReader(`{"message":{"topic":"untrusted","id":"untrusted","data":"eA=="}}`))
+	h.ServeHTTP(httptest.NewRecorder(), jsonRPC("/whistle.v1.WhistleService/untrusted", strings.NewReader("{}")))
+	r := jsonRPC(pbconnect.WhistleServicePublishProcedure, strings.NewReader(`{"message":{"topic":"untrusted","id":"untrusted","data":"eA=="}}`))
 	r.Header.Set("Authorization", auth)
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, r)
@@ -249,12 +249,12 @@ func TestMetricsAccessAndMethodLabels(t *testing.T) {
 	}
 	for i := range service.Methods().Len() {
 		name := service.Methods().Get(i).Name()
-		if !strings.Contains(body, fmt.Sprintf(`flare_rpc_requests_total{code="unauthenticated",method="%s"} 1`, name)) {
+		if !strings.Contains(body, fmt.Sprintf(`whistle_rpc_requests_total{code="unauthenticated",method="%s"} 1`, name)) {
 			t.Errorf("missing %s request count", name)
 		}
 	}
-	if !strings.Contains(body, `flare_rpc_requests_total{code="permission_denied",method="Publish"} 1`) ||
-		!strings.Contains(body, `flare_rpc_duration_seconds_count{method="Publish"} 2`) {
+	if !strings.Contains(body, `whistle_rpc_requests_total{code="permission_denied",method="Publish"} 1`) ||
+		!strings.Contains(body, `whistle_rpc_duration_seconds_count{method="Publish"} 2`) {
 		t.Error("missing Publish samples")
 	}
 }
