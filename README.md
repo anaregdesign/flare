@@ -52,10 +52,9 @@ docker pull ghcr.io/anaregdesign/flare:v0.1.1
 ```
 
 The SDK, Protobuf bindings and Server share a root Go module and release
-tag. The [v0.0.0 setup guide](https://github.com/anaregdesign/flare/blob/v0.0.0/docs/configuration.md)
-uses Hitch Store v0.16.0. The [guide in this checkout](docs/configuration.md)
-uses Hitch Store v0.17.0. During v0, review the API, configuration and
-storage contract before upgrading. No backward compatibility is promised.
+tag. Follow the [Hitch bootstrap guide](docs/configuration.md#hitch-bootstrap)
+to set up the Stores. During v0, review the API, configuration and storage
+contract before upgrading. No backward compatibility is promised.
 
 ## Publish a job
 
@@ -156,9 +155,11 @@ func pullMail(ctx context.Context, client *sdk.Client, lane sdk.Lane,
 ```
 
 Keep the Receipt private and pass it back unchanged. This loop exits on
-an RPC error. To reconcile a lost Ack or Nack reply, retain the Receipt
-and repeat the same decision with it to retrieve the saved result.
-Never switch to Nack after an uncertain Ack.
+an RPC error. To recover from a lost reply, retain the Receipt and retry
+the same authenticated `Ack` or `Nack`, including the original `Nack` reason.
+If Flare recorded the decision, it returns the saved result while the
+[delivery history](docs/specification.md#pull) is available, even after
+the lease expires. Never switch to `Nack` after an uncertain `Ack`.
 
 ## Receive a Push over HTTPS
 
