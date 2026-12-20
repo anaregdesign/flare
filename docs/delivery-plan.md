@@ -73,7 +73,10 @@ and preserve audit and deduplication evidence. Fence old workers. For a
 new history, reconcile uncertain publishes and outstanding application
 work before redirecting publishers. Never blindly replay a producer key
 across histories. Changing a pinned policy requires coordinated migration.
-Endpoint secrets and tick interval remain startup settings.
+Endpoint secrets and tick interval remain startup settings. Deploy the
+v0.3 SDK and Push receivers together with the Server. Receivers require
+the effective HTTP deadline. The sender uses the broker's single deadline
+for both credentials and transport.
 
 ## Verification boundary
 

@@ -57,7 +57,9 @@ each call, including replays. Scope the ID to the Subscription.
   receipt together, even when the requested flag already matches.
   Delivery activity does not change the control revision.
 - Return the Subscription, saved flag, new revision, server-derived actor,
-  operation ID and recording time. Keep the latest 64 successful commands
+  operation ID and recording time. Floor each new audit timestamp at the
+  last reservation and the most recent control receipt. Control activity
+  leaves reservation spacing unchanged. Keep the latest 64 successful commands
   per Subscription across restarts. A replay with the same actor, expected
   revision and flag returns its original receipt without changing current
   state. Conflicting use of a retained ID returns `ALREADY_EXISTS`.

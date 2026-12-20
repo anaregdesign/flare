@@ -11,8 +11,8 @@ for module in Publication Dispatch Recovery Transport Whistle Schedule DeliveryP
 done
 ```
 
-Local build and module checks passed on 2026-12-20. The 136 theorem
-declarations include two private helpers. The 134 public theorems report
+Local build and module checks passed on 2026-12-20. The 139 theorem
+declarations include two private helpers. The 137 public theorems report
 only Lean's standard propext, Quot.sound and Classical.choice axioms in
 aggregate. No placeholder proofs or custom axioms are used.
 
@@ -45,6 +45,13 @@ aggregate. No placeholder proofs or custom axioms are used.
    of every public theorem. These are separate projections. Identity
    mapping, index completeness and atomic updates of the projected rows
    remain obligations for the implementation and tests.
+4. Matched the timer and sender paths against `stale_index` and
+   `push_windows`. A deferred expiry must recheck its indexed deadline
+   inside the transaction. A clock regression after dispatch must preserve
+   the observed response time. Added `clock_order`,
+   `rollback_cannot_restore` and `audit_clock` and repeated the full
+   checks. Added regression tests for both races and for retention expiry
+   observed through ExtendLease.
 
 ## Boundary cases
 
@@ -83,6 +90,8 @@ before publishing an image.
 | `go test -race ./...` | [Broker tests](../server/internal/broker) exercise concurrent reservations, ambiguous Apply outcomes, stale receipts, retry boundaries, competing operator actions, scope isolation and cleanup after history expiry. Time advances through an injected clock for the 7-day and 30-day boundaries. Virtual time also covers local bind notifications, remote progress, interrupted waits and retry scheduling. |
 | Query tests | [GetEvent tests](../server/internal/broker/query_test.go) interleave descriptor reads with expiry and binding. [History page tests](../server/internal/broker/history_page_test.go) compare the chosen prefix with full Protobuf serialization at length and token boundaries. |
 | Periodic publication | [Configuration](../server/internal/config/policy_test.go) and [broker](../server/internal/broker/tick_test.go) tests cover opt-in, bounds, reserved IDs, grant scope, exact wire fields, a lost reply, shared replica state, restart, clock jumps, capacity failure and shutdown. [TestHitch](../server/integration/hitch_test.go) checks matching Pull and authenticated Push deliveries for two slots. |
+| Schedule and flow | [Scheduling](../server/internal/broker/schedule_test.go) covers promotion versus cancellation, restart, lost replies and logical expiry. [Flow](../server/internal/broker/flow_test.go) covers shared rate and active counts, revoked scope, pause replay, audit eviction and admission races. |
+| Timing | [Policy tests](../server/internal/broker/delivery_policy_test.go) and [extension tests](../server/internal/broker/extension_test.go) cover custom budgets, jitter bounds, clipped retries, Push response equality, rollback, active expiry, stale timers, retained DLQ and redrive. The three-voter test also exercises the new RPCs, a paused head expiring without Pull and a promoted Push. |
 | Buf lint, format and regeneration diff | Generated Go messages and Connect handlers match the [wire schema](../pb/proto/whistle/v1/whistle.proto). |
 | [Image integration](../scripts/check-hitch.sh) | A public SDK client talks to the actual Server with three Hitch voters, a loopback Push endpoint, a Server restart, autonomous lease expiry, multiple dead letters, redrive and discard. This runs separately from the unit tests. |
 | [Metrics](metrics.md) | Go tests check scrape authorization, label bounds, admission pressure, saved outcomes, Pull timing and queue freshness. Image integration parses the authenticated scrape. Sampling and latency are outside the Lean model. |

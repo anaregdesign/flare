@@ -236,4 +236,23 @@ theorem push_windows (ttl : Nat) (a : Lease) (sent timeout response decision sta
   unfold Live
   omega
 
+-- Carry the observation through every retry of a guarded settlement.
+def responseTime (sent observed : Nat) := max sent observed
+def decisionTime (floor sent observed now : Nat) :=
+  max (max floor now) (responseTime sent observed)
+
+theorem clock_order (floor sent observed now : Nat) :
+    sent ≤ responseTime sent observed ∧
+    responseTime sent observed ≤ decisionTime floor sent observed now ∧
+    observed ≤ decisionTime floor sent observed now := by
+  unfold decisionTime responseTime
+  omega
+
+theorem rollback_cannot_restore (ttl floor sent observed now : Nat)
+    (elapsed : ¬Live ttl observed) :
+    ¬Live ttl (decisionTime floor sent observed now) := by
+  have h := (clock_order floor sent observed now).2.2
+  unfold Live at *
+  omega
+
 end Whistle.DeliveryPolicy

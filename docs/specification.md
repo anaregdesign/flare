@@ -114,7 +114,7 @@ fits. Do not split a single record.
   Each dead-letter ID uniquely encodes publication, Subscription and cycle.
 - External times are UTC Unix milliseconds. All elapsed durations below are
   fixed SI seconds, independent of calendar time. Offset and cycle counters
-  are unsigned 64-bit. Fail closed on overflow. The original Lean models use seconds.
+  are unsigned 64-bit. Fail closed on overflow. Default-policy Lean examples use seconds.
   The scheduling, retry, flow and settlement projections use milliseconds.
   All use unbounded natural counters.
 
@@ -202,7 +202,7 @@ revision, cycle, phase and attempt identity.
 | --- | --- | --- |
 | Ready or retrying at message expiry | TTL check | Settle as TTL_EXPIRED without another reservation, including during pause. |
 | Live, due and admitted | Reserve | Issue a unique lease, increment attempt and append a reservation before sending bytes. |
-| Active before deadline | Matching Pull Ack or Push HTTP 200–299 | Append success, settle this offset and release Whistle's payload reference. |
+| Active before deadline | Matching Pull Ack or timely Push HTTP 200–299 | Append success, settle this offset and release Whistle's payload reference. |
 | Active before deadline | Matching Nack, HTTP non-2xx, or transport failure | Close once. Retry after the delay below or enter DLQ at the configured limit. |
 | Active at or after deadline | Expiry worker | Close once as unknown outcome. Resolve elapsed TTL first, otherwise apply the same retry budget. |
 | Active | Wrong receipt, mode, owner, cycle, expired client response, or early expiry worker | Reject without closing or consuming a new attempt. |

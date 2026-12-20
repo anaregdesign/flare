@@ -56,8 +56,9 @@ At dispatch set `Delivery.push_deadline` to the earlier of the lease
 deadline and the send start plus the configured HTTP timeout. Bound the
 request by it. Pull leaves this field zero. A Push success requires a
 2xx response observed by the sender strictly before `push_deadline` and
-a guarded decision strictly before `Delivery.deadline`. A late response
-cannot confirm delivery. A timeout leaves the external effect uncertain.
+a guarded decision strictly before `Delivery.deadline`. Use the send start as a floor for the response
+time and carry that observation forward as a floor for the guarded close,
+even if the local clock regresses. A late response cannot confirm delivery. A timeout leaves the external effect uncertain.
 
 ## Pull extension
 

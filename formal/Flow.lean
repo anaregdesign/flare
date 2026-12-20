@@ -231,4 +231,16 @@ theorem trace_safe (p : Limits) (cmds : List Action) :
   | nil => exact fun _ h => h
   | cons c _ ih => exact fun s h => ih _ (step_safe p s c h)
 
+-- Audit time cannot regress or change eligibility for a new reservation.
+theorem audit_clock (p : Limits) (s : State) (q : Request) (last now : Nat)
+    (fresh : lookup s.control q.operation = none)
+    (cas : s.control.revision = q.expected) :
+    let t := max (max now s.clock) last
+    let next := step p s (.control true q t)
+    last ≤ t ∧ s.clock ≤ t ∧ next.clock = s.clock ∧
+      next.nextAllowed = s.nextAllowed ∧
+      next.control.audit.head? = some ⟨q, s.control.revision + 1, t⟩ := by
+  simp [step, setPaused, fresh, cas]
+  <;> omega
+
 end Whistle.Flow

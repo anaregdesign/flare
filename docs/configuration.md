@@ -43,10 +43,10 @@ to provision a fresh cluster.
 Give Whistle a dedicated Keyspace and coordinator identity. Make all advertised
 Store origins reachable from Whistle. Keep the coordinator key private to Whistle.
 
-For an existing cluster, set `WHISTLE_HITCH_KEYSPACE` to the Keyspace
-already provisioned for the broker. Keep its coordinator URI SAN, grants
-and bootstrap policy unchanged so the Server can resume existing work.
-The examples below use a new cluster.
+The first v0.3 installation requires a fresh dedicated Keyspace. Follow
+the [migration procedure](delivery-plan.md#storage-and-rollout) before
+moving traffic from an earlier version. When restarting v0.3, keep the
+same Keyspace, coordinator URI SAN, grants and bootstrap policy.
 
 For coordinator URI SAN `hitch://coordinator/whistle-prod` and Keyspace
 `whistle`, include the following grant on **every Store**.
@@ -178,18 +178,19 @@ Use distinct Subscription names across all Topics. Keyspaces, Topics,
 Subscriptions and operator names use `[0-9A-Za-z][0-9A-Za-z._/-]{0,63}`.
 Choose exactly one of `pull_token_file` and `push` per Subscription.
 Supply at least one named operator per Subscription, with names unique
-within that Subscription. The history credential is optional.
+within that Subscription. The history credential is optional. Omit
+unused options. Whistle rejects JSON nulls in `WHISTLE_TOPICS`.
 
 Clients send one `Authorization: Bearer <token>` header on each RPC.
-Read access covers `GetProgress`, `GetEvent` and `ListDeliveryHistory`
-within the caller's scope.
+Read access covers `GetProgress`, `GetEvent`, `GetSubscription` and
+`ListDeliveryHistory` within the caller's scope.
 
 | File field | Access |
 | --- | --- |
-| `publish_token_file` | Publish and read across this Topic's Subscriptions. |
-| `pull_token_file` | Pull, Ack, Nack and read for this Subscription. Poll both normal and redrive lanes on every partition. |
+| `publish_token_file` | Publish, LookupPublish, CancelScheduled and read across this Topic's Subscriptions. |
+| `pull_token_file` | Pull, Ack, Nack, ExtendLease and read for this Subscription. Poll both normal and redrive lanes on every partition. |
 | `history_token_file` | Read only for this Subscription. |
-| `operators[].token_file` | Read for this Subscription, list and inspect dead letters, and redrive. Set `read_payload` or `discard` on that operator to grant body access or irreversible discard. Both flags default to false. |
+| `operators[].token_file` | Read for this Subscription, pause or resume with SetPaused, list and inspect dead letters, and redrive. Set `read_payload` or `discard` on that operator to grant body access or irreversible discard. Both flags default to false. |
 | `push.token_file` | Outbound bearer presented to the receiver. It grants no Whistle RPC access. |
 
 Generate a separate random credential for each role and destination, even
@@ -198,6 +199,37 @@ when the same person operates two Subscriptions. For example, use
 token per file, 32–4096 bytes after trimming whitespace, using
 `[A-Za-z0-9._~+/-]+=*`. Keep token values out of environment variables,
 images and source control. Whistle rejects repeated values.
+
+## Subscription delivery settings
+
+To bound concurrent attempts and space out reservations, include the
+following optional fields inside one Subscription in `WHISTLE_TOPICS`.
+
+```json
+{
+  "max_in_flight": 1,
+  "min_interval": "250ms",
+  "retry": {
+    "max_attempts": 6,
+    "initial_backoff": "1s",
+    "max_backoff": "16s",
+    "multiplier": 2,
+    "jitter": true
+  }
+}
+```
+
+The [flow limits](flow-control.md#limits) apply across both lanes, all
+partitions and all replicas. `max_in_flight` accepts 0–512 and defaults to
+0, which disables the additional limit. `min_interval` accepts whole
+milliseconds from `1ms` to `24h`. Omit it to disable spacing. Every
+[retry field](delivery-policy.md#retry-by-subscription) is optional.
+The example gives six attempts per cycle and applies jitter to delays
+with upper bounds of 1, 2, 4, 8 and 16 seconds.
+
+All replicas must agree on the normalized limits and retry policy. Whistle
+pins them in the routing manifest. Use [SetPaused](flow-control.md#inspection-and-pause)
+for a temporary stop. A pause preserves active attempts.
 
 ## Periodic ticks
 
@@ -261,8 +293,11 @@ separately. Keep Whistle running with CPU and network access for its background
 workers, even when no inbound request is active.
 
 Push sends a JSON Delivery by POST and never follows redirects. The Go duration
-`timeout` defaults to `10s`, accepts `1s`–`20s`, and is capped by the remaining
-30-second Whistle lease. HTTP is for literal loopback development only, with
+`timeout` defaults to `10s` and accepts whole milliseconds from `1s` through
+`20s`. The [HTTP response deadline](delivery-policy.md#push-deadline) in
+`pushDeadline` includes authentication and network time. The remaining
+Whistle lease and message expiry cap it. Return 2xx before this deadline
+only after the work is durable. HTTP is for literal loopback development only, with
 an optional static bearer and no Google audience. A loopback receiver must
 share Whistle's network namespace.
 
@@ -319,24 +354,28 @@ manifest to bypass a mismatch.
 - Keep message data within 1–262,144 bytes and other encoded Message
   fields within 16 KiB, including framing. The [RPC handler](../server/internal/connectapi/api.go)
   caps requests and responses at 512 KiB. Each replica admits 32 concurrent
-  Pull requests, 16 Ack/Nack requests, 8 Redrive/Discard requests and 32
-  other RPCs in separate pools. A full pool returns HTTP 503.
+  Pull requests, 16 Ack/Nack/ExtendLease requests, 8 Redrive/Discard/SetPaused/CancelScheduled
+  requests and 32 other RPCs in separate pools. A full pool returns HTTP 503.
 - Probe `GET /livez` for HTTP 204. `GET /readyz` returns 204 after a successful
   Hitch Catalog ping or 503 on failure, with a two-second ping budget.
   Restrict network access to these unauthenticated probes. Neither checks
   the downstream handlers.
 - Allow more than 15 seconds for a Pull RPC. Ack only after durable processing.
-  Keep Receipts private. If an ACK reply is lost, repeat the same authenticated
-  request to read the saved result. A Push 2xx permits settlement only while
-  the reservation is valid.
+  Keep Receipts private. Use [ExtendLease](delivery-policy.md#pull-extension)
+  before the current deadline for work requiring up to five minutes from
+  reservation. If an ACK reply is lost, repeat the same authenticated
+  request to read the saved result.
 - Check `GetProgress` per lane and partition. Backlog counts appended work
   awaiting settlement. Cleanup lag counts settled work awaiting native ACK.
   Monitor both, oldest age, open DLQ entries and Hitch disk capacity. A
-  pre-relay publication or open dead letter can exist with zero backlog.
-- Delays after failures one through four are 1, 2, 4 and 8 seconds. Failure
-  five enters the DLQ. Pending and unresolved entries have no time-based
-  expiry. Success or discard starts a 30-day history window. Publisher
-  deduplication lasts seven days from admission. Keep clocks synchronized.
+  [scheduled publication](scheduling.md), pre-relay publication or open
+  dead letter can exist with zero backlog.
+- By default the retry delays are 1, 2, 4 and 8 seconds. Failure five
+  enters the DLQ. [Message expiry](delivery-policy.md#message-lifetime)
+  stops outstanding delivery, including retries. An open dead letter
+  remains until operator action. After expiry only discard is available.
+  Resolved history lasts 30 days. Publisher deduplication lasts seven
+  days from admission. Keep clocks synchronized.
 - Allow ten seconds for shutdown after SIGTERM. Restart replicas to adopt
   rotated certificates or bearer files. Coordinate rotation with clients,
   Push receivers and all replicas. Unfinished attempts can expire and repeat.
