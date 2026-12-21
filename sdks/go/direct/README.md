@@ -4,7 +4,7 @@ Use Direct in a trusted Go process that can hold the Hitch coordinator identity
 and authenticate its callers. Install the separate module with
 
 ```sh
-go get github.com/anaregdesign/whistle/sdks/go/direct@v0.8.0
+go get github.com/anaregdesign/whistle/sdks/go/direct@v0.9.0
 ```
 
 For a service that only needs a Whistle client certificate, use the
@@ -103,6 +103,15 @@ separately from the admission pools shared with Direct calls. Update
 Opening a Runtime starts no listener or delivery worker. Keep at least one
 `RunWorkers` instance running for delivery, scheduled work, retries, expiry
 and ticks. Calling it twice concurrently on one Runtime returns an error.
+
+Direct v0.9.0 keeps one pending maintenance deadline per broker. A local
+commit can shorten the wait. A worker reads the durable indexes at startup
+and waits up to five seconds after an idle pass or one second after due
+work or a failed scan. A remote write or an uncertain reply may therefore
+wait until recovery. These bounds exclude storage calls and processing.
+Hitch Subscribe continues to drive delivery. No CDC grant is required.
+For [separate replicas](../../../docs/hosting.md#separate-replicas), keep
+the Keyspace, coordinator, full cluster policy and URI grants consistent.
 Cancel the worker context and wait for the call to return before restarting
 workers. Stop admission and drain any HTTP server at the host.
 `Close` cancels and joins workers and active calls and closes the owned Hitch

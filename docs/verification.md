@@ -9,6 +9,7 @@ with the evidence at the same revision.
 
 | Requirements | Lean or structural check | Executable evidence |
 | --- | --- | --- |
+| WH-EVT-01 to WH-EVT-03 | [Hosting](../formal/Hosting.lean) models deadline selection, recovery and storage readiness. | [Worker and replica checks](#hosting-whistle) |
 | WH-HOST-01 to WH-HOST-06 | [Hosting](../formal/Hosting.lean) models configuration, trust, admission and worker transitions. | [Hosting checks](../scripts/check-hosting.sh) and [live integration](#hosting-whistle) |
 | GO-01 to GO-06 | [ClientParity](../formal/ClientParity.lean) models selected traces. | [Client checks](../scripts/check-client-parity.sh) and live calls |
 | CFG-01 to CFG-07 | [Configuration](../formal/Configuration.lean) classifies settings and routes. | [Loader checks](../scripts/check-environment.sh) |
@@ -97,9 +98,15 @@ inventory also requires the eight Push settlement results in Settlement.
 [the v0.8.0 baseline](https://github.com/anaregdesign/whistle/commit/168f16703ac759bf9cae01e86f7db00f64bbd527).
 Use the [hosting contract](hosting.md) with the tested checkout. Record
 `git rev-parse HEAD` with the command results. The [hosting audit](../scripts/verify-hosting.lean)
-checks ten theorem signatures and their assumptions. The comparison checks
+checks 17 theorem signatures and their assumptions. The comparison checks
 32 settings combinations, eight chain classifications, eight capacity
-boundaries and 17 lifecycle observations over three traces.
+boundaries, 128 maintenance decisions and 17 lifecycle observations over
+three traces. [Issue #45](https://github.com/anaregdesign/whistle/issues/45)
+adds separate replica roles and replaces the one-second idle scan in
+[23137a0](https://github.com/anaregdesign/whistle/commit/23137a0208d66f768022438f8cea3acab230632e).
+The maintenance cases enumerate two hints from absence, past, due, near,
+recovery boundaries, above the limit and the maximum signed timestamp,
+in both idle and busy states. The lifecycle traces check both probes.
 
 | ID | Proven in Lean | Tested in Go | Assumed | Unverified by the model |
 | --- | --- | --- | --- | --- |
@@ -109,6 +116,9 @@ boundaries and 17 lifecycle observations over three traces.
 | WH-HOST-04 | `Hosting.bounded` and `Hosting.pressure` give slot bounds and independent capacity examples. | `TestHostingPools`, `TestPullPressurePreservesSettlementAndOperatorAdmission`, `TestSharedAdmission` and [32 concurrent long polls](../server/integration/hosting_test.go) exercise rejection, Ack, operator replay and cancellation. | Independent pools and eventual return of canceled handlers | Fair scheduling and latency |
 | WH-HOST-05 | `Hosting.readiness` and `Hosting.progress` require the same active run and timely success, and exhibit a ready state. | `TestHostingLifecycle`, `TestReadyAcrossWorkerChanges` and `TestProbeContract` cover worker failure, duplicate start and stale pings. | Correct clock and storage observations | Worker progress and detection of stalled delivery |
 | WH-HOST-06 | `Hosting.preserved`, `Hosting.after_drain` and `Hosting.closed` preclude restart after drain or close. `ClientParity.reconcile` covers the fresh producer ID model. | `TestDrainAndConcurrentClose`, `TestWorkerLifecycle`, `TestNoFallbackAfterUnknown` and the external host exercise cleanup before serving, interrupted Pull, manifest reuse and producer ID lookup after a discarded Publish reply. | Storage durability and cooperative cancellation | Process crashes, blocked external I/O and third-party effects |
+| WH-EVT-01 | `Hosting.coalesce`, `Hosting.deadline_reached`, `Hosting.recovery_bound` and `Hosting.no_postponement` give the minimum delay for positive Unix milliseconds and a nonincreasing recovery budget. | `TestMaintenanceVectors`, `TestMaintenanceDeadlines`, `TestMaintenanceRecovery` and `TestMaintenanceRollback` cover timers, concurrent writes, restart, unknown commit, failed scan and missing remote hints. | Monotonic timers, ordered durable indexes and eventual storage response | End-to-end latency and unbounded backlog |
+| WH-EVT-02 | `Hosting.storage_readiness`, `Hosting.rpc_only` and `Hosting.drained_probes` distinguish worker and storage health and rule out readiness after drain. | `TestHostingLifecycle`, `TestStorageReady`, `TestProbeContract` and `TestDirectHitch` check cancellation, deadlines, independent workers and RPC-only Publish, Pull and Ack. | Host supervises at least one worker replica | Detection of failed remote workers from RPC readiness |
+| WH-EVT-03 | `Hosting.trust` still requires product trust and the verified URI. | `TestManifest`, `TestManifestDigestMatchesHitch`, `TestSharedClientURIKeepsGrantsScoped` and `TestDirectHitch` check policy, application scope and settlement. | Consistent provisioning on every replica | Operator rollout and cluster isolation beyond configured grants |
 
 The live [Server and external host](../server/integration/hitch_test.go)
 each run against three disposable Stores. Both exercise scheduled delivery,
@@ -117,7 +127,8 @@ Push, Pull, Ack, restart and scrapes. With `WHISTLE_TEST_DIRECT=1` the
 a temporary external Go module using the checkout and `GOWORK=off`.
 The [release job](../.github/workflows/release.yml) runs the separate
 published-module check without replacements. After publishing, run
-`WHISTLE_SERVER_VERSION=v0.9.0 scripts/check-hosting-consumer.sh`.
+`WHISTLE_SERVER_VERSION=v0.10.0 scripts/check-hosting-consumer.sh` and
+`WHISTLE_SERVER_VERSION=v0.10.0 WHISTLE_TEST_DIRECT=1 scripts/check-hitch.sh`.
 Pre-release runs cannot establish that the tag or image is available.
 
 ## Server environment

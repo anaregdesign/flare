@@ -109,7 +109,7 @@ jobs:
       - name: Check specifications and client identities
         run: ../scripts/check-authentication.sh
 
-      - name: Compare hosting decisions with Lean
+      - name: Compare maintenance deadlines and both readiness probes with Lean
         run: ../scripts/check-hosting.sh
 
       - name: Compare Lean traces with the Go Broker
@@ -164,5 +164,5 @@ jobs:
           go-version-file: sdks/go/direct/go.mod
           cache-dependency-path: '**/go.sum'
 
-      - name: Run in process and mount the same Runtime through ConnectRPC
+      - name: Verify combined and RPC-only replicas with independent workers
         run: WHISTLE_TEST_DIRECT=1 scripts/check-hitch.sh

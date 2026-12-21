@@ -20,13 +20,14 @@ type expirySlot struct{ SlotKey, BucketKey, ID string }
 
 // Each maintenance pass uses bounded work. Logical deadlines are enforced on
 // reads too. No correctness condition depends on when the sweeper runs.
-func (b *Broker) sweep(ctx context.Context) {
-	for _, prefix := range []string{"lease", "ttl", "retry", "schedule", "schedule-gc", "dedup-gc", "history-gc", "purge"} {
+func (b *Broker) sweep(ctx context.Context) (next int64, busy bool) {
+	for _, prefix := range maintenanceIndexes {
 		if ctx.Err() != nil {
 			return
 		}
 		rows, err := b.store.Scan(ctx, prefix+"/", "", 32)
 		if err != nil {
+			busy = true
 			if b.metrics != nil && ctx.Err() == nil {
 				b.metrics.maintenanceFailures.WithLabelValues(prefix).Inc()
 			}
@@ -43,9 +44,21 @@ func (b *Broker) sweep(ctx context.Context) {
 				return
 			}
 			observed := b.now()
-			if prefix != "purge" && row.Key > prefix+"/"+serial(uint64(observed))+"/~" {
-				break
+			if prefix != "purge" {
+				at, ok := indexMillis(strings.TrimPrefix(row.Key, prefix+"/"))
+				if !ok {
+					busy = true
+					break
+				}
+				if at > observed {
+					// The index is ordered. Later rows cannot be due sooner.
+					next = earlier(next, at)
+					break
+				}
 			}
+			// The page may have a continuation, even if fewer than 32
+			// records were visible. Recheck after a bounded pause.
+			busy = true
 			if err = b.maintain(ctx, prefix, row, observed); err != nil && !errors.Is(err, ErrStale) && !errors.Is(err, ErrMissing) && !errors.Is(err, storage.ErrConflict) {
 				if b.metrics != nil && ctx.Err() == nil {
 					b.metrics.maintenanceFailures.WithLabelValues(prefix).Inc()
@@ -54,6 +67,7 @@ func (b *Broker) sweep(ctx context.Context) {
 			}
 		}
 	}
+	return next, busy
 }
 
 func (b *Broker) maintain(ctx context.Context, prefix string, row storage.Record, observed int64) error {

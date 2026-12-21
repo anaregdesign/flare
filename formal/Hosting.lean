@@ -99,4 +99,58 @@ theorem progress :
     step .running .start = .running ∧ step .running .exit = .idle ∧
     step .idle .drain = .draining ∧ step .running .drain = .draining := by decide
 
+-- WH-EVT-01. Positive Unix milliseconds. Zero denotes no pending deadline.
+-- A signal can only shorten an existing wait. The remaining recovery
+-- budget is monotonic, even if the wall clock moves backwards.
+def earliest (a b : Nat) : Nat :=
+  if a = 0 then b else if b = 0 then a else min a b
+
+def waitMillis (now due budget : Nat) : Nat :=
+  if due = 0 then budget else min (due - now) budget
+
+def recovery (busy : Bool) : Nat := if busy then 1000 else 5000
+
+theorem coalesce (now a b budget : Nat) :
+    waitMillis now (earliest a b) budget =
+    min (waitMillis now a budget) (waitMillis now b budget) := by
+  unfold earliest waitMillis
+  repeat' split
+  all_goals omega
+
+theorem recovery_bound (now due : Nat) (busy : Bool) :
+    waitMillis now due (recovery busy) ≤ recovery busy ∧ recovery busy ≤ 5000 := by
+  unfold waitMillis recovery
+  repeat' split
+  all_goals omega
+
+theorem deadline_reached (now due budget : Nat) (h : 0 < budget) :
+    waitMillis now due budget = 0 ↔ 0 < due ∧ due ≤ now := by
+  unfold waitMillis
+  split <;> omega
+
+theorem no_postponement (now a b before after : Nat) (h : after ≤ before) :
+    waitMillis now (earliest a b) after ≤ waitMillis now a before := by
+  rw [coalesce]
+  unfold waitMillis
+  repeat' split
+  all_goals omega
+
+-- WH-EVT-02. Storage probes do not attest to any worker run.
+def storageReady (phase : Phase) (healthy within : Bool) : Bool :=
+  (phase == .idle || phase == .running) && healthy && within
+
+theorem storage_readiness (p : Phase) (h t : Bool) :
+    storageReady p h t = true ↔ ¬ stopped p ∧ h = true ∧ t = true := by
+  cases p <;> cases h <;> cases t <;> simp [storageReady, stopped]
+
+theorem drained_probes (p : Phase) (es : List Event) (hs : stopped p) (h t : Bool) :
+    storageReady (es.foldl step p) h t = false := by
+  have h' := after_drain p es hs
+  cases h' with
+  | inl e => simp [e, storageReady]
+  | inr e => simp [e, storageReady]
+
+theorem rpc_only :
+    storageReady .idle true true = true ∧ ready .idle true true true = false := by decide
+
 end Hosting

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run after lake build. Compare every generated decision to the public
-# lifecycle, real trust check, typed loader and Direct admission pools.
+# lifecycle, real trust check, typed loader, Direct admission pools and maintenance timer.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out=$(mktemp -d)
@@ -15,11 +15,19 @@ trap 'rm -rf "$out"' EXIT
 )
 cat server/internal/config/testdata/hosting.tsv \
     sdks/go/direct/internal/connectapi/testdata/hosting.tsv \
+    sdks/go/direct/internal/broker/testdata/maintenance.tsv \
     server/hosting/testdata/hosting.tsv > "$out/expected"
 diff -u "$out/expected" "$out/hosting"
-go test -count=1 -race -v -run '^Test(Hosting.*|ReadyAcrossWorkerChanges|DrainAndConcurrentClose|SharedAdmission|PullPressurePreservesSettlementAndOperatorAdmission)$' \
-    ./server/hosting ./server/internal/config ./sdks/go/direct/internal/connectapi | tee "$out/tests"
-for name in HostingLifecycle HostingTrust HostingScope HostingPools ReadyAcrossWorkerChanges \
-            DrainAndConcurrentClose SharedAdmission PullPressurePreservesSettlementAndOperatorAdmission; do
+tests=(
+    MaintenanceVectors MaintenanceDeadlines MaintenanceRecovery MaintenanceRollback
+    StorageReady HostingLifecycle HostingTrust HostingScope HostingPools
+    ReadyAcrossWorkerChanges DrainAndConcurrentClose SharedAdmission
+    PullPressurePreservesSettlementAndOperatorAdmission
+)
+pattern=$(IFS='|'; echo "${tests[*]}")
+go test -count=1 -race -v -run "^Test($pattern)$" \
+    ./server/hosting ./server/internal/config \
+    ./sdks/go/direct/internal/broker ./sdks/go/direct/internal/connectapi | tee "$out/tests"
+for name in "${tests[@]}"; do
     grep -q "^--- PASS: Test$name " "$out/tests"
 done

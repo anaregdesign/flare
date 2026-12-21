@@ -63,7 +63,7 @@ func (b *Broker) updateSettlement(ctx context.Context, l *pushLease, fn func(*tr
 		if err == nil && len(tx.change.Writes) > 0 {
 			// Do not interrupt an in-flight Apply or overwrite its outcome
 			// with a local timeout, even if the lease elapsed in the Store.
-			err = b.store.Apply(ctx, tx.change)
+			err = b.apply(ctx, tx.change)
 		}
 		if !errors.Is(err, storage.ErrConflict) || errors.Is(err, storage.ErrUnknown) {
 			return err

@@ -61,11 +61,16 @@ HOST_TERMS = {
     "WH-HOST-02": ["messaging policy", "coordinator", "broker", "cluster"],
     "WH-HOST-04": ["operator", "receipts", "unary"],
     "WH-HOST-05": ["deadline", "seconds", "timeout", "worker", "cancellation", "Cancellation"],
+    "WH10": ["rows", "Scan", "due", "index", "indexes", "scan", "passes", "maintenance passes"],
+    "WH11": ["confirmed", "transaction", "earliest", "hint", "hints", "wake", "deadlines"],
+    "WH12": ["Wait", "wait", "five seconds", "one second"],
+    "WH08": ["workers", "replica", "replicas"],
+    "WH-EVT-01": ["scheduled", "retention"], "WH-EVT-03": ["settlement", "Keyspaces"],
     "WH-HOST-06": ["producer ID", "deduplication", "window", "restart"],
 }
 HOST_LITERALS = {
     "RunWorkers", "Load", "LoadServer", "Drain", "Close", "LookupPublish",
-    "github.com/anaregdesign/whistle/server/hosting@v0.9.0", "ClientCAFile", "Keyspaces",
+    "github.com/anaregdesign/whistle/server/hosting@v0.10.0", "StorageReady", "ClientCAFile", "Keyspaces",
     "Open", "Handler", "/whistle.v1.WhistleService/", "Metrics", "Ready", "NewClient",
 }
 HOST_PROSE = set("""
@@ -80,14 +85,18 @@ rechecks record register releases reopen repeated report require requirements re
 responsible restore retry return returned review roll roots run serve serving shows shut signals
 simultaneous stable standalone startup still stops succeed successful supervise survive than three
 time under unexpected verification versions which within writers
+about applications bounds checking deliver different early establish excluding extend failure future
+least maximum missed open per progress recover release requests shorten skip there unauthorized updates written
 """.split())
 
 
 def check(text, inventory=False, doc=DOC):
     host = doc == HOST
-    prefix, count = ("WH", 7) if host else ("GT", 22)
+    prefix, count = ("WH", 12) if host else ("GT", 22)
     ids = [f"{'WH-HOST' if host else 'GO'}-{i:02}" for i in range(1, 7)]
-    pattern = r"^\*\*(WH-HOST-\d+)\*\* " if host else r"^## (GO-\d+) "
+    if host:
+        ids += [f"WH-EVT-{i:02}" for i in range(1, 4)]
+    pattern = r"^\*\*(WH-(?:HOST|EVT)-\d+)\*\* " if host else r"^## (GO-\d+) "
     sections = re.split(pattern, text, flags=re.M)
     if sections[1::2] != ids:
         raise ValueError(f"{doc}: missing, reordered or repeated requirements")
@@ -130,7 +139,7 @@ def check(text, inventory=False, doc=DOC):
 
         refs = r"\]\([^)]+\)|#\d+|\b(?:GT\d+|GO-\d+)\b"
         if host:
-            refs += r"|\b(?:WH\d+|WH-HOST-\d+|AUTH-\d+|OPS-\d+|168f167|v0\.[89]\.0)\b"
+            refs += r"|\b(?:WH\d+|WH-(?:HOST|EVT)-\d+|AUTH-\d+|OPS-\d+|168f167|23137a0|v0\.(?:[89]|10)\.0)\b"
         line = re.sub(refs,
                       lambda m: record(m, "reference"), raw)
         for literal in re.findall(r"`([^`]+)`", raw):
@@ -163,11 +172,12 @@ if __name__ == "__main__":
         raise SystemExit("Contract audit accepted invalid input")
     hosting = HOST.read_text()
     added = check(hosting, "--inventory" in sys.argv, HOST)
-    for mutation in (hosting + "\nNewConcept", hosting.replace("WH02 | hosting package", "WH02 | host"),
+    for mutation in (hosting + "\nNewConcept", hosting.replace("**WH-EVT-01**", "**WH-EVT-02**"),
+                     hosting.replace("WH02 | hosting package", "WH02 | host"),
                      hosting.replace("the worker run.", "the WorkerRun."), hosting.replace("`Drain`", "`drain`")):
         try:
             check(mutation, doc=HOST)
         except ValueError:
             continue
         raise SystemExit("Hosting audit accepted invalid input")
-    print(f"Verified {size + added} glossary entries and 12 requirements.")
+    print(f"Verified {size + added} glossary entries and 15 requirements.")
