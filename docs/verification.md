@@ -9,6 +9,7 @@ with the evidence at the same revision.
 
 | Requirements | Lean or structural check | Executable evidence |
 | --- | --- | --- |
+| WH-HOST-01 to WH-HOST-06 | [Hosting](../formal/Hosting.lean) models configuration, trust, admission and worker transitions. | [Hosting checks](../scripts/check-hosting.sh) and [live integration](#hosting-whistle) |
 | GO-01 to GO-06 | [ClientParity](../formal/ClientParity.lean) models selected traces. | [Client checks](../scripts/check-client-parity.sh) and live calls |
 | CFG-01 to CFG-07 | [Configuration](../formal/Configuration.lean) classifies settings and routes. | [Loader checks](../scripts/check-environment.sh) |
 | AUTH-01 | [Authentication](../formal/Authentication.lean) proves `exact`, `unauthenticated`, `ambiguous` and `header_independent`. | [TestAuthenticationVectors](../sdks/go/direct/internal/identity/identity_contract_test.go) |
@@ -31,7 +32,10 @@ scripts/check-client-parity.sh server/integration
 scripts/check-environment.sh
 scripts/check-operations.sh
 scripts/check-authentication.sh
+scripts/check-hosting.sh
 scripts/check-modules.sh
+scripts/check-hosting-consumer.sh
+scripts/check-hitch.sh
 WHISTLE_TEST_DIRECT=1 scripts/check-hitch.sh
 ```
 
@@ -44,13 +48,13 @@ WHISTLE_TEST_DIRECT=1 scripts/check-hitch.sh
 
 ## Product evidence
 
-The [contract](specification.md) is modeled by fifteen Lean 4.36.0 modules.
+The [contract](specification.md) is modeled by sixteen Lean 4.36.0 modules.
 Run from the repository root with the pinned Lean toolchain.
 
 ```sh
 cd formal
 lake build
-for module in Publication Dispatch Recovery Transport Whistle Schedule DeliveryPolicy Flow Settlement History Sdk ClientParity Configuration ServiceOperations Authentication; do
+for module in Publication Dispatch Recovery Transport Whistle Schedule DeliveryPolicy Flow Settlement History Sdk ClientParity Configuration ServiceOperations Authentication Hosting; do
   lake env leanchecker "$module" || exit 1
 done
 lake env lean -DwarningAsError=true Verify.lean
@@ -60,10 +64,11 @@ scripts/check-differential.sh
 scripts/check-environment.sh
 scripts/check-operations.sh
 scripts/check-authentication.sh
+scripts/check-hosting.sh
 ```
 
 [Verify.lean](../formal/Verify.lean) checks transitive dependencies of
-theorems in all fifteen modules, including private and generated declarations.
+theorems in all sixteen modules, including private and generated declarations.
 Only Lean's standard `propext`, `Quot.sound` and `Classical.choice` are
 allowed. The declaration count includes generated helper proofs. An explicit
 inventory also requires the eight Push settlement results in Settlement.
@@ -85,6 +90,35 @@ inventory also requires the eight Push settlement results in Settlement.
 | [ClientParity](../formal/ClientParity.lean) | `parity`, `rejection`, `accepted`, `submissions`, `reconcile`, `knowledge` | See the [scope and assumptions](../sdks/go/contract.md#go-05-check-behavior). |
 | [Configuration](../formal/Configuration.lean) | `required_iff`, `missing_required`, `forbidden_iff`, `invalid_rejected`, `default_iff`, `direct_iff`, `gateway_iff`, `unsupported`, `deterministic`, `isolated` | [CFG-01 through CFG-07](environment.md) on classified inputs, with the `directOnly` profile for Whistle. |
 | [ServiceOperations](../formal/ServiceOperations.lean) | `distinct`, `complete`, `counters`, `histogram`, `handler_labels`, `admission_labels`, `live`, `ready` | [MET-01 through MET-03 and OPS-01](prometheus.md) cover six RPC families and probe status given health and drain inputs. |
+
+## Hosting Whistle
+
+[Issue #43](https://github.com/anaregdesign/whistle/issues/43) extends
+[the v0.8.0 baseline](https://github.com/anaregdesign/whistle/commit/168f16703ac759bf9cae01e86f7db00f64bbd527).
+Use the [hosting contract](hosting.md) with the tested checkout. Record
+`git rev-parse HEAD` with the command results. The [hosting audit](../scripts/verify-hosting.lean)
+checks ten theorem signatures and their assumptions. The comparison checks
+32 settings combinations, eight chain classifications, eight capacity
+boundaries and 17 lifecycle observations over three traces.
+
+| ID | Proven in Lean | Tested in Go | Assumed | Unverified by the model |
+| --- | --- | --- | --- | --- |
+| WH-HOST-01 | `Hosting.scope` selects the serving certificate only for the standalone Server. | `TestHostingScope`, `TestLoad` and `TestHostingConsumer` cover both loaders and absent settings. | Stable lookup and readable files | File parsing and rotation |
+| WH-HOST-02 | `Hosting.direct_only` characterizes classified route inputs. | `TestConfigurationVectors`, `TestSeedGrammar`, `TestPrepare`, `TestAmbiguousJSON` and both live fixtures exercise routing and policy. | Correct bootstrap policy and coordinator | Cluster availability and policy parsing |
+| WH-HOST-03 | `Hosting.trust` requires modern TLS, verified client, product trust and one valid URI. | `TestHostingTrust` uses two client issuers. `TestDirectHitch` checks all 16 routes, failed publication with an otherwise authorized URI from a foreign issuer and denied scrape. | TLS and URI parsing | Cryptographic verification and application policy |
+| WH-HOST-04 | `Hosting.bounded` and `Hosting.pressure` give slot bounds and independent capacity examples. | `TestHostingPools`, `TestPullPressurePreservesSettlementAndOperatorAdmission`, `TestSharedAdmission` and [32 concurrent long polls](../server/integration/hosting_test.go) exercise rejection, Ack, operator replay and cancellation. | Independent pools and eventual return of canceled handlers | Fair scheduling and latency |
+| WH-HOST-05 | `Hosting.readiness` and `Hosting.progress` require the same active run and timely success, and exhibit a ready state. | `TestHostingLifecycle`, `TestReadyAcrossWorkerChanges` and `TestProbeContract` cover worker failure, duplicate start and stale pings. | Correct clock and storage observations | Worker progress and detection of stalled delivery |
+| WH-HOST-06 | `Hosting.preserved`, `Hosting.after_drain` and `Hosting.closed` preclude restart after drain or close. `ClientParity.reconcile` covers the fresh producer ID model. | `TestDrainAndConcurrentClose`, `TestWorkerLifecycle`, `TestNoFallbackAfterUnknown` and the external host exercise cleanup before serving, interrupted Pull, manifest reuse and producer ID lookup after a discarded Publish reply. | Storage durability and cooperative cancellation | Process crashes, blocked external I/O and third-party effects |
+
+The live [Server and external host](../server/integration/hitch_test.go)
+each run against three disposable Stores. Both exercise scheduled delivery,
+Push, Pull, Ack, restart and scrapes. With `WHISTLE_TEST_DIRECT=1` the
+[consumer check](../scripts/check-hosting-consumer.sh) builds the suite in
+a temporary external Go module using the checkout and `GOWORK=off`.
+The [release job](../.github/workflows/release.yml) runs the separate
+published-module check without replacements. After publishing, run
+`WHISTLE_SERVER_VERSION=v0.9.0 scripts/check-hosting-consumer.sh`.
+Pre-release runs cannot establish that the tag or image is available.
 
 ## Server environment
 

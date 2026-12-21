@@ -12,19 +12,53 @@ import (
 	"github.com/anaregdesign/whistle/sdks/go/direct"
 )
 
+type Product struct {
+	ClientCAFile string
+	ClientCAs    *x509.CertPool
+	direct.Config
+}
+
 type Config struct {
 	Address string
 	TLS     *tls.Config
-	direct.Config
+	Product
 }
 
 // Load validates all environment settings before performing file I/O.
 // The Direct SDK resolves outbound Push credentials while checking the routing policy.
 func Load(lookup Lookup) (*Config, error) {
+	if lookup == nil {
+		return nil, errors.New("missing Whistle environment lookup")
+	}
 	env := &environment{lookup: lookup}
+	address, serverCert, serverKey := read(env, listenAddr), read(env, tlsCert), read(env, tlsKey)
+	product, err := loadProduct(env)
+	if err != nil {
+		return nil, err
+	}
+	pair, err := tls.LoadX509KeyPair(serverCert, serverKey)
+	if err != nil {
+		return nil, fmt.Errorf("cannot load %s and %s", tlsCert.name, tlsKey.name)
+	}
+	// The listener may widen its trust store without changing product roots.
+	return &Config{Address: address, Product: product, TLS: &tls.Config{
+		MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{pair},
+		ClientAuth: tls.VerifyClientCertIfGiven, ClientCAs: product.ClientCAs.Clone(),
+	}}, nil
+}
+
+// LoadProduct deliberately never queries listener settings.
+func LoadProduct(lookup Lookup) (Product, error) {
+	if lookup == nil {
+		return Product{}, errors.New("missing Whistle environment lookup")
+	}
+	return loadProduct(&environment{lookup: lookup})
+}
+
+func loadProduct(env *environment) (Product, error) {
 	route := readRoute(env)
-	c := &Config{
-		Address: read(env, listenAddr),
+	c := Product{
+		ClientCAFile: read(env, tlsClientCA),
 		Config: direct.Config{
 			Hitch:             sdk.DirectConfig{SeedStores: route.Seeds},
 			Keyspace:          read(env, hitchKeyspace),
@@ -33,38 +67,28 @@ func Load(lookup Lookup) (*Config, error) {
 			ReadCredential:    func(path string) ([]byte, error) { return readFile(path, 4098) },
 		},
 	}
-	serverCert, serverKey := read(env, tlsCert), read(env, tlsKey)
-	clientCAPath := read(env, tlsClientCA)
 	certPath, keyPath := read(env, hitchCert), read(env, hitchKey)
 	caPath, policyPath := read(env, hitchCA), read(env, hitchPolicy)
 	if env.err != nil {
-		return nil, env.err
+		return Product{}, env.err
 	}
-	serverPair, err := tls.LoadX509KeyPair(serverCert, serverKey)
+	clients, err := loadCAs(c.ClientCAFile, tlsClientCA.name)
 	if err != nil {
-		return nil, fmt.Errorf("cannot load %s and %s", tlsCert.name, tlsKey.name)
+		return Product{}, err
 	}
-	clients, err := loadCAs(clientCAPath, tlsClientCA.name)
-	if err != nil {
-		return nil, err
-	}
-	// Probes allow no certificate. RPCs and metrics require a verified URI.
-	c.TLS = &tls.Config{
-		MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{serverPair},
-		ClientAuth: tls.VerifyClientCertIfGiven, ClientCAs: clients,
-	}
+	c.ClientCAs = clients
 	cert, err := tls.LoadX509KeyPair(certPath, keyPath)
 	if err != nil {
-		return nil, fmt.Errorf("cannot load %s and %s", hitchCert.name, hitchKey.name)
+		return Product{}, fmt.Errorf("cannot load %s and %s", hitchCert.name, hitchKey.name)
 	}
 	roots, err := loadCAs(caPath, hitchCA.name)
 	if err != nil {
-		return nil, err
+		return Product{}, err
 	}
 	c.Hitch.Credentials = sdk.Credentials{Certificate: cert, RootCAs: roots}
 	c.Policy, err = readFile(policyPath, 1<<20)
 	if err != nil {
-		return nil, fmt.Errorf("cannot load %s", hitchPolicy.name)
+		return Product{}, fmt.Errorf("cannot load %s", hitchPolicy.name)
 	}
 	return c, nil
 }

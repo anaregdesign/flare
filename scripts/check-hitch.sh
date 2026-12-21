@@ -88,7 +88,11 @@ if [[ ${WHISTLE_TEST_NODE:-} == 1 ]]; then
         runner+=(--volume "$PWD/sdks/node/$path:/sdks/node/$path:ro")
     done
 fi
-go test -mod=readonly -c -o "$work/integration.test" ./server/integration
+if [[ $test_name == TestDirectHitch ]]; then
+    scripts/check-hosting-consumer.sh "$WHISTLE_FIXTURE_DIR/integration.test"
+else
+    go test -mod=readonly -c -o "$work/integration.test" ./server/integration
+fi
 chmod 755 "$work/integration.test"
 
 credentials() {
@@ -136,6 +140,10 @@ metrics clientAuth URI:spiffe://whistle.test/metrics
 ambiguous clientAuth URI:spiffe://whistle.test/publisher,URI:spiffe://whistle.test/metrics
 no-uri clientAuth DNS:localhost
 invalid-uri clientAuth URI:spiffe://whistle.test/*
+EOF
+credentials "$work/app" OtherProduct-Integration <<EOF
+foreign-publisher clientAuth URI:spiffe://whistle.test/publisher
+foreign-metrics clientAuth URI:spiffe://whistle.test/metrics
 EOF
 credentials "$work/app" Untrusted-Integration <<EOF
 untrusted clientAuth URI:spiffe://whistle.test/publisher

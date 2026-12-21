@@ -41,11 +41,11 @@ For the same state, grant and inputs, retain product validation, limits, results
 
 ## GO-03 Mount the service
 
-`Runtime.Handler` returns a service path and an `http.Handler`. The Handler serves the existing Protobuf methods over ConnectRPC and delegates to the same implementation used by Direct. The Server manages the listener, transport identity, admission, metrics, health checks and shutdown. Mounting the Handler alone exposes no metrics or health checks. Existing Remote and Node callers retain their service paths.
+`Runtime.Handler` returns a service path and an `http.Handler`. The Handler serves the existing Protobuf methods over ConnectRPC and delegates to the same implementation used by Direct. The Server manages the listener and shutdown. The [hosting package](../../docs/hosting.md) checks product trust. Direct manages grants, admission and metrics. Mounting the Handler alone exposes no metrics or health checks. Existing Remote and Node callers retain their service paths.
 
 ## GO-04 Own the lifecycle
 
-Opening a Runtime and creating a Client start no listener or product worker. The host starts each required worker explicitly, cancels its context on shutdown and waits for it to stop. Stop admitting calls and drain work before releasing resources. Call `Runtime.Close` and close any borrowed Hitch connection at its owner. Follow the product instructions for initialization and recovery.
+Opening a Runtime and creating a Client start no listener or product worker. The host starts each required worker explicitly, cancels its context on shutdown and waits for it to stop. Stop admitting calls and drain work before releasing resources. Call `Runtime.Close` and close any borrowed Hitch connection at its owner. The hosting package checks worker status and storage health together. Drain the Server before closing the Runtime. Follow the product instructions for initialization and recovery.
 
 ## GO-05 Check behavior
 

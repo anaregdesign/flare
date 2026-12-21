@@ -2,22 +2,24 @@ package integration
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"time"
 
 	"connectrpc.com/connect"
 	"github.com/anaregdesign/whistle/sdks/go"
-	"github.com/anaregdesign/whistle/sdks/go/direct"
-	"github.com/anaregdesign/whistle/server/internal/config"
+	"github.com/anaregdesign/whistle/server/hosting"
 	"google.golang.org/protobuf/proto"
 )
 
 // Reuse the full delivery and restart suite. Only the host and client
 // construction differ. The fixture owns the HTTP listener for parity calls.
 type embeddedHost struct {
-	runtime *direct.Runtime
+	runtime *hosting.Runtime
 	server  *httptest.Server
 	done    chan error
 }
@@ -30,7 +32,10 @@ func (f *fixture) startEmbedded() {
 		name, value, _ := strings.Cut(env, "=")
 		values[name] = value
 	}
-	cfg, err := config.Load(func(name string) (string, bool) {
+	for _, key := range []string{"WHISTLE_LISTEN_ADDR", "WHISTLE_TLS_CERT_FILE", "WHISTLE_TLS_KEY_FILE"} {
+		delete(values, key)
+	}
+	cfg, err := hosting.Load(func(name string) (string, bool) {
 		value, ok := values[name]
 		return value, ok
 	})
@@ -39,9 +44,9 @@ func (f *fixture) startEmbedded() {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
-	var rt *direct.Runtime
+	var rt *hosting.Runtime
 	for {
-		rt, err = direct.Open(ctx, cfg.Config)
+		rt, err = hosting.Open(ctx, cfg)
 		if err == nil {
 			break
 		}
@@ -50,11 +55,32 @@ func (f *fixture) startEmbedded() {
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
+	// A sibling can fail after the broker initializes its manifest, before
+	// any handler or worker starts. Cleanup and reopen must be safe.
+	if err := rt.Close(); err != nil {
+		t.Fatal(err)
+	}
+	rt, err = hosting.Open(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = rt.Close() })
 	mux := http.NewServeMux()
 	mux.Handle(rt.Handler())
 	mux.Handle("GET /metrics", rt.Metrics())
 	server := httptest.NewUnstartedServer(mux)
-	server.TLS = cfg.TLS.Clone()
+	pair, err := tls.LoadX509KeyPair("/test-tls/server/cert.pem", "/test-tls/server/key.pem")
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := x509.NewCertPool()
+	for _, path := range []string{cfg.ClientCAFile(), "/test-tls/foreign-publisher/ca.pem"} {
+		pem, err := os.ReadFile(path)
+		if err != nil || !roots.AppendCertsFromPEM(pem) {
+			t.Fatalf("loading shared listener CA: %v", err)
+		}
+	}
+	server.TLS = &tls.Config{MinVersion: tls.VersionTLS13, ClientCAs: roots, ClientAuth: tls.VerifyClientCertIfGiven, Certificates: []tls.Certificate{pair}}
 	server.StartTLS()
 	f.direct = &embeddedHost{runtime: rt, server: server}
 	client := func(role string) *sdk.Client {
@@ -66,12 +92,18 @@ func (f *fixture) startEmbedded() {
 	}
 	f.publisher, f.reader, f.pull = client("publisher"), client("reader"), client("pull")
 	f.restricted, f.operator = client("restricted"), client("operator")
-	if err := rt.Ping(ctx); err != nil {
-		t.Fatal(err)
+	if rt.Ready(ctx) {
+		t.Fatal("reported ready without workers")
 	}
 	done := make(chan error, 1)
 	f.direct.done = done
 	go func() { done <- rt.RunWorkers(t.Context()) }()
+	for !rt.Ready(ctx) {
+		if ctx.Err() != nil {
+			t.Fatal("Whistle workers never became ready")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func (f *fixture) stopEmbedded() {
@@ -80,6 +112,7 @@ func (f *fixture) stopEmbedded() {
 	}
 	t, h := f.t, f.direct
 	f.direct = nil
+	h.runtime.Drain()
 	h.server.Close()
 	if err := h.runtime.Close(); err != nil {
 		t.Error(err)

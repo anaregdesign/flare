@@ -19,7 +19,7 @@ func TestProbeContract(t *testing.T) {
 			var drainInPing bool
 			calls := 0
 			h := http.NewServeMux()
-			addProbes(h, func(ctx context.Context) error {
+			addProbes(h, func(ctx context.Context) bool {
 				calls++
 				pingCtx = ctx
 				deadline, ok := ctx.Deadline()
@@ -29,7 +29,7 @@ func TestProbeContract(t *testing.T) {
 				if drainInPing {
 					drain()
 				}
-				return failure
+				return failure == nil
 			})
 			check := func(path string, want, wantPings int) {
 				t.Helper()
