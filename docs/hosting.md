@@ -125,9 +125,10 @@ Handler. The standalone Server and a shared host use the same
 
 The host drains the shared pool and joins `Run` before closing its products.
 Closing a borrowed registration stops Whistle callbacks and waits for active
-work, leaving the pool under host control. Camp supplies one [receiver](receiver.md) for all Namespaces. Each Assignment keeps a stable Hitch Consumer
+work, leaving the pool under host control. Camp supplies one [receiver](receiver.md)
+for all Namespaces. Each Assignment keeps a stable Hitch Consumer
 while a Step binds a frame and separate Steps check settlement, dispatch
 Push attempts and acknowledge confirmed prefixes. Waiting for Pull or retry
-consumes no worker or stream. The receiver waits for a committed change. For early takeover, call `Quiesce` before
-drain and `ReleaseAssignments(ctx)` after the pool returns and before
+consumes no worker or stream. The receiver waits for a committed change.
+For early takeover, call `Quiesce` before drain and `ReleaseAssignments(ctx)` after the pool returns and before
 `Close`. See [Assignment release](handoff.md).

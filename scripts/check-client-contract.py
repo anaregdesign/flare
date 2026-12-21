@@ -160,7 +160,7 @@ RECEIVER_TERMS = {
 }
 RECEIVER_PROSE = set("""
 048 100 192 250 256 30 328 576 8192 8193 eight limit reserve validate wait acquire awaiting
-behind blocking closes confers confirmed contributes could discovers drop eligible extra fit former
+behind blocking closes confers confirm confirmed trigger contributes could discovers drop eligible extra fit former
 four grow held interrupt list long-lived merge ninth none nonempty nor opens permits persistent
 place produces prompt remain remote removed share suspending truncate unrelated using
 """.split())

@@ -57,7 +57,7 @@ head. A live application attempt stays protected through handoff.
 
 **WH-HO-04** The optional Topic boolean `tick_on_assignment` defaults to
 false. Enabling it requires `tick_interval` and exactly one Push Group on
-one partition. Only a successful source Subscribe observation, including
+one partition. Only a successful source receiver observation, including
 an empty readiness frame, may request an acquisition Tick. Ignore zero,
 repeated and older epochs and redrive observations. Coalesce hints to the
 largest pending epoch. Use the same serial Camp task, publisher grant,

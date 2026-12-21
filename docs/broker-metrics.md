@@ -66,7 +66,7 @@ the DLQ. These reads appear under `source="background"` in storage metrics.
 | `whistle_queue_sample_timestamp_seconds` | Time of the most recent successful progress read per scope. |
 | `whistle_dead_letter_oldest_timestamp_seconds` | Oldest unresolved failure time per `subscription`, or zero for an empty DLQ. |
 | `whistle_dead_letter_sample_timestamp_seconds` | Time of the most recent successful DLQ inspection per `subscription`. |
-| `whistle_worker_retries_total` | Transport errors entering backoff per scope. |
+| `whistle_worker_retries_total` | Per-scope bind, delivery and ACK failures entering backoff. A shared receiver reconnect has no single scope and appears in worker logs. |
 | `whistle_maintenance_failures_total` | Failed scans and delayed items by `index` (`lease`, `ttl`, `retry`, `schedule`, `schedule-gc`, `dedup-gc`, `history-gc` or `purge`). |
 | `whistle_maintenance_oldest_due_timestamp_seconds` | Earliest deadline seen at the start of the last successful scan of each timed index, or zero if empty. Excludes untimed `purge` work. Check for sustained overdue deadlines across sweeps. |
 

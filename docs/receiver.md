@@ -37,7 +37,8 @@ Tick. Return its frame credit without binding or acknowledging an event.
 No idle timeout closes the set and no periodic Inspect scan discovers work.
 Keep independent queue sampling, lease renewal and expiry, retry and
 scheduled delivery deadlines and maintenance recovery. A sample confers
-no delivery authority.
+no delivery authority. For a bound head, a settlement check can confirm
+a remote ACK and allow native progress. It cannot trigger a new bind.
 
 **WH-MANY-03** Reserve one receiver slot and 8 MiB in Camp. Limit the
 set to eight events, eight outstanding frames and 4 MiB of body credit.
