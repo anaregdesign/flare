@@ -38,7 +38,7 @@ deployed Server.
 ## Hitch bootstrap
 
 Whistle uses the Hitch SDK in Direct mode. Follow the
-[Hitch Store v0.19.0 beta setup](https://github.com/anaregdesign/hitch/blob/v0.19.0/README.md)
+[Hitch Store v0.21.0 beta setup](https://github.com/anaregdesign/hitch/blob/v0.21.0/README.md)
 to provision a fresh cluster.
 Give the coordinator an exact grant on every dedicated Keyspace.
 For a fresh [Namespace](namespace.md), start with an empty `whistle.<namespace>`
@@ -260,6 +260,11 @@ pins them in the routing manifest. Use [SetPaused](flow-control.md#inspection-an
 for a temporary stop. A pause preserves active attempts.
 
 ## Periodic ticks
+
+For an immediate reconciliation hint when a source Assignment changes,
+set `"tick_on_assignment": true` alongside `tick_interval` on a Topic
+with one partition and one Push Group. See [Assignment handoff](handoff.md)
+for delivery, coalescing and the distinct Message ID and data format.
 
 For a receiver that periodically checks for outstanding work, add
 `"tick_interval": "1m"` beside `"name"` in a source Topic in `WHISTLE_NAMESPACES`.

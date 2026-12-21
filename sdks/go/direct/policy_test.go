@@ -236,3 +236,42 @@ func TestRepeatedURIGrants(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAssignmentConfiguration(t *testing.T) {
+	list := settings(t)
+	all := fixtureManifest(t)
+	list[0].TickInterval = json.RawMessage(`"30s"`)
+	list[0].TickOnAssignment = json.RawMessage("true")
+	if match(t, list, all) == nil {
+		t.Fatal("ambiguous Group")
+	}
+	subs := list[0].Subscriptions
+	delete(all[0].Groups, "push")
+	list[0].Subscriptions = subs[:1]
+	if match(t, list, all[:2]) == nil {
+		t.Fatal("Pull-only trigger")
+	}
+	all = fixtureManifest(t)
+	delete(all[0].Groups, "pull")
+	list[0].Subscriptions = subs[1:]
+	policy := []policyTopic{all[0], all[2]}
+	if err := match(t, list, policy); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{`"true"`, "null", "0", "[]"} {
+		list[0].TickOnAssignment = json.RawMessage(bad)
+		if match(t, list, policy) == nil {
+			t.Fatalf("accepted %s", bad)
+		}
+	}
+	list[0].TickOnAssignment = json.RawMessage("true")
+	list[0].TickInterval = nil
+	if match(t, list, policy) == nil {
+		t.Fatal("no periodic fallback")
+	}
+	list[0].TickInterval = json.RawMessage(`"30s"`)
+	policy[0].Partitions, policy[1].Partitions = 2, 2
+	if match(t, list, policy) == nil {
+		t.Fatal("ambiguous partition")
+	}
+}

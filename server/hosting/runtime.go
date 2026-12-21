@@ -23,6 +23,7 @@ type service interface {
 	RunWorkers(context.Context) error
 	WorkersReady() bool
 	RegisterWorkers(*workerpool.Pool) error
+	ReleaseAssignments(context.Context) error
 	NewClient(string, string) (*sdk.Client, error)
 	Close() error
 }
@@ -152,6 +153,13 @@ func (r *Runtime) RegisterWorkers(pool *workerpool.Pool) error {
 	}
 	r.borrowed = pool
 	return nil
+}
+
+// ReleaseAssignments hands off this host's native Assignments. Call once
+// with the remaining shutdown budget after the borrowed pool has joined
+// and before Close. RunWorkers handles its own shutdown.
+func (r *Runtime) ReleaseAssignments(ctx context.Context) error {
+	return r.service.ReleaseAssignments(ctx)
 }
 
 // RunWorkers blocks until the workers exit. Monitor the result, including

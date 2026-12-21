@@ -21,6 +21,7 @@ import (
 // Reuse the full delivery and restart suite. Only the host and client
 // construction differ. The fixture owns the HTTP listener for parity calls.
 type embeddedHost struct {
+	cfg     hosting.Config
 	runtime *hosting.Runtime
 	worker  *hosting.Runtime
 	server  *httptest.Server
@@ -105,7 +106,7 @@ func (f *fixture) startEmbedded() {
 	}
 	server.TLS = &tls.Config{MinVersion: tls.VersionTLS13, ClientCAs: roots, ClientAuth: tls.VerifyClientCertIfGiven, Certificates: []tls.Certificate{pair}}
 	server.StartTLS()
-	f.direct = &embeddedHost{runtime: rt, server: server}
+	f.direct = &embeddedHost{cfg: cfg, runtime: rt, server: server}
 	if !rt.StorageReady(ctx) || rt.Ready(ctx) {
 		t.Fatal("opening a replica must establish storage readiness only")
 	}
@@ -173,27 +174,36 @@ func (f *fixture) stopEmbedded() {
 		t.Fatal("draining RPC replica still ready")
 	}
 	h.server.Close()
-	if err := h.runtime.Close(); err != nil {
-		t.Error(err)
-	}
+	worker := h.runtime
 	if h.worker != nil {
 		if t.Context().Err() == nil && !h.worker.Ready(t.Context()) {
 			t.Fatal("draining RPC replica stopped independent worker")
 		}
+		worker = h.worker
+	}
+	h.pool.Quiesce()
+	worker.Drain()
+	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	select {
+	case err := <-h.done:
+		if err != nil {
+			t.Error(err)
+		}
+		if err := worker.ReleaseAssignments(shutdown); err != nil {
+			t.Errorf("Assignment handoff: %v", err)
+		}
+	case <-shutdown.Done():
+		h.pool.Drain()
+		t.Fatal("worker shutdown timed out")
+	}
+	if h.worker != nil {
 		if err := h.worker.Close(); err != nil {
 			t.Error(err)
 		}
 	}
-	if h.done != nil {
-		h.pool.Drain()
-		select {
-		case err := <-h.done:
-			if err != nil {
-				t.Error(err)
-			}
-		case <-time.After(10 * time.Second):
-			t.Fatal("worker shutdown timed out")
-		}
+	if err := h.runtime.Close(); err != nil {
+		t.Error(err)
 	}
 	if _, err := h.runtime.NewClient("spiffe://whistle.test/publisher", "flint"); err == nil {
 		t.Error("opened client on closed runtime")
@@ -204,6 +214,46 @@ func (f *fixture) stopEmbedded() {
 	if err := h.runtime.Close(); err != nil {
 		t.Error(err)
 	}
+}
+
+// A second worker starts while the first still holds the source lease.
+// It cannot create another acquisition Tick until the first worker exits.
+// The same outstanding Pull spans both ownership changes.
+func (f *fixture) transferToStandby(first uint64) uint64 {
+	t := f.t
+	t.Helper()
+	wait, stop := context.WithTimeout(t.Context(), 10*time.Second)
+	defer stop()
+	standby, err := hosting.Open(wait, f.direct.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer standby.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- standby.RunWorkers(ctx) }()
+	defer func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}()
+	for !standby.Ready(wait) {
+		if wait.Err() != nil {
+			t.Fatal("standby never became ready")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	select {
+	case e := <-f.acquired:
+		t.Fatalf("competing assignment %d before drain", e)
+	case <-time.After(500 * time.Millisecond):
+	}
+	started := time.Now()
+	f.stop()
+	epoch := f.acquisition(first)
+	t.Logf("standby received acquisition Tick, epochs %d to %d in %s", first, epoch, time.Since(started))
+	return epoch
 }
 
 func (f *fixture) checkParity() {

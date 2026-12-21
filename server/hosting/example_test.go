@@ -39,26 +39,38 @@ func Example() {
 		}
 		// Register other products before activating this host-owned pool.
 		worker := make(chan error, 1)
-		go func() { worker <- pool.Run(ctx) }()
+		go func() { worker <- pool.Run(context.WithoutCancel(ctx)) }()
 		listener := make(chan error, 1)
 		go func() { listener <- srv.ListenAndServeTLS("", "") }()
 		select {
 		case <-ctx.Done():
 		case err = <-listener:
 		case result := <-worker:
-			if ctx.Err() == nil {
-				err = errors.Join(errors.New("unexpected worker exit"), result)
-			}
+			worker = nil
+			err = errors.Join(errors.New("unexpected worker exit"), result)
 		}
-		rt.Drain()
-		pool.Drain()
-		<-pool.Done()
 		timeout, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
+		pool.Quiesce()
+		rt.Drain()
 		if shutdownErr := srv.Shutdown(timeout); shutdownErr != nil {
-			return errors.Join(err, shutdownErr, srv.Close())
+			err = errors.Join(err, shutdownErr, srv.Close())
 		}
-		return err
+		select {
+		case <-pool.Done():
+			if worker != nil {
+				if result := <-worker; !errors.Is(result, workerpool.ErrStopped) {
+					err = errors.Join(err, result)
+				}
+			}
+			if err == nil && timeout.Err() == nil {
+				return rt.ReleaseAssignments(timeout)
+			}
+		case <-timeout.Done():
+			pool.Drain()
+			<-pool.Done()
+		}
+		return errors.Join(err, timeout.Err())
 	}
 	_ = serve // Supply the host's TLS configuration and signal context.
 }

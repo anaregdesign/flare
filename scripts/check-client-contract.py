@@ -6,6 +6,7 @@ from pathlib import Path
 
 DOC = Path(__file__).resolve().parents[1] / "sdks/go/contract.md"
 HOST = DOC.parents[2] / "docs/hosting.md"
+HANDOFF = HOST.with_name("handoff.md")
 WORD = re.compile(r"[\w]+(?:-[\w]+)*")
 FIXED = set("""API Flashlight Searchlight Whistle Go HTTP ID Lean Node SDK""".split())
 LITERALS = {
@@ -51,9 +52,9 @@ writer writes package trust together closing binds
 HOST_NAMES = set("""CA TLS HTTP HTTPS JSON URI RPCs Topic Topics Push Pull Ack Publish
 Gateway Keyspace Issue 1 2 3 4 16 32 503 Camp 350 ms 30-second""".split())
 HOST_TERMS = {
-    "WN03": ["histories"], "WN04": ["scopes"],
+    "HO01": ["Assignment"], "WN03": ["histories"], "WN04": ["scopes"],
     "WH-NS-04": ["activation", "pool", "registrations", "registration", "tasks", "Worker",
-                 "callbacks", "stream", "assignment", "Step", "Steps", "frame", "dispatch", "attempts",
+                 "callbacks", "stream", "Step", "Steps", "frame", "dispatch", "attempts",
                  "acknowledge", "prefixes", "inspection", "takeover", "backoff"],
     "AT01": ["TLS", "certificate", "certificates", "certificate-free", "client", "CA"],
     "AT02": ["verified client leaf", "leaf", "chain"], "AT03": ["URI"],
@@ -70,16 +71,16 @@ HOST_TERMS = {
     "WH12": ["Wait", "wait", "five seconds", "one second"],
     "WH08": ["RPC-only", "workers", "replica", "replicas"],
     "WH-EVT-01": ["scheduled", "retention"], "WH-EVT-03": ["settlement", "Keyspaces"],
-    "WH-HOST-06": ["producer ID", "deduplication", "window", "restart"],
+    "WH-HOST-06": ["producer ID", "deduplication", "window", "restart", "join"],
 }
 HOST_LITERALS = {
-    "RunWorkers", "Load", "LoadServer", "Drain", "Close", "LookupPublish",
-    "github.com/anaregdesign/whistle/server/hosting@v0.11.0", "StorageReady", "ClientCAFile", "Keyspaces",
+    "ReleaseAssignments(ctx)", "Quiesce", "RunWorkers", "Load", "LoadServer", "Drain", "Close", "LookupPublish",
+    "github.com/anaregdesign/whistle/server/hosting@v0.12.0", "StorageReady", "ClientCAFile", "Keyspaces",
     "Run", "RegisterWorkers(pool)", "pool.Run(ctx)", "RunWorkers(ctx)", "NewClient(callerURI, namespace)",
     "Open", "Handler", "/whistle.v1.WhistleService/", "Metrics", "Ready", "NewClient",
 }
 HOST_PROSE = set("""
-absent accepted action active address against all allow also apply arrange available back binds
+always see absent accepted action active address against all allow also apply arrange available back binds
 blocked bounded cancel canceled checked cleanup clients collisions combined command complete confer
 connections connects considering credentials dedicated delivery diagnostics distinct down duplicate
 durable during enabled end even event exact example exit expose fail fails field fields finish if
@@ -97,19 +98,66 @@ least maximum missed open per progress recover release requests shorten skip the
 """.split())
 
 
+HANDOFF_TERMS = {
+    "WN02": ["Keyspace"], "WN04": ["scope", "partition", "lanes", "redrive"],
+    "WN05": ["receipt"], "WH01": ["host"], "WH04": ["worker run"],
+    "WH05": ["readiness"], "WH08": ["RPC-only"], "WH11": ["hint", "hints"],
+    "WH-NS-04": ["Camp", "Step", "pool", "dispatch", "admission", "admitted", "registration", "task",
+                 "stream", "Subscribe"],
+    "WH-HOST-02": ["Hitch", "protected Group", "Group", "Topic", "principal", "generation", "incarnation"],
+    "WH-HOST-06": ["shutdown", "drain", "drains", "cancellation", "timeout", "joins", "join"],
+    "WH-HO-01": ["budget", "handoff", "cooperative", "I/O", "concurrency", "escalate", "seconds",
+                 "seven", "idle", "replacement", "replica", "cleanup", "bounded"],
+    "WH-HO-02": ["conditional", "stale", "protected", "static", "pinned", "cluster", "ambiguous",
+                 "Attempt", "inspect", "settled", "fences", "fencing", "commits", "current",
+                 "outstanding", "unconfirmed", "native", "Consumer", "lease", "token", "ACK",
+                 "settled prefix", "commit", "committed", "inspection", "Inspect", "expiry", "offset",
+                 "history"],
+    "WH-HO-03": ["deadline", "delay", "capacity", "interruptible", "Store", "crash", "fair",
+                 "scheduling", "head", "overflow", "64-bit", "recheck", "Recheck", "Rotate",
+                 "authority", "wake", "backoff", "attempt", "recovery"],
+    "WH-HO-04": ["acquisition", "boolean", "best effort", "fallback", "false", "frame", "guarded",
+                 "source", "schedule", "reserved", "serial", "UTF-8", "canonical", "decimal", "bytes",
+                 "unsigned", "positive", "Positive", "zero", "five-second", "producer", "receiver",
+                 "Receivers", "late", "observation", "Tick", "periodic", "publication", "publisher",
+                 "Publish", "Push", "Pull", "coalesced", "Coalesce", "signal", "signals", "metadata",
+                 "UTC", "slots"],
+}
+HANDOFF_LITERALS = HOST_LITERALS | {
+    "ExpectedAssignmentEpoch", "WaitForAssignment", "tick_on_assignment", "tick_interval",
+    "id", "whistle.tick.v1/assignment/7", "data", '{"assignment_epoch":7}',
+    "source", "type", "content_type",
+}
+# Connective prose, examples and verbs that describe the named operations.
+HANDOFF_PROSE = set("""
+6 7 8 9 enabling ignore reopening substitute acquires advances allowing allows alters
+avoid behalf builds change clears defaults delayed delays depends empty enable exactly
+examples exclusive failures finishes handles healthy hide increments inside issues just
+largest literal next normal nothing now number old older operation option optional ordinary
+pass places preserving prompting receive refreshed rejected remaining remains rest right short
+skipped stays stopped submit take temporary terminate tolerate top triggers unique unset up
+values vocabulary yield
+""".split())
+
+
 def check(text, inventory=False, doc=DOC):
-    host = doc == HOST
+    host = doc in (HOST, HANDOFF)
+    handoff = doc == HANDOFF
     prefix, count = ("WH", 12) if host else ("GT", 22)
     ids = [f"{'WH-HOST' if host else 'GO'}-{i:02}" for i in range(1, 7)]
     if host:
         ids += [f"WH-EVT-{i:02}" for i in range(1, 4)]
     pattern = r"^\*\*(WH-(?:HOST|EVT)-\d+)\*\* " if host else r"^## (GO-\d+) "
+    if handoff:
+        prefix, count = "HO", 5
+        ids = [f"WH-HO-{i:02}" for i in range(1, 5)]
+        pattern = r"^\*\*(WH-HO-\d+)\*\* "
     sections = re.split(pattern, text, flags=re.M)
     if sections[1::2] != ids:
         raise ValueError(f"{doc}: missing, reordered or repeated requirements")
     bodies = dict(zip(sections[1::2], sections[2::2]))
     if host:
-        bodies[ids[-1]] = bodies[ids[-1]].split("## Use", 1)[0]
+        bodies[ids[-1]] = bodies[ids[-1]].split("## Accepted" if handoff else "## Use", 1)[0]
     terms, keys, labels = {}, set(), {}
     for line in text.splitlines():
         if not line.startswith("| " + prefix):
@@ -127,7 +175,10 @@ def check(text, inventory=False, doc=DOC):
     if keys != {f"{prefix}{i:02}" for i in range(1, count + 1)}:
         raise ValueError("Missing or unexpected glossary definition")
     if host:
-        labels.update({term: key for key, words in HOST_TERMS.items() for term in words})
+        mapping = HANDOFF_TERMS if handoff else HOST_TERMS
+        labels.update({term: key for key, words in mapping.items() for term in words})
+        if handoff:
+            labels["epochs"] = "HO02"
         for row in DOC.read_text().splitlines():
             if row.startswith("| GT"):
                 key, term, *_ = (s.strip() for s in row.strip("|").split("|"))
@@ -150,10 +201,12 @@ def check(text, inventory=False, doc=DOC):
         refs = r"\]\([^)]+\)|#\d+|\b(?:GT\d+|GO-\d+)\b"
         if host:
             refs += r"|\b(?:WH\d+|WH-(?:HOST|EVT)-\d+|AUTH-\d+|OPS-\d+|168f167|23137a0|v0\.(?:[89]|10)\.0)\b"
+        if handoff:
+            refs += r"|\b(?:HO\d+|WH-HO-\d+)\b"
         line = re.sub(refs,
                       lambda m: record(m, "reference"), raw)
         for literal in re.findall(r"`([^`]+)`", raw):
-            if literal not in (HOST_LITERALS if host else LITERALS):
+            if literal not in (HANDOFF_LITERALS if handoff else HOST_LITERALS if host else LITERALS):
                 raise ValueError(f"{doc}:{n} unknown literal {literal!r}")
         line = re.sub(r"`[^`]+`", lambda m: record(m, "literal"), line)
         line = pattern.sub(lambda m: record(m, labels[m.group()]), line)
@@ -161,7 +214,7 @@ def check(text, inventory=False, doc=DOC):
             word = m.group()
             if word in FIXED or host and word in HOST_NAMES:
                 record(m, "name")
-            elif word.casefold() in PROSE or host and word.casefold() in HOST_PROSE:
+            elif word.casefold() in PROSE or host and word.casefold() in HOST_PROSE or handoff and word.casefold() in HANDOFF_PROSE:
                 record(m, "prose")
             else:
                 unknown.append(f"{doc}:{n}:{m.start()+1} unclassified {word!r}")
@@ -190,4 +243,14 @@ if __name__ == "__main__":
         except ValueError:
             continue
         raise SystemExit("Hosting audit accepted invalid input")
-    print(f"Verified {size + added} glossary entries and 15 requirements.")
+    handoff = HANDOFF.read_text()
+    added += check(handoff, "--inventory" in sys.argv, HANDOFF)
+    for mutation in (handoff + "\nNewConcept", handoff.replace("HO02 | epoch", "HO02 | Assignment"),
+                     handoff.replace("acquisition Tick", "acquisition tick", 1),
+                     handoff.replace("`WaitForAssignment`", "`waitForAssignment`")):
+        try:
+            check(mutation, doc=HANDOFF)
+        except ValueError:
+            continue
+        raise SystemExit("Handoff audit accepted invalid input")
+    print(f"Verified {size + added} glossary entries and 19 requirements.")

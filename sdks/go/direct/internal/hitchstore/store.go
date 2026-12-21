@@ -28,6 +28,7 @@ type keyspace interface {
 	LookupApply(context.Context, *sdk.ApplyRequest) (*sdk.ApplyResponse, error)
 	Inspect(context.Context, sdk.Subscription) (*sdk.ClusterInspectResponse, error)
 	Subscribe(context.Context, sdk.Subscription, *uint64, uint32, uint32) (*sdk.SubscriptionStream, error)
+	ReleaseAssignment(context.Context, sdk.Subscription, uint64) error
 	Ack(context.Context, sdk.Subscription, []byte) (uint64, error)
 }
 

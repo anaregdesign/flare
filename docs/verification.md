@@ -9,6 +9,7 @@ with the evidence at the same revision.
 
 | Requirements | Lean or structural check | Executable evidence |
 | --- | --- | --- |
+| WH-HO-01 to WH-HO-04 | [Handoff](../formal/Handoff.lean) models quiescence, stale release, recovery and acquisition Tick decisions. | [Go vectors](../scripts/check-hosting.sh) and [live integration](../server/integration/hitch_test.go) |
 | WH-NS-01 to WH-NS-05 | [Namespace](../formal/Namespace.lean) models exact names, injectivity, routing, origin checks and guarded initialization. | [Go vectors](../scripts/check-hosting.sh), [Node.js vectors](../sdks/node/test/lean.mjs), [Hitch isolation](../server/integration/namespace_test.go) |
 | WH-EVT-01 to WH-EVT-03 | [Hosting](../formal/Hosting.lean) models deadline selection, recovery and storage readiness. | [Worker and replica checks](#hosting-whistle) |
 | WH-HOST-01 to WH-HOST-06 | [Hosting](../formal/Hosting.lean) models configuration, trust, admission and worker transitions. | [Hosting checks](../scripts/check-hosting.sh) and [live integration](#hosting-whistle) |
@@ -49,6 +50,22 @@ WHISTLE_TEST_DIRECT=1 scripts/check-hitch.sh
 - **Unverified** — The Lean model does not prove TLS, URI parsing, the complete Go implementation, application policy or deployment correctness.
 
 ## Product evidence
+
+### Assignment handoff
+
+[WH-HO-01 through WH-HO-04](handoff.md) use the [Handoff
+model](../formal/Handoff.lean) and [48 vectors](../scripts/verify-handoff.lean).
+The generator enumerates the release request guard after join for all
+budget and owner combinations at epochs 0, 1, 2 and the unsigned 64-bit
+maximum. It also compares the acquisition hint with every pair of those
+epochs, enabled and disabled.
+
+| ID | Proven in Lean | Tested in Go | Assumed | Unverified by the model |
+| --- | --- | --- | --- | --- |
+| WH-HO-01 | `drained` requires sealed admission and zero active Steps after any release request in the modeled run. | `TestHandoffLifecycle` and `TestDedicatedTimeout` check early rejection, cancellation, join, bounded cleanup and repeated calls. | Camp joins admitted Steps. | Uncooperative I/O |
+| WH-HO-02 | `exact`, `stale` and `unchanged` characterize requests and preserve the modeled native offset, settled prefix and attempt. | `TestHandoffVectors`, `TestHandoffUnconfirmed` and `TestTransportUsesOneHeadAndPreservesOwner` check identity, ambiguity and the SDK call. | Hitch serializes conditional release within one scope, generation, principal and incarnation. | Storage durability and network partitions |
+| WH-HO-03 | `fencedOpen` rules out a matching old epoch after release. `takeover` characterizes lease availability after commit or expiry. | `TestFencedTransport` checks recovery without a hard retry delay. `TestHitch` and `TestDirectHitch` require a new acquisition Tick within 12 seconds of restart readiness while preserving a pending Pull until expiry. A competing worker also starts before shutdown in the Direct test. | Store availability, scheduling fairness and remaining epoch capacity | End-to-end latency and infinite executions |
+| WH-HO-04 | `trigger` and `coalesce` characterize monotone hint selection. | `TestAcquisitionTick`, `TestAssignmentConfiguration`, `TestReceiveSkipsEmptyFrames` and live Push check inputs, bytes and recovery. | An admitted publication follows the ordinary delivery rules. | Application reconciliation and external effects |
 
 ### Namespace
 
@@ -145,8 +162,8 @@ Push, Pull, Ack, restart and scrapes. With `WHISTLE_TEST_DIRECT=1` the
 a temporary external Go module using the checkout and `GOWORK=off`.
 The [release job](../.github/workflows/release.yml) runs the separate
 published-module check without replacements. After publishing, run
-`WHISTLE_SERVER_VERSION=v0.11.0 scripts/check-hosting-consumer.sh` and
-`WHISTLE_SERVER_VERSION=v0.11.0 WHISTLE_TEST_DIRECT=1 scripts/check-hitch.sh`.
+`WHISTLE_SERVER_VERSION=v0.12.0 scripts/check-hosting-consumer.sh` and
+`WHISTLE_SERVER_VERSION=v0.12.0 WHISTLE_TEST_DIRECT=1 scripts/check-hitch.sh`.
 Pre-release runs cannot establish that the tag or image is available.
 
 ## Server environment

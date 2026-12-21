@@ -93,9 +93,9 @@ func (s *measuredStore) Apply(ctx context.Context, change storage.Change) error 
 	return err
 }
 
-func (s *measuredStore) Receive(ctx context.Context, scope storage.Scope, owner string) (storage.Frame, error) {
+func (s *measuredStore) Receive(ctx context.Context, scope storage.Scope, owner string, observe func(uint64)) (storage.Frame, error) {
 	start := time.Now()
-	frame, err := s.store.Receive(ctx, scope, owner)
+	frame, err := s.store.Receive(ctx, scope, owner, observe)
 	s.observe(ctx, "receive", start, err)
 	return frame, err
 }
@@ -105,6 +105,13 @@ func (s *measuredStore) Inspect(ctx context.Context, scope storage.Scope) (stora
 	progress, err := s.store.Inspect(ctx, scope)
 	s.observe(ctx, "inspect", start, err)
 	return progress, err
+}
+
+func (s *measuredStore) Release(ctx context.Context, scope storage.Scope, owner string, epoch uint64) error {
+	start := time.Now()
+	err := s.store.Release(ctx, scope, owner, epoch)
+	s.observe(ctx, "release", start, err)
+	return err
 }
 
 func (s *measuredStore) Ack(ctx context.Context, scope storage.Scope, owner string, token []byte) error {

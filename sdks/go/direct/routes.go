@@ -17,6 +17,7 @@ import (
 type topic struct {
 	Name             string          `json:"name"`
 	PublishClientURI string          `json:"publish_client_uri"`
+	TickOnAssignment json.RawMessage `json:"tick_on_assignment,omitempty"`
 	TickInterval     json.RawMessage `json:"tick_interval,omitempty"`
 	Subscriptions    []subscription  `json:"subscriptions"`
 }
@@ -110,6 +111,11 @@ func routes(raw string, policy map[string]policyTopic, principal string, used cr
 				return nil, errors.New("tick_interval must be whole seconds from 1s through 24h")
 			}
 		}
+		if t.TickOnAssignment != nil {
+			if string(t.TickOnAssignment) == "null" || json.Unmarshal(t.TickOnAssignment, &item.TickOnAssignment) != nil {
+				return nil, errors.New("tick_on_assignment must be a boolean")
+			}
+		}
 		for _, s := range t.Subscriptions {
 			if seen[s.Name] || source.Groups[s.Name] == nil {
 				return nil, errors.New("duplicate Subscription or missing source Group")
@@ -125,6 +131,9 @@ func routes(raw string, policy map[string]policyTopic, principal string, used cr
 				return nil, fmt.Errorf("Subscription %s: %w", s.Name, err)
 			}
 			item.Subscriptions = append(item.Subscriptions, sub)
+		}
+		if err := item.ValidateAcquisition(); err != nil {
+			return nil, err
 		}
 		topics = append(topics, item)
 	}
