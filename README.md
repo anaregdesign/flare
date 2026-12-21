@@ -59,7 +59,7 @@ Both support all 16 RPCs and HTTP Push decoding.
 | Client | Install |
 | --- | --- |
 | Go Remote | `go get github.com/anaregdesign/whistle/sdks/go@v0.6.0` |
-| [Go Direct](sdks/go/direct/README.md) | `go get github.com/anaregdesign/whistle/sdks/go/direct@v0.6.0` |
+| [Go Direct](sdks/go/direct/README.md) | `go get github.com/anaregdesign/whistle/sdks/go/direct@v0.7.0` |
 | Node.js 22+ or Bun 1.3.14 with TypeScript declarations | `npm install anaregdesign-whistle-sdk@0.1.0` |
 
 Remote calls a Whistle endpoint. Direct runs the same broker in a trusted Go process and uses Hitch directly. A host can mount the ConnectRPC Handler and explicitly run workers for delivery. Both routes share the [Client API and contract](sdks/go/contract.md).
@@ -334,7 +334,7 @@ consumers.
 | --- | --- | --- |
 | [`github.com/anaregdesign/whistle/pb`](pb/go.mod) | `pb/v0.5.0` | Protobuf messages and Connect bindings |
 | [`github.com/anaregdesign/whistle/sdks/go`](sdks/go/go.mod) | `sdks/go/v0.6.0` | Go client and Push decoder |
-| [`github.com/anaregdesign/whistle/sdks/go/direct`](sdks/go/direct/go.mod) | `sdks/go/direct/v0.6.0` | Trusted in-process broker, workers and RPC Handler |
+| [`github.com/anaregdesign/whistle/sdks/go/direct`](sdks/go/direct/go.mod) | `sdks/go/direct/v0.7.0` | Trusted in-process broker, workers and RPC Handler |
 | [`github.com/anaregdesign/whistle/server`](server/go.mod) | `server/v0.7.0` | Server and its container image |
 
 The [release workflow](.github/workflows/release.yml) checks each tag
@@ -346,5 +346,7 @@ Server release.
 ## Monitoring and benchmarks
 
 Enable [Prometheus metrics](docs/metrics.md) with a dedicated scrape token.
+For Server or Direct v0.7.0, [migrate admission alerts and dashboard queries](docs/metrics.md#upgrade-to-v070)
+to the [shared RPC metric names](docs/prometheus.md).
 Use the [API benchmarks](docs/benchmarks.md) to compare broker costs and
 SDK latency with three disposable Hitch Stores.

@@ -8,7 +8,7 @@ groups:
         annotations:
           summary: 'Cannot scrape Whistle on {{ $labels.instance }}'
       - alert: WhistleAdmissionPressure
-        expr: rate(whistle_admission_rejections_total[5m]) > 0
+        expr: rate(whistle_rpc_admission_rejections_total{job="whistle",reason="overloaded"}[5m]) > 0
         for: 1m
         annotations:
           summary: 'Whistle is rejecting requests in the {{ $labels.pool }} pool on {{ $labels.instance }}'

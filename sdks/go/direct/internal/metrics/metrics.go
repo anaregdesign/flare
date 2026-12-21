@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
+	"errors"
 	"net/http"
 	"path"
 	"time"
@@ -22,6 +23,7 @@ type Metrics struct {
 	scrape   http.Handler
 	requests *prometheus.CounterVec
 	duration *prometheus.HistogramVec
+	inFlight *prometheus.GaugeVec
 	rejected *prometheus.CounterVec
 }
 
@@ -40,13 +42,16 @@ func New(token string) *Metrics {
 		}, []string{"method", "code"}),
 		duration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Name: "whistle_rpc_duration_seconds", Help: "Unary handler time including Pull wait, excluding wire encoding.",
-			Buckets: []float64{.0001, .0005, .001, .0025, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10, 15, 20, 25},
+			Buckets: []float64{.0001, .00025, .0005, .001, .0025, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10, 15, 20, 25, 30, 60, 120},
+		}, []string{"method"}),
+		inFlight: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Name: "whistle_rpc_in_flight", Help: "Unary Connect handlers currently executing, including Pull wait.",
 		}, []string{"method"}),
 		rejected: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Name: "whistle_admission_rejections_total", Help: "Direct and Remote requests rejected because an admission pool was full.",
-		}, []string{"pool"}),
+			Name: "whistle_rpc_admission_rejections_total", Help: "Direct and Remote requests rejected because an admission pool was full.",
+		}, []string{"pool", "reason"}),
 	}
-	reg.MustRegister(m.requests, m.duration, m.rejected, collectors.NewGoCollector(),
+	reg.MustRegister(m.requests, m.duration, m.inFlight, m.rejected, collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	return m
 }
@@ -70,13 +75,13 @@ func (m *Metrics) Pool(name string, slots <-chan struct{}) prometheus.Counter {
 	labels := prometheus.Labels{"pool": name}
 	m.Registry.MustRegister(
 		prometheus.NewGaugeFunc(prometheus.GaugeOpts{
-			Name: "whistle_admission_in_flight", Help: "Occupied slots in this RPC admission pool.", ConstLabels: labels,
+			Name: "whistle_rpc_admission_in_flight", Help: "Occupied slots in this RPC admission pool.", ConstLabels: labels,
 		}, func() float64 { return float64(len(slots)) }),
 		prometheus.NewGaugeFunc(prometheus.GaugeOpts{
-			Name: "whistle_admission_capacity", Help: "Maximum concurrent requests in this RPC admission pool.", ConstLabels: labels,
+			Name: "whistle_rpc_admission_capacity", Help: "Maximum concurrent requests in this RPC admission pool.", ConstLabels: labels,
 		}, func() float64 { return float64(cap(slots)) }),
 	)
-	return m.rejected.WithLabelValues(name)
+	return m.rejected.WithLabelValues(name, "overloaded")
 }
 
 type methodKey struct{}
@@ -91,6 +96,9 @@ func (m *Metrics) Intercept(next connect.UnaryFunc) connect.UnaryFunc {
 	return func(ctx context.Context, request connect.AnyRequest) (connect.AnyResponse, error) {
 		// Spec comes from the generated Connect handler, never a raw URL.
 		method := path.Base(request.Spec().Procedure)
+		active := m.inFlight.WithLabelValues(method)
+		active.Inc()
+		defer active.Dec()
 		start := time.Now()
 		response, err := next(context.WithValue(ctx, methodKey{}, method), request)
 		m.duration.WithLabelValues(method).Observe(time.Since(start).Seconds())
@@ -102,14 +110,20 @@ func (m *Metrics) Intercept(next connect.UnaryFunc) connect.UnaryFunc {
 // Connect may return ctx.Err() before dispatch. Its protocol layer translates
 // these errors after the interceptor returns. Preserve explicit Connect codes.
 func handlerCode(err error) string {
-	switch err {
-	case nil:
+	if err == nil {
 		return "ok"
-	case context.Canceled:
-		return connect.CodeCanceled.String()
-	case context.DeadlineExceeded:
-		return connect.CodeDeadlineExceeded.String()
-	default:
-		return connect.CodeOf(err).String()
 	}
+	var rpcErr *connect.Error
+	switch {
+	case errors.As(err, &rpcErr):
+		code := rpcErr.Code()
+		if code >= connect.CodeCanceled && code <= connect.CodeUnauthenticated {
+			return code.String()
+		}
+	case errors.Is(err, context.Canceled):
+		return connect.CodeCanceled.String()
+	case errors.Is(err, context.DeadlineExceeded):
+		return connect.CodeDeadlineExceeded.String()
+	}
+	return connect.CodeUnknown.String()
 }

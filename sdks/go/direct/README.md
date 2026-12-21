@@ -4,7 +4,7 @@ Use Direct in a trusted Go process that can hold the Hitch coordinator identity
 and the Whistle role credentials. Install the separate module with
 
 ```sh
-go get github.com/anaregdesign/whistle/sdks/go/direct@v0.6.0
+go get github.com/anaregdesign/whistle/sdks/go/direct@v0.7.0
 ```
 
 For a service that should hold just one Whistle role credential, use the
@@ -79,6 +79,9 @@ Use TLS outside loopback. Register `rt.Metrics()` separately if enabled
 and call `rt.Ping(ctx)` with a readiness deadline. Direct and Remote share
 [admission limits](../../../docs/configuration.md#operations).
 The Handler alone exposes no readiness, liveness or metrics routes.
+The [Prometheus contract](../../../docs/prometheus.md) counts Connect handlers
+separately from the admission pools shared with Direct calls. Update
+[admission queries](../../../docs/metrics.md#upgrade-to-v070) for v0.7.0.
 
 Opening a Runtime starts no listener or delivery worker. Keep at least one
 `RunWorkers` instance running for delivery, scheduled work, retries, expiry

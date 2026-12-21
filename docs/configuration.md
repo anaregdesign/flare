@@ -388,10 +388,12 @@ manifest to bypass a mismatch.
   requests and 32 other RPCs in separate pools. A full pool returns HTTP 503.
   In a shared Runtime, Direct calls use the same pools and report unavailable
   when a pool is full.
-- Probe `GET /livez` for HTTP 204. `GET /readyz` returns 204 after a successful
-  Hitch Catalog ping or 503 on failure, with a two-second ping budget.
-  Restrict network access to these unauthenticated probes. Neither checks
-  the downstream handlers.
+- Use GET or HEAD on `/livez` and `/readyz`. Both send an empty body and
+  `Cache-Control: no-store`. Liveness returns 204 without storage access.
+  Readiness returns 204 after a successful Hitch Catalog ping with a two-second
+  budget. It returns 503 on failure, cancellation or shutdown, including
+  shutdown during the ping. Restrict network access to these unauthenticated
+  probes. Neither checks downstream handlers.
 - Allow more than 15 seconds for a Pull RPC. Ack only after durable processing.
   Keep Receipts private. Use [ExtendLease](delivery-policy.md#pull-extension)
   before the current deadline for work requiring up to five minutes from

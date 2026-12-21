@@ -1,5 +1,5 @@
 name = "whistle"
-defaultTargets = ["Configuration", "Whistle"]
+defaultTargets = ["ServiceOperations", "Configuration", "Whistle"]
 
 [[lean_lib]]
 name = "Whistle"
@@ -8,4 +8,8 @@ leanOptions = { warningAsError = true }
 
 [[lean_lib]]
 name = "Configuration"
+leanOptions = { warningAsError = true }
+
+[[lean_lib]]
+name = "ServiceOperations"
 leanOptions = { warningAsError = true }
