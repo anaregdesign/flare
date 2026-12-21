@@ -68,9 +68,9 @@ func TestPullDisposition(t *testing.T) {
 			}
 			s := &mailService{t: t, decision: make(chan sdk.Reason, 1), invalid: reason == sdk.ReasonInvalidData}
 			_, handler := pbconnect.NewWhistleServiceHandler(s)
-			server := httptest.NewServer(handler)
+			server := httptest.NewTLSServer(handler)
 			defer server.Close()
-			c, err := sdk.NewClient(server.Client(), server.URL, "token")
+			c, err := sdk.NewClient(server.Client(), server.URL)
 			if err != nil {
 				t.Fatal(err)
 			}

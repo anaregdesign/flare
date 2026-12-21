@@ -5,7 +5,7 @@ Mailpit. It uses a single-partition Topic named `jobs` and a Subscription named
 `mail`. Set `WHISTLE_TOPIC` and `WHISTLE_SUBSCRIPTION` to use different names.
 Use fictional addresses and test messages. The SMTP client and Push listener
 only accept literal loopback addresses. The default Whistle URL is
-`http://127.0.0.1:8080`. Override it with `WHISTLE_URL` for HTTPS.
+`https://127.0.0.1:8080`. Set `WHISTLE_URL` to the HTTPS origin matching the Server certificate.
 
 Run the self-contained SMTP test from the repository root with
 `go test ./examples/mail -run TestPushToSMTP`. It opens a temporary local
@@ -30,14 +30,13 @@ JSON
 ```
 
 Start a local test sink at `127.0.0.1:1025` or override `MAIL_SMTP_ADDR`.
-Choose one receiver matching the configured Subscription. Replace each
-token file path with the corresponding secret file.
+Choose one receiver matching the configured Subscription. Set `MAIL_CA_FILE` to the Server CA path in both terminals. Use client certificates with the URI grants configured for each operation.
 
 For Pull, the following worker polls the normal and redrive lanes on partition
 zero. It passes back the receipt after processing and sends a Nack on failure.
 
 ```sh
-MAIL_MODE=pull WHISTLE_TOKEN_FILE=/path/to/pull-token go run ./examples/mail
+MAIL_MODE=pull MAIL_CERT_FILE=/path/to/pull.crt MAIL_KEY_FILE=/path/to/pull.key go run ./examples/mail
 ```
 
 For Push, configure Whistle with endpoint `http://127.0.0.1:8090/mail` and
@@ -45,14 +44,14 @@ the matching Push bearer file. Run Whistle and the receiver in the same network
 namespace. To change the loopback listener set `MAIL_PUSH_ADDR`.
 
 ```sh
-MAIL_MODE=push WHISTLE_TOKEN_FILE=/path/to/push-token go run ./examples/mail
+MAIL_MODE=push MAIL_PUSH_TOKEN_FILE=/path/to/push-token go run ./examples/mail
 ```
 
 In a second terminal, publish the job reference. The publisher needs only
 the opaque ID and its own credential.
 
 ```sh
-MAIL_MODE=publish MAIL_JOB_ID=mail-demo WHISTLE_TOKEN_FILE=/path/to/publisher-token go run ./examples/mail
+MAIL_MODE=publish MAIL_JOB_ID=mail-demo MAIL_CERT_FILE=/path/to/publisher.crt MAIL_KEY_FILE=/path/to/publisher.key go run ./examples/mail
 ```
 
 Check the test sink for the message and the private directory for

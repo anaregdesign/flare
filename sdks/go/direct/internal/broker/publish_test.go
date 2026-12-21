@@ -22,7 +22,10 @@ func TestManifestAndGrants(t *testing.T) {
 			f.publish("unexpected")
 			f.db.next[f.b.routes["mail"].lane(normal, 1)] = 1
 		},
-		"credential reused":    func(f *fixture) { f.topics[0].Subscriptions[0].HistoryToken = "publisher" },
+		"ambiguous operator": func(f *fixture) {
+			ops := f.topics[0].Subscriptions[0].Operators
+			ops[1].ClientURI = ops[0].ClientURI
+		},
 		"wrong principal":      func(f *fixture) { f.topics[0].Subscriptions[0].Principal = "unknown" },
 		"wrong partitions":     func(f *fixture) { f.topics[0].Subscriptions[0].Partitions = 1 },
 		"no operator":          func(f *fixture) { f.topics[0].Subscriptions[0].Operators = nil },
@@ -40,10 +43,70 @@ func TestManifestAndGrants(t *testing.T) {
 	}
 }
 
+func TestSharedClientURIKeepsGrantsScoped(t *testing.T) {
+	const caller = "spiffe://test/shared"
+	f := newFixture(t, "mail", "audit", "private")
+	groups := f.topics[0].Subscriptions
+	groups[0].PullClientURI = caller
+	groups[0].HistoryClientURI = caller
+	groups[0].Operators[0].ClientURI = caller
+	groups[1].Operators[1].ClientURI = caller
+	f.restart()
+	p := f.publish("example")
+	event, err := f.b.GetEvent(f.ctx, caller, eventByID(p.PublicationId))
+	if err != nil || len(event.Subscriptions) != 2 || event.Subscriptions[0].Subscription != "audit" || event.Subscriptions[1].Subscription != "mail" {
+		t.Fatalf("unexpected visible subscriptions %v, %v", event, err)
+	}
+	for _, tc := range []struct{ group, actor string }{{"mail", "operator"}, {"audit", "limited"}} {
+		_, grant, err := f.b.operator(caller, deadID(p.PublicationId, tc.group, 1))
+		if err != nil || grant.operator != tc.actor || grant.discard != (tc.group == "mail") || grant.payload != (tc.group == "mail") {
+			t.Fatalf("unexpected operator grant for %s: %v, %v", tc.group, grant, err)
+		}
+	}
+	if _, _, err := f.b.operator(caller, deadID(p.PublicationId, "private", 1)); !errors.Is(err, ErrDenied) {
+		t.Fatalf("unexpected private operator grant: %v", err)
+	}
+	f.bind("mail", normal)
+	req := &pb.PullRequest{Subscription: "mail", Lane: normal, Partition: 1, Consumer: "worker"}
+	if got, err := f.b.Pull(f.ctx, caller, req); err != nil || got.Receipt == nil {
+		t.Fatalf("missing Pull grant: %v, %v", got, err)
+	}
+	req.Subscription = "audit"
+	if _, err := f.b.Pull(f.ctx, caller, req); !errors.Is(err, ErrDenied) {
+		t.Fatalf("unexpected audit Pull grant: %v", err)
+	}
+}
+
+func TestSharedPublisherURI(t *testing.T) {
+	const caller = "spiffe://test/publisher"
+	f := newFixture(t, "mail", "audit")
+	// Start the two Topics against an empty Keyspace.
+	clear(f.db.rows)
+	groups := f.topics[0].Subscriptions
+	f.topics = []Topic{
+		{Name: "jobs", PublishClientURI: caller, TickInterval: time.Second, Subscriptions: groups[:1]},
+		{Name: "events", PublishClientURI: caller, Subscriptions: groups[1:]},
+	}
+	f.restart()
+	for _, topic := range []string{"jobs", "events"} {
+		req := message("one")
+		req.Message.Topic = topic
+		if _, err := f.b.Publish(f.ctx, caller, req); err != nil {
+			t.Fatalf("Publish on %s: %v", topic, err)
+		}
+		if _, err := f.b.Publish(f.ctx, caller+"/other", req); !errors.Is(err, ErrDenied) {
+			t.Fatalf("non-matching URI replayed Publish on %s: %v", topic, err)
+		}
+	}
+	if grants := f.b.auth(caller); grants.publishers["jobs"].tickInterval != time.Second || grants.publishers["events"].tickInterval != 0 {
+		t.Fatal("expected separate tick policies")
+	}
+}
+
 func TestPublishValidation(t *testing.T) {
 	f := newFixture(t)
-	for _, token := range []string{"", "mail-worker", "mail-reader", "mail-operator"} {
-		if _, err := f.b.Publish(f.ctx, token, message("ref")); !errors.Is(err, ErrDenied) {
+	for _, caller := range []string{"", "mail-worker", "mail-reader", "mail-operator"} {
+		if _, err := f.b.Publish(f.ctx, caller, message("ref")); !errors.Is(err, ErrDenied) {
 			t.Fatalf("Publish = %v", err)
 		}
 	}

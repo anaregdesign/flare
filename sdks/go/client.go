@@ -7,9 +7,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/netip"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -18,18 +16,15 @@ import (
 	pbconnect "github.com/anaregdesign/whistle/pb/whistle/v1/whistlev1connect"
 )
 
-// Client shares one service and one role credential.
+// Client shares one service and its authenticated transport.
 type Client struct {
 	service pbconnect.WhistleServiceClient
-	token   string
 }
 
-var bearerToken = regexp.MustCompile(`^[A-Za-z0-9._~+/-]+=*$`)
-
-// NewClient accepts an HTTPS base URL or HTTP on a literal loopback address.
-// A nil httpClient selects http.DefaultClient. Redirects are disabled on a
-// private copy of the client so credentials cannot be forwarded.
-func NewClient(httpClient *http.Client, baseURL, token string) (*Client, error) {
+// NewClient accepts an HTTPS base URL. Configure the client's TLS transport
+// with a certificate carrying the caller's URI SAN. A nil httpClient selects
+// http.DefaultClient. Redirects are disabled on a private copy of the client.
+func NewClient(httpClient *http.Client, baseURL string) (*Client, error) {
 	u, err := url.Parse(baseURL)
 	if err != nil || u.Hostname() == "" || u.User != nil || strings.ContainsAny(baseURL, "?#\\ \t\n\r") || strings.HasSuffix(u.Host, ":") {
 		return nil, errors.New("invalid Whistle base URL")
@@ -40,10 +35,7 @@ func NewClient(httpClient *http.Client, baseURL, token string) (*Client, error) 
 		}
 	}
 	if u.Scheme != "https" {
-		ip, err := netip.ParseAddr(u.Hostname())
-		if u.Scheme != "http" || err != nil || !ip.IsLoopback() {
-			return nil, errors.New("Whistle requires HTTPS outside loopback")
-		}
+		return nil, errors.New("Whistle requires HTTPS")
 	}
 	if httpClient == nil {
 		httpClient = http.DefaultClient
@@ -52,25 +44,23 @@ func NewClient(httpClient *http.Client, baseURL, token string) (*Client, error) 
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	service := pbconnect.NewWhistleServiceClient(&client, baseURL,
 		connect.WithReadMaxBytes(512<<10), connect.WithSendMaxBytes(512<<10))
-	return NewServiceClient(service, token)
+	return NewServiceClient(service)
 }
 
-// NewServiceClient binds a trusted implementation to a role credential.
-// The service receives the credential on every call. Applications usually
-// use NewClient for Remote or direct.Runtime.NewClient for Direct.
-func NewServiceClient(service pbconnect.WhistleServiceClient, token string) (*Client, error) {
-	if service == nil || len(token) > 4096 || !bearerToken.MatchString(token) {
-		return nil, errors.New("invalid Whistle service or bearer token")
+// NewServiceClient wraps a trusted implementation that binds its own caller.
+// Applications usually use NewClient or direct.Runtime.NewClient.
+func NewServiceClient(service pbconnect.WhistleServiceClient) (*Client, error) {
+	if service == nil {
+		return nil, errors.New("invalid Whistle service")
 	}
-	return &Client{service: service, token: token}, nil
+	return &Client{service: service}, nil
 }
 
-func call[Req, Res any](ctx context.Context, token string, method func(context.Context, *connect.Request[Req]) (*connect.Response[Res], error), msg *Req) (*Res, error) {
+func call[Req, Res any](ctx context.Context, method func(context.Context, *connect.Request[Req]) (*connect.Response[Res], error), msg *Req) (*Res, error) {
 	if msg == nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("request required"))
 	}
 	req := connect.NewRequest(msg)
-	req.Header().Set("Authorization", "Bearer "+token)
 	res, err := method(ctx, req)
 	if err != nil {
 		return nil, err
@@ -84,7 +74,7 @@ func (c *Client) Publish(ctx context.Context, msg *Message) (*PublishResponse, e
 	if msg == nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("message required"))
 	}
-	res, err := call(ctx, c.token, c.service.Publish, &pb.PublishRequest{Message: msg})
+	res, err := call(ctx, c.service.Publish, &pb.PublishRequest{Message: msg})
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +87,7 @@ func (c *Client) Publish(ctx context.Context, msg *Message) (*PublishResponse, e
 // LookupPublish retrieves a live seven-day deduplication decision. Once the
 // producer ID is reused, use GetEvent with the original publication ID instead.
 func (c *Client) LookupPublish(ctx context.Context, topic, id string) (*PublishResponse, error) {
-	res, err := call(ctx, c.token, c.service.LookupPublish, &pb.LookupPublishRequest{Topic: topic, Id: id})
+	res, err := call(ctx, c.service.LookupPublish, &pb.LookupPublishRequest{Topic: topic, Id: id})
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +100,7 @@ func (c *Client) LookupPublish(ctx context.Context, topic, id string) (*PublishR
 // CancelScheduled cancels an unreleased publication. Reuse the publication
 // ID to reconcile an uncertain outcome.
 func (c *Client) CancelScheduled(ctx context.Context, publicationID string) (*CancelScheduledResponse, error) {
-	res, err := call(ctx, c.token, c.service.CancelScheduled, &pb.CancelScheduledRequest{PublicationId: publicationID})
+	res, err := call(ctx, c.service.CancelScheduled, &pb.CancelScheduledRequest{PublicationId: publicationID})
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +114,7 @@ func (c *Client) CancelScheduled(ctx context.Context, publicationID string) (*Ca
 // live worker. An empty poll returns a response with Delivery and Receipt nil.
 // Keep Receipt private and pass it unchanged to ExtendLease, Ack or Nack.
 func (c *Client) Pull(ctx context.Context, subscription string, lane Lane, partition uint32, consumer string) (*PullResponse, error) {
-	res, err := call(ctx, c.token, c.service.Pull, &pb.PullRequest{Subscription: subscription, Lane: lane, Partition: partition, Consumer: consumer})
+	res, err := call(ctx, c.service.Pull, &pb.PullRequest{Subscription: subscription, Lane: lane, Partition: partition, Consumer: consumer})
 	if err != nil {
 		return nil, err
 	}
@@ -145,7 +135,7 @@ func (c *Client) Ack(ctx context.Context, receipt *Receipt) (*AckResponse, error
 	if receipt == nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("receipt required"))
 	}
-	return call(ctx, c.token, c.service.Ack, &pb.AckRequest{Receipt: receipt})
+	return call(ctx, c.service.Ack, &pb.AckRequest{Receipt: receipt})
 }
 
 // Nack reports a failed attempt. Use ReasonRetryRequested,
@@ -154,7 +144,7 @@ func (c *Client) Nack(ctx context.Context, receipt *Receipt, reason Reason) (*Na
 	if receipt == nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("receipt required"))
 	}
-	return call(ctx, c.token, c.service.Nack, &pb.NackRequest{Receipt: receipt, ReasonCode: reason})
+	return call(ctx, c.service.Nack, &pb.NackRequest{Receipt: receipt, ReasonCode: reason})
 }
 
 // ExtendLease requests an absolute UTC Unix millisecond deadline on a live
@@ -163,7 +153,7 @@ func (c *Client) ExtendLease(ctx context.Context, receipt *Receipt, deadline int
 	if receipt == nil || deadline <= 0 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("receipt and positive deadline required"))
 	}
-	res, err := call(ctx, c.token, c.service.ExtendLease, &pb.ExtendLeaseRequest{Receipt: receipt, Deadline: deadline})
+	res, err := call(ctx, c.service.ExtendLease, &pb.ExtendLeaseRequest{Receipt: receipt, Deadline: deadline})
 	if err != nil {
 		return nil, err
 	}
@@ -175,7 +165,7 @@ func (c *Client) ExtendLease(ctx context.Context, receipt *Receipt, deadline int
 
 // GetSubscription reads the shared flow limits, activity and control revision.
 func (c *Client) GetSubscription(ctx context.Context, subscription string) (*GetSubscriptionResponse, error) {
-	res, err := call(ctx, c.token, c.service.GetSubscription, &pb.GetSubscriptionRequest{Subscription: subscription})
+	res, err := call(ctx, c.service.GetSubscription, &pb.GetSubscriptionRequest{Subscription: subscription})
 	if err != nil {
 		return nil, err
 	}
@@ -188,7 +178,7 @@ func (c *Client) GetSubscription(ctx context.Context, subscription string) (*Get
 // SetPaused guards a pause or resume by the control revision. Retry a lost
 // response with the same operation ID and identical request.
 func (c *Client) SetPaused(ctx context.Context, req *SetPausedRequest) (*SetPausedResponse, error) {
-	res, err := call(ctx, c.token, c.service.SetPaused, req)
+	res, err := call(ctx, c.service.SetPaused, req)
 	if err != nil {
 		return nil, err
 	}
@@ -201,7 +191,7 @@ func (c *Client) SetPaused(ctx context.Context, req *SetPausedRequest) (*SetPaus
 
 // GetProgress reads the settled prefix and physical cursor of one partition.
 func (c *Client) GetProgress(ctx context.Context, subscription string, lane Lane, partition uint32) (*GetProgressResponse, error) {
-	p, err := call(ctx, c.token, c.service.GetProgress, &pb.GetProgressRequest{Subscription: subscription, Lane: lane, Partition: partition})
+	p, err := call(ctx, c.service.GetProgress, &pb.GetProgressRequest{Subscription: subscription, Lane: lane, Partition: partition})
 	if err != nil {
 		return nil, err
 	}
@@ -215,31 +205,31 @@ func (c *Client) GetProgress(ctx context.Context, subscription string, lane Lane
 
 // GetEvent reads visible subscription states by publication or original event ID.
 func (c *Client) GetEvent(ctx context.Context, req *GetEventRequest) (*GetEventResponse, error) {
-	return call(ctx, c.token, c.service.GetEvent, req)
+	return call(ctx, c.service.GetEvent, req)
 }
 
 // ListDeliveryHistory reads one page. Continue with NextPageToken until empty.
 func (c *Client) ListDeliveryHistory(ctx context.Context, req *ListDeliveryHistoryRequest) (*ListDeliveryHistoryResponse, error) {
-	return call(ctx, c.token, c.service.ListDeliveryHistory, req)
+	return call(ctx, c.service.ListDeliveryHistory, req)
 }
 
 // ListDeadLetters reads one page of open entries without payloads.
 func (c *Client) ListDeadLetters(ctx context.Context, req *ListDeadLettersRequest) (*ListDeadLettersResponse, error) {
-	return call(ctx, c.token, c.service.ListDeadLetters, req)
+	return call(ctx, c.service.ListDeadLetters, req)
 }
 
 // GetDeadLetter reads one entry. IncludePayload requires an additional grant.
 func (c *Client) GetDeadLetter(ctx context.Context, req *GetDeadLetterRequest) (*GetDeadLetterResponse, error) {
-	return call(ctx, c.token, c.service.GetDeadLetter, req)
+	return call(ctx, c.service.GetDeadLetter, req)
 }
 
 // Redrive starts a new cycle for this subscription. Reuse the entire request,
 // including OperationId, to reconcile a lost reply.
 func (c *Client) Redrive(ctx context.Context, req *RedriveRequest) (*RedriveResponse, error) {
-	return call(ctx, c.token, c.service.Redrive, req)
+	return call(ctx, c.service.Redrive, req)
 }
 
 // Discard permanently resolves an open entry and releases its payload.
 func (c *Client) Discard(ctx context.Context, req *DiscardRequest) (*DiscardResponse, error) {
-	return call(ctx, c.token, c.service.Discard, req)
+	return call(ctx, c.service.Discard, req)
 }

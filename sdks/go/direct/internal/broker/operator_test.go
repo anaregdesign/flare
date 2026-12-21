@@ -87,8 +87,8 @@ func TestRedriveIsolatedFromOtherGroupsAndNewCycles(t *testing.T) {
 	if dl.Cycle != 0 || dl.Revision != 10 || dl.PublicationId != p.PublicationId {
 		t.Fatalf("DLQ = %v", dl)
 	}
-	for _, token := range []string{"publisher", "audit-operator", "mail-reader", "mail-limited"} {
-		if _, err := f.b.GetDeadLetter(f.ctx, token, &pb.GetDeadLetterRequest{DeadLetterId: dl.DeadLetterId, IncludePayload: true}); !errors.Is(err, ErrDenied) {
+	for _, caller := range []string{"publisher", "audit-operator", "mail-reader", "mail-limited"} {
+		if _, err := f.b.GetDeadLetter(f.ctx, caller, &pb.GetDeadLetterRequest{DeadLetterId: dl.DeadLetterId, IncludePayload: true}); !errors.Is(err, ErrDenied) {
 			t.Fatalf("payload read = %v", err)
 		}
 	}

@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -50,23 +49,23 @@ type Sender interface {
 	Send(context.Context, []byte) (int, error)
 }
 type Operator struct {
-	Name, Token          string
+	Name, ClientURI      string
 	ReadPayload, Discard bool
 }
 type Topic struct {
-	Name, PublishToken string
-	TickInterval       time.Duration
-	Subscriptions      []Subscription
+	Name, PublishClientURI string
+	TickInterval           time.Duration
+	Subscriptions          []Subscription
 }
 type Subscription struct {
-	Retry                                       RetryPolicy
-	MinInterval, PushTimeout                    time.Duration
-	MaxInFlight                                 uint32
-	Name, RedriveTopic, PullToken, HistoryToken string
-	Push                                        Sender
-	Operators                                   []Operator
-	Partitions                                  uint32
-	Principal                                   string
+	Retry                                               RetryPolicy
+	MinInterval, PushTimeout                            time.Duration
+	MaxInFlight                                         uint32
+	Name, RedriveTopic, PullClientURI, HistoryClientURI string
+	Push                                                Sender
+	Operators                                           []Operator
+	Partitions                                          uint32
+	Principal                                           string
 }
 type route struct {
 	policy                   RetryPolicy
@@ -97,7 +96,28 @@ type access struct {
 	tickInterval               time.Duration // Only the source publisher can own the reserved tick namespace.
 }
 
-func (a access) canRead(r route) bool { return a.publisher == r.topic || a.group == r.group }
+// A caller may have several explicit grants. A Subscription is globally
+// unique in this broker, so grants never spill into another Topic or Group.
+type grants struct {
+	publishers  map[string]access
+	groups      map[string]access
+	hasOperator bool
+}
+
+func (g grants) canRead(r route) bool {
+	_, publisher := g.publishers[r.topic]
+	_, member := g.groups[r.group]
+	return publisher || member
+}
+
+func (g grants) canReadAny(groups []string) bool {
+	for _, group := range groups {
+		if _, ok := g.groups[group]; ok {
+			return true
+		}
+	}
+	return false
+}
 
 type manifest struct {
 	Namespace                         string
@@ -108,7 +128,7 @@ type Broker struct {
 	store       storage.Store
 	routes      map[string]route
 	topics      map[string][]string
-	grants      map[[32]byte]access
+	grants      map[string]grants
 	scopes      []storage.Scope
 	meta        manifest
 	now         func() int64
@@ -118,20 +138,42 @@ type Broker struct {
 	binding     sync.Map // publication ID -> channel closed when the first local bind returns
 }
 
-func (b *Broker) grant(token string, a access) error {
-	k := sha256.Sum256([]byte(token))
-	if _, exists := b.grants[k]; exists || token == "" {
-		return errors.New("missing or reused credential")
+func (b *Broker) grant(caller string, a access) error {
+	if caller == "" {
+		return errors.New("missing client URI")
 	}
-	b.grants[k] = a
+	g := b.grants[caller]
+	if a.publisher != "" {
+		if g.publishers == nil {
+			g.publishers = make(map[string]access)
+		}
+		g.publishers[a.publisher] = a
+	} else {
+		if g.groups == nil {
+			g.groups = make(map[string]access)
+		}
+		prev := g.groups[a.group]
+		if a.operator != "" {
+			if prev.operator != "" {
+				return errors.New("ambiguous operator client URI")
+			}
+			g.hasOperator = true
+			prev.operator, prev.payload, prev.discard = a.operator, a.payload, a.discard
+		}
+		prev.consume = prev.consume || a.consume
+		prev.group = a.group
+		g.groups[a.group] = prev
+	}
+	b.grants[caller] = g
 	return nil
 }
-func (b *Broker) auth(token string) access { return b.grants[sha256.Sum256([]byte(token))] }
+
+func (b *Broker) auth(caller string) grants { return b.grants[caller] }
 
 func New(ctx context.Context, store storage.Store, topics []Topic) (*Broker, error) {
 	b := &Broker{
 		store: store, routes: map[string]route{}, topics: map[string][]string{},
-		grants: map[[32]byte]access{}, now: func() int64 { return time.Now().UnixMilli() },
+		grants: map[string]grants{}, now: func() int64 { return time.Now().UnixMilli() },
 		wake:      make(map[storage.Scope]chan struct{}),
 		pullReady: make(map[storage.Scope]chan struct{}),
 	}
@@ -149,21 +191,21 @@ func New(ctx context.Context, store storage.Store, topics []Topic) (*Broker, err
 		if t.TickInterval != 0 && !ValidTickInterval(t.TickInterval) {
 			return nil, errors.New("invalid tick interval")
 		}
-		if err := b.grant(t.PublishToken, access{publisher: t.Name, tickInterval: t.TickInterval}); err != nil {
+		if err := b.grant(t.PublishClientURI, access{publisher: t.Name, tickInterval: t.TickInterval}); err != nil {
 			return nil, err
 		}
 		for _, s := range t.Subscriptions {
-			if _, exists := b.routes[s.Name]; exists || !sdk.ValidKeyspace(s.Name) || !sdk.ValidKeyspace(s.RedriveTopic) || seen[s.RedriveTopic] || s.Partitions == 0 || s.Partitions > 256 || s.Principal == "" || (s.PullToken == "") == (s.Push == nil) {
+			if _, exists := b.routes[s.Name]; exists || !sdk.ValidKeyspace(s.Name) || !sdk.ValidKeyspace(s.RedriveTopic) || seen[s.RedriveTopic] || s.Partitions == 0 || s.Partitions > 256 || s.Principal == "" || (s.PullClientURI == "") == (s.Push == nil) {
 				return nil, errors.New("invalid subscription configuration")
 			}
 			seen[s.RedriveTopic] = true
-			if s.PullToken != "" {
-				if err := b.grant(s.PullToken, access{group: s.Name, consume: true}); err != nil {
+			if s.PullClientURI != "" {
+				if err := b.grant(s.PullClientURI, access{group: s.Name, consume: true}); err != nil {
 					return nil, err
 				}
 			}
-			if s.HistoryToken != "" {
-				if err := b.grant(s.HistoryToken, access{group: s.Name}); err != nil {
+			if s.HistoryClientURI != "" {
+				if err := b.grant(s.HistoryClientURI, access{group: s.Name}); err != nil {
 					return nil, err
 				}
 			}
@@ -173,7 +215,7 @@ func New(ctx context.Context, store storage.Store, topics []Topic) (*Broker, err
 					return nil, errors.New("invalid operator identity")
 				}
 				operators[op.Name] = true
-				if err := b.grant(op.Token, access{group: s.Name, operator: op.Name, payload: op.ReadPayload, discard: op.Discard}); err != nil {
+				if err := b.grant(op.ClientURI, access{group: s.Name, operator: op.Name, payload: op.ReadPayload, discard: op.Discard}); err != nil {
 					return nil, err
 				}
 			}

@@ -1,13 +1,13 @@
 # Whistle Direct SDK
 
 Use Direct in a trusted Go process that can hold the Hitch coordinator identity
-and the Whistle role credentials. Install the separate module with
+and authenticate its callers. Install the separate module with
 
 ```sh
-go get github.com/anaregdesign/whistle/sdks/go/direct@v0.7.0
+go get github.com/anaregdesign/whistle/sdks/go/direct@v0.8.0
 ```
 
-For a service that should hold just one Whistle role credential, use the
+For a service that only needs a Whistle client certificate, use the
 [Remote client](../README.md). Both routes return the same `*sdk.Client`
 and support [all 16 operations](../../../pb/proto/whistle/v1/whistle.proto).
 See the [shared contract](../contract.md).
@@ -18,11 +18,15 @@ Use the [same dedicated Keyspace and bootstrap policy](../../../docs/configurati
 as the Server. Pass the public Hitch SDK's `DirectConfig` with the coordinator
 certificate, trusted roots and seed Stores. Supply the full policy as JSON
 bytes. `Config.Topics` uses the [Whistle routes JSON](../../../docs/configuration.md#topics-and-credentials).
-Each token file field is an opaque reference passed to `ReadCredential`.
-For example, set `publish_token_file` to `publisher` and resolve that name
-from a secret map. Use distinct credentials for every role, Push destination
-and optional metrics scrape. Use Google credentials for a configured Push
-audience as in the Server.
+Set `publish_client_uri`, `pull_client_uri`, `history_client_uri` and each
+operator's `client_uri` to the caller URIs granted those roles. A URI may
+hold multiple explicit grants. Each Subscription maps a given URI to at
+most one operator so audit records identify a single actor.
+
+Only an outbound Push destination's `token_file` is resolved by
+`ReadCredential`. Use a distinct token for each such destination. For
+Push with a configured audience, use Google credentials as in the Server.
+Omit `ReadCredential` when no Push token is required.
 
 ```go
 package embedded
@@ -44,7 +48,7 @@ func run(ctx context.Context, hc hitch.DirectConfig, policy []byte,
         ReadCredential: func(ref string) ([]byte, error) {
             token, ok := secrets[ref]
             if !ok {
-                return nil, errors.New("unknown role credential")
+                return nil, errors.New("unknown Push credential")
             }
             return []byte(token), nil
         },
@@ -53,7 +57,7 @@ func run(ctx context.Context, hc hitch.DirectConfig, policy []byte,
         return err
     }
     defer rt.Close()
-    publisher, err := rt.NewClient(secrets["publisher"])
+    publisher, err := rt.NewClient("spiffe://whistle.test/publisher")
     if err != nil {
         return err
     }
@@ -67,16 +71,24 @@ func run(ctx context.Context, hc hitch.DirectConfig, policy []byte,
 ```
 
 Open checks live Groups and initializes or checks the routing manifest.
-NewClient checks token syntax. Each operation checks the role grant,
-including a replay. An unauthorized Publish is rejected before submission.
+In v0.8.0, `Runtime.NewClient` accepts an absolute client URI. The example
+uses a fixed identity for the host's own work. For calls on another
+application's behalf, the host must authenticate that application before
+binding its URI. Never use a request header or untrusted input for this
+argument. Each operation checks the role grant, including a replay.
 If a reply is lost, reconcile by producer ID with `LookupPublish` during
 the deduplication window. Keep the original request for an exact retry.
 
 ## Host the service
 
 A host can add `mux.Handle(rt.Handler())` to a private `http.ServeMux`.
-Use TLS outside loopback. Register `rt.Metrics()` separately if enabled
-and call `rt.Ping(ctx)` with a readiness deadline. Direct and Remote share
+Use a TLS 1.3 listener with trusted `ClientCAs`. Choose
+`tls.RequireAndVerifyClientCert` for an RPC-only listener. A listener shared
+with certificate-free probes uses `tls.VerifyClientCertIfGiven`. RPCs and
+metrics always require a verified leaf with exactly one eligible URI SAN.
+Pass `Config.MetricsClientURIs` for scrape access and register
+`rt.Metrics()` separately if non-nil. The empty list disables metrics.
+Call `rt.Ping(ctx)` with a readiness deadline. Direct and Remote share
 [admission limits](../../../docs/configuration.md#operations).
 The Handler alone exposes no readiness, liveness or metrics routes.
 The [Prometheus contract](../../../docs/prometheus.md) counts Connect handlers

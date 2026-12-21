@@ -200,7 +200,7 @@ func TestPushHTTPBudgetIncludesReservationDelay(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		sender := new(pushDeadlineProbe)
 		f := policyFixture(t, func(s *Subscription) {
-			s.PullToken, s.Push = "", sender
+			s.PullClientURI, s.Push = "", sender
 		})
 		f.publish("rollback")
 		f.bind("mail", normal)

@@ -2,7 +2,6 @@ package integration
 
 import (
 	"net/http"
-	"time"
 
 	dto "github.com/prometheus/client_model/go"
 	"github.com/prometheus/common/expfmt"
@@ -19,8 +18,7 @@ func (f *fixture) metrics() map[string]*dto.MetricFamily {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	req.Header.Set("Authorization", "Bearer "+f.metricsToken)
-	res, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+	res, err := f.scraper.Do(req)
 	if err != nil {
 		f.t.Fatal(err)
 	}

@@ -46,6 +46,10 @@ services:
     tmpfs: ["/tmp"]
     environment:
       WHISTLE_INTEGRATION: "1"
+      WHISTLE_TLS_CERT_FILE: /test-tls/server/cert.pem
+      WHISTLE_TLS_KEY_FILE: /test-tls/server/key.pem
+      WHISTLE_TLS_CLIENT_CA_FILE: /test-tls/server/ca.pem
+      WHISTLE_TLS_METRICS_CLIENT_URIS: '["spiffe://whistle.test/metrics"]'
       WHISTLE_HITCH_MODE: direct
       WHISTLE_HITCH_SEEDS: *seeds
       WHISTLE_HITCH_CA_FILE: /tls/ca.pem
@@ -54,6 +58,7 @@ services:
       WHISTLE_HITCH_POLICY_FILE: /tls/messaging.json
     volumes:
       - ${WHISTLE_FIXTURE_DIR:?run scripts/check-hitch.sh}/coordinator:/tls:ro
+      - ${WHISTLE_FIXTURE_DIR:?run scripts/check-hitch.sh}/app:/test-tls:ro
       - ${WHISTLE_FIXTURE_DIR:?run scripts/check-hitch.sh}/integration.test:/integration.test:ro
 
 networks:

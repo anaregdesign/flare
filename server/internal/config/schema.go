@@ -8,23 +8,27 @@ const productPrefix = "WHISTLE_"
 // only after validating the complete environment.
 var (
 	listenAddr = declare(variable[string]{
-		name: "WHISTLE_LISTEN_ADDR", meaning: "Server listen address, port 1 to 65535, plain HTTP only on literal loopback",
+		name: "WHISTLE_LISTEN_ADDR", meaning: "TLS 1.3 listen address, port 1 to 65535",
 		format: "host:port", example: "127.0.0.1:8080", scope: "whistle", rule: optional,
 		parse: parseListenAddr, fallback: ptr("127.0.0.1:8080"),
 	})
 	tlsCert = declare(variable[string]{
 		name: "WHISTLE_TLS_CERT_FILE", meaning: "Server certificate chain for the public API hostname",
 		format: "PEM file path", example: "/run/whistle/tls.pem", scope: "whistle",
-		rule: requirement("required outside literal loopback or with TLS_KEY_FILE"), parse: nonempty,
+		rule: required, parse: nonempty,
 	})
 	tlsKey = declare(variable[string]{
 		name: "WHISTLE_TLS_KEY_FILE", meaning: "Server private key matching the certificate chain",
 		format: "PEM file path", example: "/run/whistle/tls-key.pem", scope: "whistle",
-		rule: requirement("required outside literal loopback or with TLS_CERT_FILE"), parse: nonempty, sensitive: true,
+		rule: required, parse: nonempty, sensitive: true,
 	})
-	metricsToken = declare(variable[string]{
-		name: "WHISTLE_METRICS_TOKEN_FILE", meaning: "Dedicated bearer token file enabling GET /metrics",
-		format: "file path", example: "/run/whistle/metrics", scope: "whistle", rule: optional, parse: nonempty, sensitive: true,
+	tlsClientCA = declare(variable[string]{
+		name: "WHISTLE_TLS_CLIENT_CA_FILE", meaning: "CA bundle for incoming client certificates, up to 1 MiB",
+		format: "PEM file path", example: "/run/whistle/client-ca.pem", scope: "whistle", rule: required, parse: nonempty,
+	})
+	tlsMetricsClientURIs = declare(variable[[]string]{
+		name: "WHISTLE_TLS_METRICS_CLIENT_URIS", meaning: "Exact verified client URI grants for GET /metrics, disabled without grants",
+		format: "JSON array of distinct absolute URIs", example: `["spiffe://whistle.test/metrics"]`, scope: "whistle", rule: optional, parse: parseMetricsClientURIs,
 	})
 	hitchMode = declare(variable[HitchMode]{
 		name: "WHISTLE_HITCH_MODE", meaning: "Hitch connection mode",
@@ -62,7 +66,7 @@ var (
 		format: "JSON file path", example: "/run/whistle/messaging.json", scope: "whistle", rule: required, parse: nonempty,
 	})
 	topics = declare(variable[string]{
-		name: "WHISTLE_TOPICS", meaning: "Source Topics and Subscriptions including credential file references",
+		name: "WHISTLE_TOPICS", meaning: "Source Topics and Subscriptions with client URI grants and outbound Push destinations",
 		format: "nonempty JSON array",
 		scope:  "whistle", rule: required, parse: parseTopics, sensitive: true,
 	})

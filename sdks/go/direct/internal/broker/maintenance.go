@@ -98,7 +98,7 @@ func (b *Broker) maintain(ctx context.Context, prefix string, row storage.Record
 		if json.Unmarshal(row.Value, &id) != nil || !validID(id) {
 			return errInvariant
 		}
-		_, err := b.publication(ctx, id, access{}, sweepSchedule, observed)
+		_, err := b.publication(ctx, id, grants{}, sweepSchedule, observed)
 		return err
 	}
 	var job workRef

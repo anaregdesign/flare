@@ -22,9 +22,11 @@ func (b *Broker) signal(s storage.Scope) {
 
 func (b *Broker) Run(ctx context.Context) {
 	var workers sync.WaitGroup
-	for _, grant := range b.grants {
-		if grant.tickInterval > 0 {
-			workers.Go(func() { b.runTicks(ctx, grant) })
+	for _, g := range b.grants {
+		for _, grant := range g.publishers {
+			if grant.tickInterval > 0 {
+				workers.Go(func() { b.runTicks(ctx, grant) })
+			}
 		}
 	}
 	if b.metrics != nil {

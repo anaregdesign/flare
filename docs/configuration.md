@@ -132,10 +132,11 @@ policy, grants and credential references before starting work.
 
 | Variable | Meaning | Scope | Requirement | Format | Default | Example | Sensitive |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `WHISTLE_LISTEN_ADDR` | Server listen address, port 1 to 65535, plain HTTP only on literal loopback | whistle | optional | host:port | `127.0.0.1:8080` | `127.0.0.1:8080` | false |
-| `WHISTLE_TLS_CERT_FILE` | Server certificate chain for the public API hostname | whistle | required outside literal loopback or with TLS_KEY_FILE | PEM file path | — | `/run/whistle/tls.pem` | false |
-| `WHISTLE_TLS_KEY_FILE` | Server private key matching the certificate chain | whistle | required outside literal loopback or with TLS_CERT_FILE | PEM file path | — | `/run/whistle/tls-key.pem` | true |
-| `WHISTLE_METRICS_TOKEN_FILE` | Dedicated bearer token file enabling GET /metrics | whistle | optional | file path | — | `/run/whistle/metrics` | true |
+| `WHISTLE_LISTEN_ADDR` | TLS 1.3 listen address, port 1 to 65535 | whistle | optional | host:port | `127.0.0.1:8080` | `127.0.0.1:8080` | false |
+| `WHISTLE_TLS_CERT_FILE` | Server certificate chain for the public API hostname | whistle | required | PEM file path | — | `/run/whistle/tls.pem` | false |
+| `WHISTLE_TLS_KEY_FILE` | Server private key matching the certificate chain | whistle | required | PEM file path | — | `/run/whistle/tls-key.pem` | true |
+| `WHISTLE_TLS_CLIENT_CA_FILE` | CA bundle for incoming client certificates, up to 1 MiB | whistle | required | PEM file path | — | `/run/whistle/client-ca.pem` | false |
+| `WHISTLE_TLS_METRICS_CLIENT_URIS` | Exact verified client URI grants for GET /metrics, disabled without grants | whistle | optional | JSON array of distinct absolute URIs | — | `["spiffe://whistle.test/metrics"]` | false |
 | `WHISTLE_HITCH_MODE` | Hitch connection mode | whistle | optional | direct | `direct` | `direct` | false |
 | `WHISTLE_HITCH_SEEDS` | Three Hitch Catalog voters with distinct positive decimal Store IDs and distinct HTTPS origins | whistle | required in Direct, forbidden in Gateway | comma-separated id=https://host:port | — | `1=https://a:8443,2=https://b:8443,3=https://c:8443` | false |
 | `WHISTLE_HITCH_ENDPOINT` | Hitch Gateway is unsupported, omit this variable | whistle | forbidden | HTTPS origin | — | — | false |
@@ -144,7 +145,7 @@ policy, grants and credential references before starting work.
 | `WHISTLE_HITCH_CERT_FILE` | Hitch client certificate chain with one `hitch://coordinator/<id>` URI SAN | whistle | required | PEM file path | — | `/run/whistle/coordinator.pem` | false |
 | `WHISTLE_HITCH_KEY_FILE` | Hitch client private key matching the coordinator certificate | whistle | required | PEM file path | — | `/run/whistle/coordinator-key.pem` | true |
 | `WHISTLE_HITCH_POLICY_FILE` | Complete HITCH_STORE_MESSAGING bootstrap array across all Keyspaces, up to 1 MiB | whistle | required | JSON file path | — | `/run/whistle/messaging.json` | false |
-| `WHISTLE_TOPICS` | Source Topics and Subscriptions including credential file references | whistle | required | nonempty JSON array | — | — | true |
+| `WHISTLE_TOPICS` | Source Topics and Subscriptions with client URI grants and outbound Push destinations | whistle | required | nonempty JSON array | — | — | true |
 
 <!-- schema:end -->
 
@@ -165,6 +166,23 @@ policy, grants and credential references before starting work.
   during rollout or rollback. This configuration change requires no data
   migration.
 
+### Upgrade authentication to v0.8.0
+
+Provision the client CA and issue one certificate per application identity.
+Update every replica, client and [scraper](metrics.md) together. Replace
+`publish_token_file`, `pull_token_file`, `history_token_file` and
+`operators[].token_file` with the URI fields below. Remove
+`WHISTLE_METRICS_TOKEN_FILE` and use `WHISTLE_TLS_METRICS_CLIENT_URIS`.
+Inbound bearer credentials have no effect. Keep the outbound Push credential,
+the Hitch coordinator and the existing Keyspace. Preserve the previous
+configuration separately for a coordinated rollback.
+
+Use `sdk.NewClient(httpClient, endpoint)` with an HTTPS origin and a
+[client certificate](../examples/mail/main.go), or `runtime.NewClient(uri)`
+inside a trusted Direct host. The [Node.js SDK](../sdks/node/README.md)
+takes `{baseUrl, ca, cert, key}`. ACK tokens and page tokens retain their
+existing meanings.
+
 ## Topics and credentials
 
 Save the following as `topics.json`. Replace the example Push endpoint with
@@ -175,15 +193,15 @@ Topic names refer to the private routes in `messaging.json`.
 [
   {
     "name": "jobs",
-    "publish_token_file": "/run/whistle/publisher",
+    "publish_client_uri": "spiffe://example.org/publisher",
     "subscriptions": [
       {
         "name": "mail",
         "redrive_topic": "mail-retry",
-        "pull_token_file": "/run/whistle/mail-worker",
-        "history_token_file": "/run/whistle/mail-history",
+        "pull_client_uri": "spiffe://example.org/mail-worker",
+        "history_client_uri": "spiffe://example.org/mail-history",
         "operators": [
-          {"name": "mail-ops", "token_file": "/run/whistle/mail-ops"}
+          {"name": "mail-ops", "client_uri": "spiffe://example.org/mail-ops"}
         ]
       },
       {
@@ -195,7 +213,7 @@ Topic names refer to the private routes in `messaging.json`.
           "timeout": "10s"
         },
         "operators": [
-          {"name": "audit-ops", "token_file": "/run/whistle/audit-ops"}
+          {"name": "audit-ops", "client_uri": "spiffe://example.org/audit-ops"}
         ]
       }
     ]
@@ -205,25 +223,27 @@ Topic names refer to the private routes in `messaging.json`.
 
 Use distinct Subscription names across all Topics. Keyspaces, Topics,
 Subscriptions and operator names use `[0-9A-Za-z][0-9A-Za-z._/-]{0,63}`.
-Choose exactly one of `pull_token_file` and `push` per Subscription.
+Choose exactly one of `pull_client_uri` and `push` per Subscription.
 Supply at least one named operator per Subscription, with names unique
-within that Subscription. The history credential is optional. Omit
+within that Subscription. The history grant is optional. Omit
 unused options. Whistle rejects JSON nulls in `WHISTLE_TOPICS`.
 
-Clients send one `Authorization: Bearer <token>` header on each RPC.
+RPC clients authenticate with [mTLS](authentication.md). Use exactly one URI SAN per certificate.
 Read access covers `GetProgress`, `GetEvent`, `GetSubscription` and
 `ListDeliveryHistory` within the caller's scope.
 
-| File field | Access |
+| Grant or credential | Access |
 | --- | --- |
-| `publish_token_file` | Publish, LookupPublish, CancelScheduled and read across this Topic's Subscriptions. |
-| `pull_token_file` | Pull, Ack, Nack, ExtendLease and read for this Subscription. Poll both normal and redrive lanes on every partition. |
-| `history_token_file` | Read only for this Subscription. |
-| `operators[].token_file` | Read for this Subscription, pause or resume with SetPaused, list and inspect dead letters, and redrive. Set `read_payload` or `discard` on that operator to grant body access or irreversible discard. Both flags default to false. |
+| `publish_client_uri` | Publish, LookupPublish, CancelScheduled and read across this Topic's Subscriptions. |
+| `pull_client_uri` | Pull, Ack, Nack, ExtendLease and read for this Subscription. Poll both normal and redrive lanes on every partition. |
+| `history_client_uri` | Read only for this Subscription. |
+| `operators[].client_uri` | Read for this Subscription, pause or resume with SetPaused, list and inspect dead letters, and redrive. Set `read_payload` or `discard` on that operator to grant body access or irreversible discard. Both flags default to false. |
 | `push.token_file` | Outbound bearer presented to the receiver. It grants no Whistle RPC access. |
 
-Generate a separate random credential for each role and destination, even
-when the same person operates two Subscriptions. For example, use
+A client URI can have several explicit grants. Use separate identities
+for publishers, workers, operators and monitoring. One URI may identify
+only one operator in a Subscription. For each Push destination using a
+bearer, generate a separate random credential. For example, use
 `openssl rand -hex 32` in a secure secret provisioning process. Store one
 token per file, 32–4096 bytes after trimming whitespace, using
 `[A-Za-z0-9._~+/-]+=*`. Keep token values out of environment variables,
@@ -333,7 +353,7 @@ share Whistle's network namespace.
 ## Run Whistle
 
 Prepare `/srv/whistle` on the host with `messaging.json`, `topics.json`, the
-six named bearer files, and the PEM files below. Omit `audit-receiver`
+outbound Push file `audit-receiver` and the PEM files below. Omit `audit-receiver`
 if using the Google audience. Mount only files meant for Whistle.
 Give container UID/GID `65532:65532` read access and directory
 traversal. Replace the Store origins and use a server certificate valid
@@ -349,6 +369,7 @@ docker run --rm --name whistle --read-only \
   --env WHISTLE_LISTEN_ADDR=0.0.0.0:8080 \
   --env WHISTLE_TLS_CERT_FILE=/run/whistle/tls.pem \
   --env WHISTLE_TLS_KEY_FILE=/run/whistle/tls-key.pem \
+  --env WHISTLE_TLS_CLIENT_CA_FILE=/run/whistle/client-ca.pem \
   --env WHISTLE_HITCH_MODE=direct \
   --env WHISTLE_HITCH_KEYSPACE=whistle \
   --env WHISTLE_HITCH_SEEDS=1=https://store-1.example.com:8443,2=https://store-2.example.com:8443,3=https://store-3.example.com:8443 \

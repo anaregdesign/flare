@@ -2,13 +2,13 @@
 
 Use `anaregdesign-whistle-sdk` to publish work, run a Pull worker or decode HTTP Push
 deliveries. The package ships ES modules and TypeScript declarations for
-Node.js 22+ and Bun 1.3.14. It targets [Whistle v0.4.0](https://github.com/anaregdesign/whistle/tree/v0.4.0)
+Node.js 22+ and Bun 1.3.14. It targets [Whistle Server v0.8.0](https://github.com/anaregdesign/whistle/tree/server/v0.8.0)
 and uses binary Protobuf over Connect.
 
 ## Install
 
 ```sh
-npm install anaregdesign-whistle-sdk@0.1.0
+npm install anaregdesign-whistle-sdk@0.2.0
 ```
 
 ### Install from a checkout
@@ -25,15 +25,20 @@ npm pack
 Install the resulting tarball in your application.
 
 ```sh
-npm install /path/to/whistle/sdks/node/anaregdesign-whistle-sdk-0.1.0.tgz
+npm install /path/to/whistle/sdks/node/anaregdesign-whistle-sdk-0.2.0.tgz
 ```
 
 ## Publish
 
 Provision the [Topic, Subscriptions and role credentials](https://github.com/anaregdesign/whistle/blob/main/docs/configuration.md#topics-and-credentials)
-first. Give each role its own client. Set `baseUrl` to the HTTPS service URL.
-For a private CA, supply `ca` as a PEM string or Buffer. Plain HTTP is
-limited to literal loopback IP addresses such as `http://127.0.0.1:8080`.
+first. Set `baseUrl` to the HTTPS service URL, including for loopback tests.
+Version 0.2.0 replaces the `token` option with TLS 1.3 mutual authentication.
+Provide the server trust bundle (`ca`), client certificate chain (`cert`)
+and private key (`key`) as PEM strings or `Uint8Array` values such as Buffers.
+Create a separate client per role. The verified leaf certificate needs exactly
+one URI SAN matching its grant. For example, a publisher with
+`spiffe://whistle.test/publisher` needs that exact `publish_client_uri`
+on the Topic. Recreate clients when rotating credentials.
 
 ```js
 import { readFileSync } from "node:fs";
@@ -42,7 +47,9 @@ import { WhistleClient } from "anaregdesign-whistle-sdk";
 const baseUrl = "https://whistle.example.com";
 const publisher = new WhistleClient({
   baseUrl,
-  token: readFileSync("/run/whistle/publisher", "utf8").trim(),
+  ca: readFileSync("/run/whistle/ca.pem"),
+  cert: readFileSync("/run/whistle/publisher/cert.pem"),
+  key: readFileSync("/run/whistle/publisher/key.pem"),
 });
 
 const message = {
@@ -80,7 +87,9 @@ import { Lane, Reason, WhistleClient } from "anaregdesign-whistle-sdk";
 
 const worker = new WhistleClient({
   baseUrl: "https://whistle.example.com",
-  token: readFileSync("/run/whistle/mail-worker", "utf8").trim(),
+  ca: readFileSync("/run/whistle/ca.pem"),
+  cert: readFileSync("/run/whistle/mail-worker/cert.pem"),
+  key: readFileSync("/run/whistle/mail-worker/key.pem"),
 });
 
 export async function pollOnce(lane, partition, consumer, persist, signal) {
@@ -109,7 +118,8 @@ is lost, replay that Ack. A conflicting Nack can be rejected.
 
 ## Receive HTTP Push
 
-Authenticate the HTTP request, enforce a 512 KiB body limit while reading
+Outbound Push uses its own configured bearer token or audience. Authenticate
+the HTTP request, enforce a 512 KiB body limit while reading
 it and pass the original UTF-8 bytes to `decodePush`. Check the route
 before processing. The decoder validates the envelope and timing fields.
 It does not authenticate the sender or check the current time.
@@ -152,7 +162,8 @@ and payloads out of logs.
 
 ## Development
 
-From the repository root, use Node.js 22+, Bun 1.3.14, Buf 1.72.0 and the pinned Lean toolchain.
+From the repository root, use Node.js 22+, Bun 1.3.14, OpenSSL 3,
+Buf 1.72.0 and the pinned Lean toolchain.
 
 ```sh
 (cd formal && lake build)
@@ -168,7 +179,7 @@ cd ../..
 WHISTLE_TEST_NODE=1 scripts/check-hitch.sh
 ```
 
-The package test uses Bash and OpenSSL 3 to install a tarball in a fresh
-directory and test HTTPS on both runtimes. The last command also needs Go and local Docker
-Compose. It runs the SDK on Node.js 22 with a disposable Whistle Server and
-three Hitch Stores.
+The local tests issue short-lived certificates using OpenSSL. The package
+test uses Bash to install a tarball in a fresh directory and test mTLS on
+both runtimes. The last command also needs Go and Docker Compose. It runs
+the SDK on Node.js 22 with a disposable Whistle Server and three Hitch Stores.

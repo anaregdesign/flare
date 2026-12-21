@@ -260,9 +260,9 @@ func receiptHash(rec *pb.Receipt) []byte {
 	return hash(data)
 }
 
-func (b *Broker) Pull(ctx context.Context, token string, req *pb.PullRequest) (*pb.PullResponse, error) {
+func (b *Broker) Pull(ctx context.Context, caller string, req *pb.PullRequest) (*pb.PullResponse, error) {
 	r, ok := b.routes[req.Subscription]
-	a := b.auth(token)
+	a := b.auth(caller).groups[req.Subscription]
 	if !ok || !a.consume || a.group != r.group || r.push != nil {
 		return nil, ErrDenied
 	}
@@ -335,11 +335,11 @@ type savedDecision struct {
 	Result *pb.HistoryRecord
 }
 
-func (b *Broker) pullOwner(token string, receipt *pb.Receipt) (route, error) {
+func (b *Broker) pullOwner(caller string, receipt *pb.Receipt) (route, error) {
 	if receipt == nil || len(receipt.AckToken) != 32 || !validID(receipt.PublicationId) || !validID(receipt.DeliveryId) || !sdk.ValidKeyspace(receipt.Consumer) {
 		return route{}, ErrInvalid
 	}
-	a := b.auth(token)
+	a := b.auth(caller).groups[receipt.Subscription]
 	r, ok := b.routes[receipt.Subscription]
 	if !ok || !a.consume || a.group != r.group || r.push != nil {
 		return route{}, ErrDenied
@@ -349,25 +349,25 @@ func (b *Broker) pullOwner(token string, receipt *pb.Receipt) (route, error) {
 	}
 	return r, nil
 }
-func (b *Broker) settlePull(ctx context.Context, token string, receipt *pb.Receipt, reason pb.Reason) (*pb.HistoryRecord, error) {
-	r, err := b.pullOwner(token, receipt)
+func (b *Broker) settlePull(ctx context.Context, caller string, receipt *pb.Receipt, reason pb.Reason) (*pb.HistoryRecord, error) {
+	r, err := b.pullOwner(caller, receipt)
 	if err != nil {
 		return nil, err
 	}
 	return b.settle(ctx, r, outcome{receipt: receipt, reason: reason})
 }
-func (b *Broker) Ack(ctx context.Context, token string, req *pb.AckRequest) (*pb.AckResponse, error) {
-	h, err := b.settlePull(ctx, token, req.Receipt, pb.Reason_REASON_UNSPECIFIED)
+func (b *Broker) Ack(ctx context.Context, caller string, req *pb.AckRequest) (*pb.AckResponse, error) {
+	h, err := b.settlePull(ctx, caller, req.Receipt, pb.Reason_REASON_UNSPECIFIED)
 	if err != nil {
 		return nil, err
 	}
 	return &pb.AckResponse{Disposition: h.Outcome, SettledNext: h.SettledNext}, nil
 }
-func (b *Broker) Nack(ctx context.Context, token string, req *pb.NackRequest) (*pb.NackResponse, error) {
+func (b *Broker) Nack(ctx context.Context, caller string, req *pb.NackRequest) (*pb.NackResponse, error) {
 	if req.ReasonCode < pb.Reason_REASON_RETRY_REQUESTED || req.ReasonCode > pb.Reason_REASON_INVALID_DATA {
 		return nil, ErrInvalid
 	}
-	h, err := b.settlePull(ctx, token, req.Receipt, req.ReasonCode)
+	h, err := b.settlePull(ctx, caller, req.Receipt, req.ReasonCode)
 	if err != nil {
 		return nil, err
 	}

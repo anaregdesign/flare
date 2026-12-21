@@ -17,9 +17,9 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func (b *Broker) GetProgress(ctx context.Context, token string, req *pb.GetProgressRequest) (*pb.GetProgressResponse, error) {
+func (b *Broker) GetProgress(ctx context.Context, caller string, req *pb.GetProgressRequest) (*pb.GetProgressResponse, error) {
 	r, ok := b.routes[req.Subscription]
-	if !ok || !b.auth(token).canRead(r) {
+	if !ok || !b.auth(caller).canRead(r) {
 		return nil, ErrDenied
 	}
 	if err := r.check(req.Lane, req.Partition); err != nil {
@@ -74,9 +74,9 @@ func (b *Broker) progress(ctx context.Context, r route, lane pb.Lane, partition 
 	return nil, storage.ErrConflict
 }
 
-func (b *Broker) GetEvent(ctx context.Context, token string, req *pb.GetEventRequest) (*pb.GetEventResponse, error) {
-	a := b.auth(token)
-	if a == (access{}) {
+func (b *Broker) GetEvent(ctx context.Context, caller string, req *pb.GetEventRequest) (*pb.GetEventResponse, error) {
+	a := b.auth(caller)
+	if len(a.groups) == 0 && len(a.publishers) == 0 {
 		return nil, ErrDenied
 	}
 	// Direct callers can supply a typed nil oneof wrapper. On the wire
@@ -248,16 +248,16 @@ func (b *Broker) page(ctx context.Context, prefix string, after string, limit ui
 	}
 	return rows, nil
 }
-func (b *Broker) ListDeliveryHistory(ctx context.Context, token string, req *pb.ListDeliveryHistoryRequest) (*pb.ListDeliveryHistoryResponse, error) {
+func (b *Broker) ListDeliveryHistory(ctx context.Context, caller string, req *pb.ListDeliveryHistoryRequest) (*pb.ListDeliveryHistoryResponse, error) {
 	r, ok := b.routes[req.Subscription]
-	if !ok || !b.auth(token).canRead(r) {
+	if !ok || !b.auth(caller).canRead(r) {
 		return nil, ErrDenied
 	}
 	if !validID(req.PublicationId) || req.PageSize > maxPageRecords {
 		return nil, ErrInvalid
 	}
 	prefix := historyPrefix(req.PublicationId, r.group) + "h/"
-	p, err := b.decode(token, prefix, req.PageToken)
+	p, err := b.decode(caller, prefix, req.PageToken)
 	if err != nil {
 		return nil, err
 	}
@@ -268,7 +268,7 @@ func (b *Broker) ListDeliveryHistory(ctx context.Context, token string, req *pb.
 		}
 		// A publication is queryable even before a relay binds the first
 		// native frame. No attempt records exist yet for that subscription.
-		d, readErr := b.publication(ctx, req.PublicationId, b.auth(token), inspectSchedule, 0)
+		d, readErr := b.publication(ctx, req.PublicationId, b.auth(caller), inspectSchedule, 0)
 		if readErr != nil {
 			return nil, readErr
 		}
@@ -340,7 +340,7 @@ func (b *Broker) ListDeliveryHistory(ctx context.Context, token string, req *pb.
 			return nil, storage.ErrFull
 		}
 		p.After = rows[n-1].Key
-		next := b.encode(token, prefix, p)
+		next := b.encode(caller, prefix, p)
 		if sizes[n]+protowire.SizeTag(2)+protowire.SizeBytes(len(next)) <= maxBytes {
 			result.NextPageToken = next
 			break
@@ -354,13 +354,13 @@ func (b *Broker) ListDeliveryHistory(ctx context.Context, token string, req *pb.
 	return result, nil
 }
 
-func (b *Broker) ListDeadLetters(ctx context.Context, token string, req *pb.ListDeadLettersRequest) (*pb.ListDeadLettersResponse, error) {
-	a := b.auth(token)
+func (b *Broker) ListDeadLetters(ctx context.Context, caller string, req *pb.ListDeadLettersRequest) (*pb.ListDeadLettersResponse, error) {
+	a := b.auth(caller).groups[req.Subscription]
 	if a.operator == "" || a.group != req.Subscription {
 		return nil, ErrDenied
 	}
 	prefix := "dead/" + component(req.Subscription) + "/"
-	p, err := b.decode(token, prefix, req.PageToken)
+	p, err := b.decode(caller, prefix, req.PageToken)
 	if err != nil {
 		return nil, err
 	}
@@ -371,7 +371,7 @@ func (b *Broker) ListDeadLetters(ctx context.Context, token string, req *pb.List
 	result := &pb.ListDeadLettersResponse{}
 	for _, row := range rows {
 		if len(result.DeadLetters) == pageSize(req.PageSize) {
-			result.NextPageToken = b.encode(token, prefix, p)
+			result.NextPageToken = b.encode(caller, prefix, p)
 			break
 		}
 		dl := new(pb.DeadLetter)

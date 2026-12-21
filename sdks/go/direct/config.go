@@ -10,25 +10,25 @@ import (
 
 	"github.com/anaregdesign/hitch/sdk"
 	"github.com/anaregdesign/whistle/sdks/go/direct/internal/broker"
+	"github.com/anaregdesign/whistle/sdks/go/direct/internal/identity"
 )
 
 // Config describes a trusted broker host. Policy is the complete Hitch
 // bootstrap manifest. Topics uses the same JSON as WHISTLE_TOPICS. The host
-// resolves each token_file (and optional MetricsTokenFile) as an opaque
-// reference. ReadCredential may use an in-memory secret map.
+// resolves only outbound Push token_file references via ReadCredential.
+// MetricsClientURIs grants access to the scrape endpoint when nonempty.
 type Config struct {
-	Hitch            sdk.DirectConfig
-	Keyspace         string
-	Policy           []byte
-	Topics           string
-	ReadCredential   func(reference string) ([]byte, error)
-	MetricsTokenFile string
+	Hitch             sdk.DirectConfig
+	Keyspace          string
+	Policy            []byte
+	Topics            string
+	ReadCredential    func(reference string) ([]byte, error)
+	MetricsClientURIs []string
 }
 
 type setup struct {
-	digest       [sha256.Size]byte
-	topics       []broker.Topic
-	metricsToken string
+	digest [sha256.Size]byte
+	topics []broker.Topic
 }
 
 func (c Config) prepare() (*setup, error) {
@@ -45,11 +45,8 @@ func (c Config) prepare() (*setup, error) {
 	}
 	used := credentials{readValue: c.ReadCredential, seen: make(map[string]bool)}
 	s := &setup{digest: policy.digest}
-	if c.MetricsTokenFile != "" {
-		s.metricsToken, err = used.read(c.MetricsTokenFile)
-		if err != nil {
-			return nil, fmt.Errorf("metrics credential: %w", err)
-		}
+	if err := ValidateMetricsClientURIs(c.MetricsClientURIs); err != nil {
+		return nil, err
 	}
 	s.topics, err = routes(c.Topics, policy.topics, principal, used)
 	if err != nil {
@@ -84,4 +81,16 @@ func coordinator(cert tls.Certificate) (string, error) {
 		return "", errors.New("missing Hitch coordinator URI SAN")
 	}
 	return principal, nil
+}
+
+// ValidateMetricsClientURIs checks the optional scrape allowlist.
+func ValidateMetricsClientURIs(uris []string) error {
+	seen := make(map[string]bool, len(uris))
+	for _, uri := range uris {
+		if !identity.Valid(uri) || seen[uri] {
+			return errors.New("invalid or duplicate metrics client URI")
+		}
+		seen[uri] = true
+	}
+	return nil
 }

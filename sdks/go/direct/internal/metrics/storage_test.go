@@ -23,7 +23,7 @@ func (f *fakeStore) Apply(context.Context, storage.Change) error {
 }
 
 func TestStorageMeasurements(t *testing.T) {
-	m := New("scrape")
+	m := New([]string{"spiffe://test/metrics"})
 	f := new(fakeStore)
 	store := m.Store(f)
 	change := storage.Change{Writes: map[string][]byte{"private": []byte("payload"), "delete": nil}}
@@ -42,9 +42,8 @@ func TestStorageMeasurements(t *testing.T) {
 		}
 	}
 	r := httptest.NewRequest("GET", "/metrics", nil)
-	r.Header.Set("Authorization", "Bearer scrape")
 	w := httptest.NewRecorder()
-	m.ServeHTTP(w, r)
+	m.scrape.ServeHTTP(w, r)
 	if f.applies != 1+len(failures) {
 		t.Fatalf("unexpected storage calls: %d", f.applies)
 	}

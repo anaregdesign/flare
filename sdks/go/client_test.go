@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -124,13 +123,13 @@ func (s service) GetProgress(_ context.Context, req *connect.Request[pb.GetProgr
 func TestClient(t *testing.T) {
 	_, handler := pbconnect.NewWhistleServiceHandler(service{t: t})
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer example" {
-			t.Errorf("missing token on %s", r.URL.Path)
+		if r.Header.Get("Authorization") != "" {
+			t.Errorf("unexpected authorization header on %s", r.URL.Path)
 		}
 		handler.ServeHTTP(w, r)
 	}))
 	defer server.Close()
-	client, err := sdk.NewClient(server.Client(), server.URL+"/", "example")
+	client, err := sdk.NewClient(server.Client(), server.URL+"/")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,24 +194,19 @@ func TestClient(t *testing.T) {
 func TestNewClient(t *testing.T) {
 	for _, endpoint := range []string{
 		"https://:443", "https://user@host", "https://host?key=x", "https://host#x", "https://host:99999",
-		"http://localhost", "http://127.0.0.1.example", "http://192.168.1.1", "file:///example",
+		"http://[::1]:8080", "http://127.0.0.1", "http://localhost", "http://127.0.0.1.example", "http://192.168.1.1", "file:///example",
 	} {
-		if _, err := sdk.NewClient(nil, endpoint, "secret"); err == nil {
+		if _, err := sdk.NewClient(nil, endpoint); err == nil {
 			t.Errorf("accepted %s", endpoint)
 		}
 	}
-	for _, token := range []string{"", "secret\r\nX-Foo: bad", "Bearer secret"} {
-		if _, err := sdk.NewClient(nil, "https://example.org", token); err == nil || strings.Contains(err.Error(), "secret") {
-			t.Errorf("expected safe error, got %v", err)
-		}
-	}
-	if _, err := sdk.NewClient(nil, "http://[::1]:8080", "test"); err != nil {
+	if _, err := sdk.NewClient(nil, "https://[::1]:8080"); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestClientRefusesRedirects(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/redirect" {
 			t.Error("followed redirect")
 			return
@@ -221,7 +215,7 @@ func TestClientRefusesRedirects(t *testing.T) {
 	}))
 	defer server.Close()
 	httpClient := server.Client()
-	client, err := sdk.NewClient(httpClient, server.URL, "token")
+	client, err := sdk.NewClient(httpClient, server.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,15 +228,10 @@ func TestClientRefusesRedirects(t *testing.T) {
 }
 
 func TestServiceBinding(t *testing.T) {
-	if _, err := sdk.NewServiceClient(nil, "publisher"); err == nil {
+	if _, err := sdk.NewServiceClient(nil); err == nil {
 		t.Fatal("accepted missing service")
 	}
-	for _, token := range []string{"", "bad\ntoken", strings.Repeat("a", 4097)} {
-		if _, err := sdk.NewServiceClient(service{t: t}, token); err == nil {
-			t.Fatal("accepted invalid token")
-		}
-	}
-	c, err := sdk.NewServiceClient(service{t: t}, "publisher")
+	c, err := sdk.NewServiceClient(service{t: t})
 	if err != nil {
 		t.Fatal(err)
 	}

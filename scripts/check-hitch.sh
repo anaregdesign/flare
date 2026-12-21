@@ -92,12 +92,12 @@ go test -mod=readonly -c -o "$work/integration.test" ./server/integration
 chmod 755 "$work/integration.test"
 
 credentials() {
-    local role usage san dir
+    local role usage san dir out=$1 issuer=$2
     openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
-        -subj /CN=Whistle-Integration -config /dev/null -addext basicConstraints=critical,CA:TRUE \
+        -subj "/CN=$issuer" -config /dev/null -addext basicConstraints=critical,CA:TRUE \
         -addext keyUsage=critical,keyCertSign -keyout "$work/ca.key" -out "$work/ca.pem"
     while read -r role usage san; do
-        dir="$work/$role"
+        dir="$out/$role"
         mkdir "$dir"
         cp "$work/ca.pem" "$dir/ca.pem"
         openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -config /dev/null \
@@ -112,14 +112,34 @@ EOF
         # Each nonroot container sees only its own mount beneath the private parent.
         chmod 755 "$dir"
         chmod 644 "$dir"/*.pem
-    done <<EOF
+    done
+}
+credentials "$work" Hitch-Integration <<EOF
 store-1 serverAuth,clientAuth DNS:store-1,URI:hitch://store/1
 store-2 serverAuth,clientAuth DNS:store-2,URI:hitch://store/2
 store-3 serverAuth,clientAuth DNS:store-3,URI:hitch://store/3
 coordinator clientAuth URI:hitch://coordinator/whistle-fixture
 EOF
-}
-credentials
+
+# The fixture runs the Server and all application clients in a single private
+# container. Never mount CA signing keys or trust Hitch's CA for application RPCs.
+mkdir -m 755 "$work/app"
+credentials "$work/app" Whistle-Integration <<EOF
+server serverAuth IP:127.0.0.1,DNS:localhost
+publisher clientAuth URI:spiffe://whistle.test/publisher
+pull clientAuth URI:spiffe://whistle.test/pull
+reader clientAuth URI:spiffe://whistle.test/reader
+operator clientAuth URI:spiffe://whistle.test/operator
+restricted clientAuth URI:spiffe://whistle.test/restricted
+push-operator clientAuth URI:spiffe://whistle.test/push-operator
+metrics clientAuth URI:spiffe://whistle.test/metrics
+ambiguous clientAuth URI:spiffe://whistle.test/publisher,URI:spiffe://whistle.test/metrics
+no-uri clientAuth DNS:localhost
+invalid-uri clientAuth URI:spiffe://whistle.test/*
+EOF
+credentials "$work/app" Untrusted-Integration <<EOF
+untrusted clientAuth URI:spiffe://whistle.test/publisher
+EOF
 printf '%s\n' "$WHISTLE_FIXTURE_POLICY" > "$work/coordinator/messaging.json"
 chmod 644 "$work/coordinator/messaging.json"
 

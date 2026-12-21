@@ -52,14 +52,14 @@ func TestFlowControlScopeAndLostReply(t *testing.T) {
 	f := flowFixture(t, 3, 1200*time.Millisecond)
 	get := &pb.GetSubscriptionRequest{Subscription: "mail"}
 	initial := &pb.GetSubscriptionResponse{Subscription: "mail", MaxInFlight: 3, MinIntervalMillis: 1200}
-	for _, token := range []string{"mail-worker", "mail-reader", "mail-limited", "mail-operator", "publisher"} {
-		if got, err := f.b.GetSubscription(f.ctx, token, get); err != nil || !proto.Equal(got, initial) {
-			t.Fatalf("%s inspection = %v, %v", token, got, err)
+	for _, caller := range []string{"mail-worker", "mail-reader", "mail-limited", "mail-operator", "publisher"} {
+		if got, err := f.b.GetSubscription(f.ctx, caller, get); err != nil || !proto.Equal(got, initial) {
+			t.Fatalf("%s inspection = %v, %v", caller, got, err)
 		}
 	}
-	for _, token := range []string{"unknown", "audit-operator", "audit-reader", "audit-worker"} {
-		if _, err := f.b.GetSubscription(f.ctx, token, get); !errors.Is(err, ErrDenied) {
-			t.Fatalf("%s inspection = %v", token, err)
+	for _, caller := range []string{"unknown", "audit-operator", "audit-reader", "audit-worker"} {
+		if _, err := f.b.GetSubscription(f.ctx, caller, get); !errors.Is(err, ErrDenied) {
+			t.Fatalf("%s inspection = %v", caller, err)
 		}
 	}
 	for _, id := range []string{"", "has space", "非ASCII", strings.Repeat("x", 257)} {
@@ -82,9 +82,9 @@ func TestFlowControlScopeAndLostReply(t *testing.T) {
 	if got := f.flow(); !got.Paused || got.Revision != 1 {
 		t.Fatalf("restart = %v", got)
 	}
-	for _, token := range []string{"mail-worker", "mail-reader", "publisher", "audit-operator", "unknown"} {
-		if _, err := f.b.SetPaused(f.ctx, token, req); !errors.Is(err, ErrDenied) {
-			t.Fatalf("%s replay = %v", token, err)
+	for _, caller := range []string{"mail-worker", "mail-reader", "publisher", "audit-operator", "unknown"} {
+		if _, err := f.b.SetPaused(f.ctx, caller, req); !errors.Is(err, ErrDenied) {
+			t.Fatalf("%s replay = %v", caller, err)
 		}
 	}
 	for _, changed := range []*pb.SetPausedRequest{pauseRequest("stop", 1, true), pauseRequest("stop", 0, false)} {
@@ -283,7 +283,7 @@ func TestFlowPausedPushAndActiveTTL(t *testing.T) {
 	f := newFixture(t)
 	clear(f.db.rows)
 	sub := &f.topics[0].Subscriptions[0]
-	sub.PullToken, sub.Push = "", &testSender{status: 204}
+	sub.PullClientURI, sub.Push = "", &testSender{status: 204}
 	f.restart()
 	req := message("push")
 	req.Message.ExpiresAt = f.db.now + 100

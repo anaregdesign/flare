@@ -3,7 +3,6 @@ package broker
 import (
 	"bytes"
 	"context"
-	"slices"
 
 	"github.com/anaregdesign/hitch/sdk"
 	pb "github.com/anaregdesign/whistle/pb/whistle/v1"
@@ -12,12 +11,12 @@ import (
 
 // A lookup observes the current admission decision, never an older
 // publication that still owns pending work after the producer ID was reused.
-func (b *Broker) LookupPublish(ctx context.Context, token string, req *pb.LookupPublishRequest) (*pb.PublishResponse, error) {
+func (b *Broker) LookupPublish(ctx context.Context, caller string, req *pb.LookupPublishRequest) (*pb.PublishResponse, error) {
 	topic, id := req.GetTopic(), req.GetId()
 	if !sdk.ValidKeyspace(topic) || !sdk.ValidKeyspace(id) {
 		return nil, ErrInvalid
 	}
-	if b.auth(token).publisher != topic {
+	if b.auth(caller).publishers[topic].publisher != topic {
 		return nil, ErrDenied
 	}
 	_, bucketKey, slotKey := publicationKeys(topic, id)
@@ -67,9 +66,9 @@ const (
 	sweepSchedule
 )
 
-func (b *Broker) CancelScheduled(ctx context.Context, token string, req *pb.CancelScheduledRequest) (*pb.CancelScheduledResponse, error) {
-	a := b.auth(token)
-	if a.publisher == "" {
+func (b *Broker) CancelScheduled(ctx context.Context, caller string, req *pb.CancelScheduledRequest) (*pb.CancelScheduledResponse, error) {
+	a := b.auth(caller)
+	if len(a.publishers) == 0 {
 		return nil, ErrDenied
 	}
 	id := req.GetPublicationId()
@@ -88,7 +87,7 @@ func (b *Broker) CancelScheduled(ctx context.Context, token string, req *pb.Canc
 
 // All pre-release decisions serialize on the same descriptor. A pending
 // expiry observed during a read must become durable before returning it.
-func (b *Broker) publication(ctx context.Context, id string, a access, op scheduleAction, now int64) (*descriptor, error) {
+func (b *Broker) publication(ctx context.Context, id string, a grants, op scheduleAction, now int64) (*descriptor, error) {
 	var result *descriptor
 	err := b.update(ctx, func(tx *transaction) error {
 		d, err := read[descriptor](tx, pk(id))
@@ -99,7 +98,7 @@ func (b *Broker) publication(ctx context.Context, id string, a access, op schedu
 		if d == nil {
 			return nil
 		}
-		if op != sweepSchedule && a.publisher != d.Topic && (op == cancelSchedule || !slices.Contains(d.Groups, a.group)) {
+		if op != sweepSchedule && a.publishers[d.Topic].publisher != d.Topic && (op == cancelSchedule || !a.canReadAny(d.Groups)) {
 			return ErrDenied
 		}
 		if d.Schedule == pb.State_STATE_AWAITING_RELAY {

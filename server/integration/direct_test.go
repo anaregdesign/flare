@@ -53,9 +53,12 @@ func (f *fixture) startEmbedded() {
 	mux := http.NewServeMux()
 	mux.Handle(rt.Handler())
 	mux.Handle("GET /metrics", rt.Metrics())
-	f.direct = &embeddedHost{runtime: rt, server: httptest.NewServer(mux)}
+	server := httptest.NewUnstartedServer(mux)
+	server.TLS = cfg.TLS.Clone()
+	server.StartTLS()
+	f.direct = &embeddedHost{runtime: rt, server: server}
 	client := func(role string) *sdk.Client {
-		c, err := rt.NewClient(f.tokens[role])
+		c, err := rt.NewClient("spiffe://whistle.test/" + role)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -91,7 +94,7 @@ func (f *fixture) stopEmbedded() {
 			t.Fatal("worker shutdown timed out")
 		}
 	}
-	if _, err := h.runtime.NewClient(f.tokens["publisher"]); err == nil {
+	if _, err := h.runtime.NewClient("spiffe://whistle.test/publisher"); err == nil {
 		t.Error("opened client on closed runtime")
 	}
 	if _, err := f.publisher.LookupPublish(context.Background(), "jobs", "first"); connect.CodeOf(err) != connect.CodeUnavailable {
@@ -104,7 +107,7 @@ func (f *fixture) stopEmbedded() {
 
 func (f *fixture) checkParity() {
 	t, ctx := f.t, f.t.Context()
-	remote, err := sdk.NewClient(f.direct.server.Client(), f.direct.server.URL, f.tokens["publisher"])
+	remote, err := sdk.NewClient(applicationClient(t, "publisher"), f.direct.server.URL)
 	if err != nil {
 		t.Fatal(err)
 	}

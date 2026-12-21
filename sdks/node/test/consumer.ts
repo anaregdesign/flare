@@ -1,7 +1,9 @@
-import { Code, ConnectError, Lane, Reason, State, WhistleClient, decodePush, type PublishMessage } from "anaregdesign-whistle-sdk";
+import { Code, ConnectError, Lane, Reason, State, WhistleClient, decodePush, type ClientOptions, type PublishMessage } from "anaregdesign-whistle-sdk";
 
-async function worker(baseUrl: string, token: string, signal: AbortSignal) {
-  const client = new WhistleClient({ baseUrl, token });
+async function worker(options: ClientOptions, signal: AbortSignal) {
+  // @ts-expect-error Legacy bearer options cannot establish an RPC identity.
+  new WhistleClient({ baseUrl: options.baseUrl, token: "legacy" });
+  const client = new WhistleClient(options);
   const scope = { subscription: "mail", lane: Lane.NORMAL, partition: 0 };
   const { delivery, receipt } = await client.pull({ ...scope, consumer: "worker-1" }, { signal });
   if (!delivery) return;

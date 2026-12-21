@@ -149,14 +149,14 @@ func newFixture(t testing.TB, groups ...string) *fixture {
 	if len(groups) == 0 {
 		groups = []string{"mail"}
 	}
-	topic := Topic{Name: "jobs", PublishToken: "publisher"}
+	topic := Topic{Name: "jobs", PublishClientURI: "publisher"}
 	for _, name := range groups {
 		topic.Subscriptions = append(topic.Subscriptions, Subscription{
-			Name: name, PullToken: name + "-worker", HistoryToken: name + "-reader",
+			Name: name, PullClientURI: name + "-worker", HistoryClientURI: name + "-reader",
 			RedriveTopic: "retry-" + name, Principal: "whistle", Partitions: 2,
 			Operators: []Operator{
-				{Name: "operator", Token: name + "-operator", ReadPayload: true, Discard: true},
-				{Name: "limited", Token: name + "-limited"},
+				{Name: "operator", ClientURI: name + "-operator", ReadPayload: true, Discard: true},
+				{Name: "limited", ClientURI: name + "-limited"},
 			},
 		})
 	}

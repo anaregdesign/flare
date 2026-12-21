@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/anaregdesign/hitch/sdk"
+	"github.com/anaregdesign/whistle/sdks/go/direct"
 )
 
 func nonempty(raw string) (string, error) {
@@ -41,4 +42,12 @@ func parseTopics(raw string) (string, error) {
 		return "", errors.New("expected a nonempty JSON array")
 	}
 	return raw, nil
+}
+
+func parseMetricsClientURIs(raw string) ([]string, error) {
+	var uris []string
+	if err := json.Unmarshal([]byte(raw), &uris); err != nil || uris == nil {
+		return nil, errors.New("expected a JSON array of client URIs")
+	}
+	return uris, direct.ValidateMetricsClientURIs(uris)
 }

@@ -21,7 +21,7 @@ func pushWorker(t *testing.T, send workerSender) (*fixture, storage.Scope) {
 	f := newFixture(t)
 	f.db.rows = make(map[string]storage.Record)
 	sub := &f.topics[0].Subscriptions[0]
-	sub.PullToken, sub.Push = "", send
+	sub.PullClientURI, sub.Push = "", send
 	f.restart()
 	return f, f.b.routes["mail"].lane(normal, 1)
 }
