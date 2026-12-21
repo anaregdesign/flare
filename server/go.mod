@@ -1,4 +1,4 @@
-module github.com/anaregdesign/whistle
+module github.com/anaregdesign/whistle/server
 
 go 1.26.11
 
@@ -6,6 +6,8 @@ require (
 	cloud.google.com/go/auth v0.24.8
 	connectrpc.com/connect v1.21.1
 	github.com/anaregdesign/hitch/sdk v0.15.1
+	github.com/anaregdesign/whistle/pb v0.5.0
+	github.com/anaregdesign/whistle/sdks/go v0.5.0
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/client_model v0.6.3
 	github.com/prometheus/common v0.72.0

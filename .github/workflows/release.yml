@@ -1,8 +1,9 @@
-name: Release
+name: Go Module Release
+concurrency: ${{ github.workflow }}-${{ github.ref }}
 
 on:
   push:
-    tags: ['v*.*.*']
+    tags: ['pb/v*.*.*', 'sdks/go/v*.*.*', 'server/v*.*.*']
 
 permissions:
   contents: read
@@ -13,57 +14,100 @@ defaults:
 
 jobs:
   verify:
+    if: github.event.created && github.repository == 'anaregdesign/whistle'
     uses: ./.github/workflows/ci.yml
 
   consumer:
-    name: Verify the tagged module from a fresh Go consumer
+    name: Verify the tagged Go module from a fresh consumer
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      install: ${{ steps.module.outputs.install }}
     env:
-      GOWORK: "off"
       GOTOOLCHAIN: local
+      GOWORK: 'off'
+      TAG: ${{ github.ref_name }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Check the version tag
+        id: tag
+        run: |
+          if [[ ! "$TAG" =~ ^(pb|sdks/go|server)/v[01]\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "Expected a Go module tag such as pb/v0.0.0."
+            exit 1
+          fi
+          echo "module=${TAG%/*}" >> "$GITHUB_OUTPUT"
+
+      - name: Check out tagged source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Require a stable root module tag on main
-        run: |
-          [[ "$GITHUB_REF_NAME" =~ ^v[01]\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-          git merge-base --is-ancestor HEAD origin/main
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
-          go-version-file: go.mod
+          go-version-file: ${{ steps.tag.outputs.module }}/go.mod
           cache: false
 
-      - name: Check the GitHub tag, SDK import and Server installation
+      - name: Verify the module in a fresh Go workspace
+        id: module
         run: |
+          git merge-base --is-ancestor HEAD origin/main
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           consumer=$(mktemp -d)
-          cd "$consumer"
-          go mod init example.com/whistle-consumer
-          module="github.com/$GITHUB_REPOSITORY"
+          version="${TAG##*/}"
+          repository="github.com/$GITHUB_REPOSITORY"
+          selected="${TAG%/*}"
+          module="$repository/$selected"
+          go -C "$consumer" mod init example.com/whistle-consumer
 
-          # Check the new first-party module against this exact commit before
-          # the public checksum database has seen the tag. Verify all dependencies.
+          # Verify this newly created first-party tag against the GitHub event.
+          # Dependencies still use their normal Go checksum verification.
           export GONOSUMDB="$module"
-          GOPROXY=direct go mod download -json "$module@$GITHUB_REF_NAME" |
-            jq -e --arg commit "$GITHUB_SHA" --arg ref "$GITHUB_REF" \
+          GOPROXY=direct go -C "$consumer" mod download -json "$module@$version" |
+            jq -e --arg commit "$GITHUB_SHA" --arg ref "refs/tags/$TAG" \
               '.Origin.Hash == $commit and .Origin.Ref == $ref' >/dev/null
-          go get "$module/sdks/go@$GITHUB_REF_NAME"
-          go build "$module/sdks/go"
-          test "$(go list -m -f '{{.Version}}' "$module")" = "$GITHUB_REF_NAME"
-          GOBIN="$consumer/bin" go install "$module/server/cmd/whistle@$GITHUB_REF_NAME"
-          if output=$(bin/whistle unexpected 2>&1) || [[ "$output" != *'whistle accepts no command-line arguments'* ]]; then
-            echo 'Installed whistle binary did not reject an unexpected argument.'
-            exit 1
+
+          case "$selected" in
+            pb)
+              package="$module/whistle/v1/whistlev1connect"
+              ;;
+            sdks/go)
+              package="$module"
+              ;;
+            server)
+              package="$module/cmd/whistle"
+              ;;
+          esac
+
+          if [[ "$selected" == server ]]; then
+            GOBIN="$consumer/bin" go -C "$consumer" install "$package@$version"
+            if output=$("$consumer/bin/whistle" unexpected 2>&1) || [[ "$output" != *'whistle accepts no command-line arguments'* ]]; then
+              echo 'Installed whistle binary did not reject an unexpected argument.'
+              exit 1
+            fi
+            echo "install=go install $package@$version" >> "$GITHUB_OUTPUT"
+          else
+            go -C "$consumer" get "$package@$version"
+            go -C "$consumer" build "$package"
+            test "$(go -C "$consumer" list -m -f '{{.Version}}' "$module")" = "$version"
+            if [[ "$selected" == sdks/go ]]; then
+              go -C "$consumer" list -m -f '{{.Path}}' all | while read -r dependency; do
+                case "$dependency" in
+                  "$repository"|"$repository"/server*|"$repository"/examples*|github.com/anaregdesign/hitch*|cloud.google.com/go/auth*)
+                    echo "Unexpected SDK dependency: $dependency"
+                    exit 1
+                    ;;
+                esac
+              done
+            fi
+            echo "install=go get $package@$version" >> "$GITHUB_OUTPUT"
           fi
 
   image:
     name: Publish and verify the Linux image
+    if: startsWith(github.ref, 'refs/tags/server/')
     needs: consumer
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -88,7 +132,10 @@ jobs:
 
       - name: Resolve the GHCR tag
         id: image
-        run: echo "tag=ghcr.io/${GITHUB_REPOSITORY,,}:$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+        run: |
+          version=${GITHUB_REF_NAME#server/}
+          echo "tag=ghcr.io/${GITHUB_REPOSITORY,,}:$version" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Publish the verified revision
         id: publish
@@ -101,7 +148,7 @@ jobs:
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.version=${{ github.ref_name }}
+            org.opencontainers.image.version=${{ steps.image.outputs.version }}
 
       - name: Check the published tag and both platforms
         id: check
@@ -119,38 +166,51 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
-          go-version-file: go.mod
+          go-version-file: server/go.mod
+          cache-dependency-path: '**/go.sum'
 
       - name: Exercise the published image against Hitch
         env:
           WHISTLE_TEST_IMAGE: ${{ steps.check.outputs.pinned }}
-        run: scripts/check-hitch.sh
+        run: |
+          [[ "$WHISTLE_TEST_IMAGE" =~ @sha256:[0-9a-f]{64}$ ]]
+          scripts/check-hitch.sh
 
   release:
     name: Publish a GitHub Release
-    needs: image
+    needs: [consumer, image]
+    if: >-
+      ${{
+        !cancelled() && needs.consumer.result == 'success' &&
+        ((startsWith(github.ref, 'refs/tags/server/') && needs.image.result == 'success') ||
+         (!startsWith(github.ref, 'refs/tags/server/') && needs.image.result == 'skipped'))
+      }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
-      IMAGE: ${{ needs.image.outputs.tag }}
+      TAG: ${{ github.ref_name }}
+      INSTALL: ${{ needs.consumer.outputs.install }}
       PINNED: ${{ needs.image.outputs.pinned }}
+      IMAGE: ${{ needs.image.outputs.tag }}
     steps:
-      - name: Publish SDK, Server and pinned image references
+      - name: Publish GitHub Release
         run: |
-          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             exit 0
           fi
-          docs="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME"
+          docs="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$TAG"
+          latest=--latest=false
+          if [[ "$TAG" == server/* ]]; then
+            latest=--latest
+          fi
           {
-            printf 'Whistle %s provides Hitch-backed Pub/Sub with Pull and Push subscriptions.\n\n' "$GITHUB_REF_NAME"
-            printf '```sh\n'
-            printf 'go get github.com/%s/sdks/go@%s\n' "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME"
-            printf 'go install github.com/%s/server/cmd/whistle@%s\n' "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME"
-            printf 'docker pull %s\n```\n\n' "$IMAGE"
-            printf 'Linux amd64 and arm64 image index\n\n    %s\n\n' "$PINNED"
+            printf 'Whistle %s Go module.\n\n```sh\n%s\n```\n\n' "${TAG%/*}" "$INSTALL"
+            if [[ "$TAG" == server/* ]]; then
+              printf 'Linux amd64 and arm64\n\n```sh\ndocker pull %s\ndocker pull %s\n```\n\n' "$IMAGE" "$PINNED"
+            fi
             printf '[Setup](%s/README.md) · [Specification](%s/docs/specification.md) · [Verification](%s/docs/verification.md)\n' "$docs" "$docs" "$docs"
-          } | gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --title "$GITHUB_REF_NAME" --notes-file -
+          } | gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "$TAG" "$latest" --notes-file -

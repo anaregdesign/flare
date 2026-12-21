@@ -1,8 +1,9 @@
 FROM --platform=$BUILDPLATFORM golang:1.26.11-alpine@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab AS build
 WORKDIR /src
-ENV GOTOOLCHAIN=local GOWORK=off CGO_ENABLED=0
-COPY go.mod go.sum ./
-RUN go mod download && go mod verify
+ENV GOTOOLCHAIN=local GOWORK=/src/go.work CGO_ENABLED=0
+COPY go.work go.work.sum ./
+COPY examples/go.mod examples/go.sum ./examples/
+COPY sdks/go/go.mod sdks/go/go.sum ./sdks/go/
 COPY pb/ ./pb/
 COPY server/ ./server/
 
