@@ -285,5 +285,36 @@ theorem retained_through_retries (s : Book) (actions : List Action) (v : Valid s
   rw [← same]
   exact final.live e (by rw [history]; exact List.mem_append_right _ old) live
 
+-- Periodic producers use ordinary Publish. Model the ID as an encoding of
+-- (interval seconds, slot start in Unix seconds) in a fixed naming scheme.
+def periodicKey (encode : Nat × Nat → Nat) (topic interval sample : Nat) : Key :=
+  ⟨topic, encode (interval, sample / interval * interval)⟩
+
+theorem periodic_key_iff (encode : Nat × Nat → Nat) (injective : Function.Injective encode)
+    (topic a b first second : Nat) (positive : 0 < a) :
+    periodicKey encode topic a first = periodicKey encode topic b second ↔
+      a = b ∧ first / a = second / b := by
+  constructor
+  · intro same
+    have pair := injective (congrArg Key.id same)
+    have equal : a = b := congrArg Prod.fst pair
+    subst b
+    exact ⟨rfl, Nat.mul_right_cancel positive (congrArg Prod.snd pair)⟩
+  · rintro ⟨rfl, slot⟩
+    simp [periodicKey, slot]
+
+-- The sample selects a slot. The later admission decision uses the bucket
+-- clock, so matching samples alone cannot justify a retry after expiry.
+theorem periodic_duplicate (s : Book) (v : Valid s) (e : Entry) (accepted : e ∈ s.obligations)
+    (encode : Nat × Nat → Nat) (topic interval first second observed : Nat)
+    (original : e.key = periodicKey encode topic interval first)
+    (slot : first / interval = second / interval) (live : max s.watermark observed < e.expires) :
+    publish s observed (periodicKey encode topic interval second) e.digest =
+      (tick s observed, .duplicate e.publication) := by
+  have same : periodicKey encode topic interval second = e.key := by
+    simp [original, periodicKey, slot]
+  have found := v.live e accepted (Nat.lt_of_le_of_lt (Nat.le_max_left _ _) live)
+  simp [same, publish, tick, found, live]
+
 end Publication
 end Whistle

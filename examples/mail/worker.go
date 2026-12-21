@@ -55,7 +55,11 @@ func (w *worker) deliver(ctx context.Context, d *sdk.Delivery) error {
 		return errInvalid
 	}
 	if time.Now().Before(j.ExpiresAt) {
+		// Reserve time for a Pull ACK or an HTTP response.
 		deadline := time.UnixMilli(d.Deadline).Add(-time.Second)
+		if d.PushDeadline != 0 {
+			deadline = time.UnixMilli(d.PushDeadline).Add(-100 * time.Millisecond)
+		}
 		if !time.Now().Before(deadline) {
 			return context.DeadlineExceeded
 		}

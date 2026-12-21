@@ -87,9 +87,35 @@ func (c *Client) Publish(ctx context.Context, msg *Message) (*PublishResponse, e
 	return res, nil
 }
 
+// LookupPublish retrieves a live seven-day deduplication decision. Once the
+// producer ID is reused, use GetEvent with the original publication ID instead.
+func (c *Client) LookupPublish(ctx context.Context, topic, id string) (*PublishResponse, error) {
+	res, err := call(ctx, c.token, c.service.LookupPublish, &pb.LookupPublishRequest{Topic: topic, Id: id})
+	if err != nil {
+		return nil, err
+	}
+	if !res.Duplicate || res.Topic != topic || res.Id != id || !opaqueID.MatchString(res.PublicationId) {
+		return nil, errors.New("invalid Whistle publication lookup")
+	}
+	return res, nil
+}
+
+// CancelScheduled cancels an unreleased publication. Reuse the publication
+// ID to reconcile an uncertain outcome.
+func (c *Client) CancelScheduled(ctx context.Context, publicationID string) (*CancelScheduledResponse, error) {
+	res, err := call(ctx, c.token, c.service.CancelScheduled, &pb.CancelScheduledRequest{PublicationId: publicationID})
+	if err != nil {
+		return nil, err
+	}
+	if res.PublicationId != publicationID || res.State != StateCanceled || res.Actor != "publisher" {
+		return nil, errors.New("invalid Whistle cancellation receipt")
+	}
+	return res, nil
+}
+
 // Pull waits for one delivery. Poll both lanes with a distinct consumer per
 // live worker. An empty poll returns a response with Delivery and Receipt nil.
-// Keep Receipt private and pass it unchanged to Ack or Nack.
+// Keep Receipt private and pass it unchanged to ExtendLease, Ack or Nack.
 func (c *Client) Pull(ctx context.Context, subscription string, lane Lane, partition uint32, consumer string) (*PullResponse, error) {
 	res, err := call(ctx, c.token, c.service.Pull, &pb.PullRequest{Subscription: subscription, Lane: lane, Partition: partition, Consumer: consumer})
 	if err != nil {
@@ -99,7 +125,7 @@ func (c *Client) Pull(ctx context.Context, subscription string, lane Lane, parti
 	if d == nil && r == nil {
 		return res, nil
 	}
-	if !validDelivery(d) || d.Subscription != subscription || d.Lane != lane || d.Partition != partition ||
+	if !validDelivery(d) || d.PushDeadline != 0 || d.Subscription != subscription || d.Lane != lane || d.Partition != partition ||
 		r == nil || r.Subscription != subscription || r.Lane != lane || r.Partition != partition || r.Consumer != consumer ||
 		r.PublicationId != d.PublicationId || r.Cycle != d.Cycle || r.DeliveryId != d.DeliveryId || len(r.AckToken) != 32 {
 		return nil, errors.New("invalid Whistle Pull response")
@@ -122,6 +148,48 @@ func (c *Client) Nack(ctx context.Context, receipt *Receipt, reason Reason) (*Na
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("receipt required"))
 	}
 	return call(ctx, c.token, c.service.Nack, &pb.NackRequest{Receipt: receipt, ReasonCode: reason})
+}
+
+// ExtendLease requests an absolute UTC Unix millisecond deadline on a live
+// Pull attempt. Continue using the same receipt and the returned deadline.
+func (c *Client) ExtendLease(ctx context.Context, receipt *Receipt, deadline int64) (*ExtendLeaseResponse, error) {
+	if receipt == nil || deadline <= 0 {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("receipt and positive deadline required"))
+	}
+	res, err := call(ctx, c.token, c.service.ExtendLease, &pb.ExtendLeaseRequest{Receipt: receipt, Deadline: deadline})
+	if err != nil {
+		return nil, err
+	}
+	if res.Deadline < deadline {
+		return nil, errors.New("invalid Whistle lease deadline")
+	}
+	return res, nil
+}
+
+// GetSubscription reads the shared flow limits, activity and control revision.
+func (c *Client) GetSubscription(ctx context.Context, subscription string) (*GetSubscriptionResponse, error) {
+	res, err := call(ctx, c.token, c.service.GetSubscription, &pb.GetSubscriptionRequest{Subscription: subscription})
+	if err != nil {
+		return nil, err
+	}
+	if res.Subscription != subscription {
+		return nil, errors.New("invalid Whistle Subscription response")
+	}
+	return res, nil
+}
+
+// SetPaused guards a pause or resume by the control revision. Retry a lost
+// response with the same operation ID and identical request.
+func (c *Client) SetPaused(ctx context.Context, req *SetPausedRequest) (*SetPausedResponse, error) {
+	res, err := call(ctx, c.token, c.service.SetPaused, req)
+	if err != nil {
+		return nil, err
+	}
+	if res.Subscription != req.Subscription || res.OperationId != req.OperationId || res.Paused != req.Paused ||
+		res.Revision == 0 || res.Revision-1 != req.ExpectedRevision {
+		return nil, errors.New("invalid Whistle pause receipt")
+	}
+	return res, nil
 }
 
 // GetProgress reads the settled prefix and physical cursor of one partition.

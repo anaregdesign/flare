@@ -30,12 +30,20 @@ type descriptor struct {
 	Origin            *pb.Origin
 	Groups            []string
 	Expired           map[string]bool
+
+	// Schedule records the admission or promotion disposition. After
+	// release each Subscription has its own lifecycle and retention.
+	NotBefore, TTL, ReleasedAt int64    `json:",omitempty"`
+	Schedule                   pb.State `json:",omitempty"`
+	CanceledAt, HistoryEnd     int64    `json:",omitempty"`
+	CanceledBy                 string   `json:",omitempty"`
 }
 
 var wire = proto.MarshalOptions{Deterministic: true}
 
 func validMessage(m *pb.Message) bool {
-	return sdk.ValidKeyspace(m.GetTopic()) && sdk.ValidKeyspace(m.GetId()) && len(m.Data) > 0 && len(m.Data) <= 256<<10 && proto.Size(m)-len(m.Data) <= 16<<10 && len(m.ProtoReflect().GetUnknown()) == 0
+	return sdk.ValidKeyspace(m.GetTopic()) && sdk.ValidKeyspace(m.GetId()) && m.NotBefore >= 0 && m.ExpiresAt >= 0 &&
+		len(m.Data) > 0 && len(m.Data) <= 256<<10 && proto.Size(m)-len(m.Data) <= 16<<10 && len(m.ProtoReflect().GetUnknown()) == 0
 }
 func enqueue(tx *transaction, topic, key string, envelope *pb.Delivery, buf []byte) error {
 	data, err := wire.MarshalAppend(buf, envelope)
@@ -48,10 +56,27 @@ func enqueue(tx *transaction, topic, key string, envelope *pb.Delivery, buf []by
 
 func (b *Broker) Publish(ctx context.Context, token string, req *pb.PublishRequest) (*pb.PublishResponse, error) {
 	m := req.GetMessage()
+	grant := b.auth(token)
+	if grant.reservedTick(m) {
+		return nil, ErrInvalid
+	}
+	return b.publish(ctx, grant, m)
+}
+
+func publicationKeys(topic, id string) (byte, string, string) {
+	n := hash(composite(topic, id))[0]
+	return n, "bucket/" + serial(uint64(n)), "dedup/" + component(topic) + "/" + component(id)
+}
+
+func (s *slot) response(topic, id string, duplicate bool) *pb.PublishResponse {
+	return &pb.PublishResponse{Topic: topic, Id: id, PublicationId: s.ID, AdmittedAt: s.Admitted, DedupExpiresAt: s.Expires, Duplicate: duplicate}
+}
+
+func (b *Broker) publish(ctx context.Context, grant access, m *pb.Message) (*pb.PublishResponse, error) {
 	if !validMessage(m) {
 		return nil, ErrInvalid
 	}
-	if b.auth(token).publisher != m.Topic {
+	if grant.publisher != m.Topic {
 		return nil, ErrDenied
 	}
 	// Reuse the digest input buffer for the envelope. The extra capacity
@@ -61,8 +86,7 @@ func (b *Broker) Publish(ctx context.Context, token string, req *pb.PublishReque
 		return nil, ErrInvalid
 	}
 	digest := hash(payload)
-	key := composite(m.Topic, m.Id)
-	n := hash(key)[0]
+	n, bucketKey, slotKey := publicationKeys(m.Topic, m.Id)
 	// All decisions in a bucket update its clock. Avoid racing our own
 	// writes, while retaining both KV guards for GC and other replicas.
 	gate := b.publishGate[n]
@@ -72,8 +96,6 @@ func (b *Broker) Publish(ctx context.Context, token string, req *pb.PublishReque
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	bucketKey := "bucket/" + serial(uint64(n))
-	slotKey := "dedup/" + component(m.Topic) + "/" + component(m.Id)
 	var result *pb.PublishResponse
 	var conflict bool
 	err = b.update(ctx, func(tx *transaction) error {
@@ -84,12 +106,22 @@ func (b *Broker) Publish(ctx context.Context, token string, req *pb.PublishReque
 		if clock == nil {
 			clock = &bucket{}
 		}
-		clock.Clock = max(clock.Clock, b.now())
 		prior, err := read[slot](tx, slotKey)
 		if err != nil {
 			return err
 		}
-		duplicate := prior != nil && prior.Expires > clock.Clock
+		now := max(clock.Clock, b.now())
+		duplicate := prior != nil && prior.Expires > now
+		// A live replay is still valid after cancellation or message expiry.
+		if !duplicate && m.ExpiresAt != 0 && m.ExpiresAt <= max(now, m.NotBefore) {
+			if prior != nil && clock.Clock < prior.Expires {
+				clock.Clock = now
+				tx.put(bucketKey, clock)
+			}
+			result = nil
+			return nil
+		}
+		clock.Clock = now
 		conflict = duplicate && !bytes.Equal(digest, prior.Digest)
 		if !duplicate {
 			if clock.Serial == math.MaxUint64 {
@@ -104,19 +136,35 @@ func (b *Broker) Publish(ctx context.Context, token string, req *pb.PublishReque
 			prior = &slot{id, digest, clock.Clock, end}
 			tx.put(slotKey, prior)
 			tx.put(dueKey("dedup-gc", end, id), expirySlot{slotKey, bucketKey, id})
-			tx.put(pk(id), descriptor{Topic: m.Topic, MessageID: m.Id, Admitted: clock.Clock, Expires: end, Digest: digest, Groups: b.topics[m.Topic], Expired: map[string]bool{}})
-			buf := payload[:0]
-			payload = nil // a retry must not mutate a previously submitted envelope
-			if err = enqueue(tx, m.Topic, pk(id), &pb.Delivery{Message: m, PublicationId: id}, buf); err != nil {
-				return err
+			d := descriptor{Topic: m.Topic, MessageID: m.Id, Admitted: clock.Clock, Expires: end, Digest: digest,
+				Groups: b.topics[m.Topic], Expired: map[string]bool{}, NotBefore: m.NotBefore, TTL: m.ExpiresAt}
+			if m.NotBefore > clock.Clock {
+				d.Schedule = pb.State_STATE_SCHEDULED
+				tx.write(stagedKey(id), payload)
+				tx.put(dueKey("schedule", m.NotBefore, id), id)
+			} else {
+				d.Schedule, d.ReleasedAt = pb.State_STATE_AWAITING_RELAY, clock.Clock
+				// A retry with a regressed clock can stage a scheduled
+				// message. Keep its encoded body immutable across attempts.
+				var buf []byte
+				if m.NotBefore == 0 {
+					buf, payload = payload[:0], nil
+				}
+				if err = enqueue(tx, m.Topic, pk(id), &pb.Delivery{Message: m, PublicationId: id}, buf); err != nil {
+					return err
+				}
 			}
+			tx.put(pk(id), d)
 		}
 		tx.put(bucketKey, clock)
-		result = &pb.PublishResponse{Topic: m.Topic, Id: m.Id, PublicationId: prior.ID, AdmittedAt: prior.Admitted, DedupExpiresAt: prior.Expires, Duplicate: duplicate}
+		result = prior.response(m.Topic, m.Id, duplicate)
 		return nil
 	})
 	if err != nil {
 		return nil, err
+	}
+	if result == nil {
+		return nil, ErrInvalid
 	}
 	if b.metrics != nil {
 		b.metrics.observePublication(m.Topic, result.Duplicate, conflict)
@@ -188,7 +236,9 @@ func (b *Broker) bind(ctx context.Context, s storage.Scope, f storage.Frame) (bo
 		if err != nil {
 			return err
 		}
-		if d == nil || d.Expired[s.Group] || d.Topic != r.topic || d.MessageID != msg.Id || !slices.Contains(d.Groups, s.Group) || !bytes.Equal(d.Digest, hash(body)) {
+		if d == nil || d.Schedule != pb.State_STATE_AWAITING_RELAY || d.ReleasedAt < max(d.Admitted, d.NotBefore) || d.TTL != msg.ExpiresAt || d.NotBefore != msg.NotBefore ||
+			d.Expired[s.Group] || d.Topic != r.topic || d.MessageID != msg.Id ||
+			!slices.Contains(d.Groups, s.Group) || !bytes.Equal(d.Digest, hash(body)) {
 			return errInvariant
 		}
 		var life *lifecycle
@@ -206,14 +256,14 @@ func (b *Broker) bind(ctx context.Context, s storage.Scope, f storage.Frame) (bo
 			} else if !proto.Equal(d.Origin, origin) {
 				return errInvariant
 			}
-			life = &lifecycle{ID: id, Group: s.Group, Origin: origin, Clock: d.Admitted, State: ready, Lane: normal}
+			life = &lifecycle{ID: id, Group: s.Group, Origin: origin, Clock: d.ReleasedAt, TTL: d.TTL, State: ready, Lane: normal}
 			tx.write(bodyKey(id, s.Group), body)
 		} else {
 			life, err = read[lifecycle](tx, rowKey(id, s.Group))
 			if err != nil {
 				return err
 			}
-			if life == nil || life.State != queued || f.Key != rowKey(id, s.Group) || envelope.Subscription != s.Group ||
+			if life == nil || life.TTL != d.TTL || life.State != queued || f.Key != rowKey(id, s.Group) || envelope.Subscription != s.Group ||
 				envelope.Cycle != life.Cycle || !proto.Equal(life.Origin, envelope.Origin) || bytes.Equal(f.ID, life.Transport) || bytes.Equal(f.ID, life.Origin.EventId) {
 				return errInvariant
 			}
@@ -227,6 +277,9 @@ func (b *Broker) bind(ctx context.Context, s storage.Scope, f storage.Frame) (bo
 		life.Clock = max(life.Clock, b.now())
 		if life.Lane == redrive {
 			life.append(tx, life.record(r))
+		}
+		if life.TTL != 0 {
+			tx.put(dueKey("ttl", life.TTL, ref(id, s.Group)), workRef{id, s.Group})
 		}
 		tx.put(laneKey(s), c)
 		tx.put(rowKey(id, s.Group), life)

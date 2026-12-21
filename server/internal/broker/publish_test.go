@@ -337,3 +337,27 @@ func TestLocalFanoutStillGuardsIndependentBindings(t *testing.T) {
 		})
 	}
 }
+
+func TestPublishConflictCanRestageAfterRollback(t *testing.T) {
+	f := newFixture(t)
+	req := message("clock-race")
+	req.Message.NotBefore = f.db.now
+	f.db.fail = storage.ErrConflict
+	// Initially due, then no longer due when the guarded write is retried.
+	now := f.db.now
+	f.b.now = func() int64 { observed := now; now--; return observed }
+	accepted, err := f.b.Publish(f.ctx, "publisher", req)
+	if err != nil || len(f.db.logs["jobs"]) != 0 {
+		t.Fatalf("restaging after conflict: %v", err)
+	}
+	raw, err := wire.Marshal(req.Message)
+	if err != nil || !bytes.Equal(f.db.rows[stagedKey(accepted.PublicationId)].Value, raw) {
+		t.Fatal("failed immediate attempt overwrote scheduled body")
+	}
+	f.restart()
+	f.b.sweep(f.ctx)
+	if len(f.db.logs["jobs"]) != 1 {
+		t.Fatal("scheduled publication was not released exactly once")
+	}
+	f.bind("mail", normal)
+}

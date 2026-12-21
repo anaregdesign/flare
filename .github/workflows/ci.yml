@@ -86,7 +86,7 @@ jobs:
             exit 1
           fi
           lake build
-          for module in Publication Dispatch Recovery Transport Whistle; do
+          for module in Publication Dispatch Recovery Transport Whistle Schedule DeliveryPolicy Flow Settlement; do
             lake env leanchecker "$module"
           done
 

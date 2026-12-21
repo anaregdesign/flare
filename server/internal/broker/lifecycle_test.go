@@ -243,10 +243,17 @@ func TestSettlementReadsAndSavedReplies(t *testing.T) {
 	first := f.pull("mail", normal)
 	observe := &afterRead{Store: f.db}
 	f.b.store = observe
-	retry := f.failPull(first)
-	if len(observe.keys) != 3 {
-		t.Fatalf("Nack should read only lifecycle, cursor and lease, got %v", observe.keys)
+	// The shared permit is released under a revision guard on every close.
+	checkReads := func(claim *pb.PullResponse) {
+		t.Helper()
+		want := []string{rowKey(id, "mail"), laneKey(f.b.routes["mail"].lane(normal, 1)),
+			flowKey("mail"), dueKey("lease", claim.Delivery.Deadline, ref(id, "mail"))}
+		if !slices.Equal(observe.keys, want) {
+			t.Fatalf("settlement reads = %v, want %v", observe.keys, want)
+		}
 	}
+	retry := f.failPull(first)
+	checkReads(first)
 	f.db.now = retry
 	next := f.pull("mail", normal)
 	// The previous decision remains readable while the next attempt is active.
@@ -257,9 +264,7 @@ func TestSettlementReadsAndSavedReplies(t *testing.T) {
 	observe.keys = nil
 	f.b.store = observe
 	got := f.ack(next.Receipt)
-	if len(observe.keys) != 3 || slices.Contains(observe.keys, bodyKey(id, "mail")) {
-		t.Fatalf("Ack should read only lifecycle, cursor and lease, got %v", observe.keys)
-	}
+	checkReads(next)
 	if _, exists := f.db.rows[bodyKey(id, "mail")]; exists {
 		t.Fatal("settled payload retained")
 	}

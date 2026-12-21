@@ -2,10 +2,14 @@ package config
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"os"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/anaregdesign/hitch/sdk"
+	"github.com/anaregdesign/whistle/server/internal/broker"
 	"github.com/anaregdesign/whistle/server/internal/hitchstore"
 )
 
@@ -105,6 +109,90 @@ func TestManifest(t *testing.T) {
 	}
 }
 
+func TestTickInterval(t *testing.T) {
+	list := settings(t)
+	for _, invalid := range []string{`null`, `1`, `true`, `""`, `"bad"`, `"0s"`, `"-1s"`, `"1.5s"`, `"24h1s"`} {
+		list[0].TickInterval = json.RawMessage(invalid)
+		if err := match(t, list, fixtureManifest(t)); err == nil {
+			t.Errorf("accepted tick_interval %s", invalid)
+		}
+	}
+	for raw, want := range map[string]time.Duration{"": 0, `"1s"`: time.Second, `"60s"`: time.Minute, `"24h"`: 24 * time.Hour} {
+		list[0].TickInterval = json.RawMessage(raw)
+		policy, err := manifest([]byte(encode(t, fixtureManifest(t))), "whistle", coordinatorName)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := routes(encode(t, list), policy.topics, coordinatorName, make(credentials))
+		if err != nil || len(got) != 1 || got[0].TickInterval != want {
+			t.Fatalf("tick_interval %q failed: %v", raw, err)
+		}
+	}
+}
+
+func TestSubscriptionPolicy(t *testing.T) {
+	manifestJSON := []byte(encode(t, fixtureManifest(t)))
+	list := settings(t)
+	load := func(raw string) ([]broker.Topic, error) {
+		t.Helper()
+		policy, err := manifest(manifestJSON, "whistle", coordinatorName)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return routes(raw, policy.topics, coordinatorName, make(credentials))
+	}
+	defaults, err := load(encode(t, list))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sub := range defaults[0].Subscriptions {
+		if sub.Retry != broker.DefaultRetryPolicy() || sub.MinInterval != 0 || sub.MaxInFlight != 0 ||
+			sub.Push != nil && sub.PushTimeout != 10*time.Second || sub.Push == nil && sub.PushTimeout != 0 {
+			t.Fatal("incorrect delivery defaults")
+		}
+	}
+	pull, push := &list[0].Subscriptions[0], &list[0].Subscriptions[1]
+	pull.Retry = retryConfig{MaxAttempts: new(uint32(1))}
+	pull.MinInterval = new("1ms")
+	push.MaxInFlight, push.MinInterval, push.Push.Timeout = 512, new("24h"), new("1.001s")
+	push.Retry = retryConfig{MaxAttempts: new(uint32(32)), InitialBackoff: new("1ms"), MaxBackoff: new("24h"), Multiplier: new(uint32(16)), Jitter: true}
+	topics, err := load(encode(t, list))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := topics[0].Subscriptions
+	want := broker.DefaultRetryPolicy()
+	want.MaxAttempts = 1
+	if got[0].Retry != want || got[0].MinInterval != time.Millisecond {
+		t.Fatal("partial policy lost defaults")
+	}
+	want = broker.RetryPolicy{MaxAttempts: 32, InitialBackoff: time.Millisecond, MaxBackoff: 24 * time.Hour, Multiplier: 16, Jitter: true}
+	if got[1].Retry != want || got[1].MinInterval != 24*time.Hour || got[1].MaxInFlight != 512 || got[1].PushTimeout != 1001*time.Millisecond {
+		t.Fatal("custom policy changed")
+	}
+	raw := encode(t, settings(t))
+	for _, field := range []string{
+		`"max_in_flight":513`, `"max_in_flight":-1`, `"max_in_flight":null`,
+		`"min_interval":"0s"`, `"min_interval":""`, `"min_interval":"1.1ms"`, `"min_interval":"25h"`, `"min_interval":null`,
+		`"retry":null`, `"retry":{"max_attempts":null}`, `"retry":{"max_attempts":0}`, `"retry":{"max_attempts":33}`,
+		`"retry":{"initial_backoff":"9s"}`, `"retry":{"initial_backoff":"0s"}`, `"retry":{"initial_backoff":"1.5ms"}`,
+		`"retry":{"max_backoff":"0s"}`, `"retry":{"max_backoff":"25h"}`, `"retry":{"initial_backoff":null}`,
+		`"retry":{"multiplier":0}`, `"retry":{"multiplier":17}`, `"retry":{"multiplier":1.2}`,
+		`"retry":{"jitter":0}`, `"retry":{"jitter":null}`, `"retry":{"jitter":true,"jitter":false}`, `"retry":{"extra":true}`,
+	} {
+		route := strings.Replace(raw, `"name":"pull"`, `"name":"pull",`+field, 1)
+		if _, err := load(route); err == nil {
+			t.Errorf("accepted %s", field)
+		}
+	}
+	for _, value := range []string{`null`, `""`, `"999ms"`, `"1.0001s"`, `"20.001s"`} {
+		route := strings.Replace(raw, `"push":{`, `"push":{"timeout":`+value+",", 1)
+		if _, err := load(route); err == nil {
+			t.Errorf("accepted timeout %s", value)
+		}
+	}
+}
+
 func TestRoutes(t *testing.T) {
 	p := fixtureManifest(t)
 	for name, mutate := range map[string]func([]subscription){
@@ -119,8 +207,8 @@ func TestRoutes(t *testing.T) {
 		"invalid operator":       func(s []subscription) { s[0].Operators[0].Name = "bad name" },
 		"reused credential":      func(s []subscription) { s[1].Push.TokenFile = s[0].PullTokenFile },
 		"history alias":          func(s []subscription) { s[0].HistoryTokenFile = s[0].Operators[0].TokenFile },
-		"unknown Push timeout":   func(s []subscription) { s[1].Push.Timeout = "bad" },
-		"excessive Push timeout": func(s []subscription) { s[1].Push.Timeout = "21s" },
+		"unknown Push timeout":   func(s []subscription) { s[1].Push.Timeout = new("bad") },
+		"excessive Push timeout": func(s []subscription) { s[1].Push.Timeout = new("21s") },
 		"insecure Push":          func(s []subscription) { s[1].Push.Endpoint = "http://example.org" },
 	} {
 		t.Run(name, func(t *testing.T) {

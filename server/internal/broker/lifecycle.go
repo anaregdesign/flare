@@ -50,18 +50,18 @@ func payload(tx *transaction, id, group string) (*pb.Message, error) {
 }
 
 type lifecycle struct {
-	ID, Group                               string
-	Origin                                  *pb.Origin
-	Lane                                    pb.Lane
-	Partition                               uint32
-	Transport                               []byte
-	Offset, Cycle, Revision                 uint64
-	State                                   pb.State
-	Attempt                                 uint32
-	Delivery, Dead                          string
-	Clock, Reserved, Deadline, Due, Expires int64
-	Owner, Verifier                         []byte
-	BodyRevision                            []byte `json:",omitempty"`
+	ID, Group                                    string
+	Origin                                       *pb.Origin
+	Lane                                         pb.Lane
+	Partition                                    uint32
+	Transport                                    []byte
+	Offset, Cycle, Revision                      uint64
+	State                                        pb.State
+	Attempt                                      uint32
+	Delivery, Dead                               string
+	Clock, Reserved, Deadline, Due, Expires, TTL int64
+	Owner, Verifier                              []byte
+	BodyRevision                                 []byte `json:",omitempty"`
 }
 
 func (x *lifecycle) record(r route) *pb.HistoryRecord {
@@ -104,6 +104,7 @@ type reservation struct {
 	delivery *pb.Delivery
 	receipt  *pb.Receipt
 	nonce    []byte
+	reserved int64
 }
 
 // Caller-specific evidence is deliberately separate from delivery_id. Two
@@ -115,9 +116,10 @@ func (b *Broker) reserve(ctx context.Context, r route, l pb.Lane, p uint32, cons
 	token := randomBytes()
 	var deliveryID string
 	var claim *reservation
+	var elapsed bool
 	var retryWait time.Duration
 	err := b.update(ctx, func(tx *transaction) error {
-		claim, retryWait = nil, 0
+		claim, retryWait, elapsed = nil, 0, false
 		c, err := cursorFor(tx, scope)
 		if err != nil || c.ID == "" {
 			return err
@@ -133,7 +135,14 @@ func (b *Broker) reserve(ctx context.Context, r route, l pb.Lane, p uint32, cons
 			return storage.ErrConflict
 		}
 		now := max(b.now(), x.Clock)
-		if x.State == active || x.Due > now {
+		if x.State == active {
+			return nil
+		}
+		if x.elapsed(now) {
+			elapsed = true
+			return x.expireIdle(tx, r, c, now)
+		}
+		if x.Due > now {
 			if x.State == waiting {
 				// Recheck long delays in case clocks move or a different
 				// replica advances the cursor. Bound before conversion.
@@ -142,15 +151,23 @@ func (b *Broker) reserve(ctx context.Context, r route, l pb.Lane, p uint32, cons
 			}
 			return nil
 		}
-		if (x.State != ready && x.State != waiting) || x.Attempt >= 5 {
+		if (x.State != ready && x.State != waiting) || x.Attempt >= r.policy.MaxAttempts {
 			return errInvariant
+		}
+		now, retryWait, err = reserveFlow(tx, r, now, x.TTL)
+		if err != nil || now == 0 {
+			return err
+		}
+		if x.elapsed(now) {
+			elapsed = true
+			return x.expireIdle(tx, r, c, now)
 		}
 		msg, err := payload(tx, x.ID, x.Group)
 		if err != nil {
 			return err
 		}
 		x.BodyRevision = tx.change.Expected[bodyKey(x.ID, x.Group)]
-		end, err := deadline(now, lease)
+		end, err := x.capped(now, lease)
 		if err != nil {
 			return err
 		}
@@ -170,9 +187,12 @@ func (b *Broker) reserve(ctx context.Context, r route, l pb.Lane, p uint32, cons
 		x.append(tx, x.record(r))
 		tx.put(rowKey(x.ID, x.Group), x)
 		tx.put(dueKey("lease", end, key), workRef{x.ID, x.Group})
-		claim = &reservation{&pb.Delivery{Message: msg, PublicationId: x.ID, Origin: x.Origin, Subscription: x.Group, Lane: l, Partition: p, TransportEventId: x.Transport, Offset: x.Offset, Cycle: x.Cycle, Attempt: x.Attempt, DeliveryId: x.Delivery, Deadline: end}, rec, nonce}
+		claim = &reservation{&pb.Delivery{Message: msg, PublicationId: x.ID, Origin: x.Origin, Subscription: x.Group, Lane: l, Partition: p, TransportEventId: x.Transport, Offset: x.Offset, Cycle: x.Cycle, Attempt: x.Attempt, DeliveryId: x.Delivery, Deadline: end}, rec, nonce, now}
 		return nil
 	})
+	if elapsed && err == nil {
+		b.notifyElapsed(r, l, p)
+	}
 	if claim == nil || err != nil && !errors.Is(err, storage.ErrUnknown) {
 		return nil, retryWait, err
 	}
@@ -256,11 +276,12 @@ func (b *Broker) waitPull(ctx context.Context, notify <-chan struct{}, delay tim
 }
 
 type outcome struct {
-	receipt *pb.Receipt
-	nonce   []byte
-	reason  pb.Reason
-	status  uint32
-	expiry  bool
+	receipt  *pb.Receipt
+	nonce    []byte
+	reason   pb.Reason
+	status   uint32
+	expiry   int64 // Indexed deadline, zero for a client outcome.
+	observed int64 // Lower bound from the sender or expiry check.
 }
 
 type savedDecision struct {
@@ -268,17 +289,24 @@ type savedDecision struct {
 	Result *pb.HistoryRecord
 }
 
-func (b *Broker) settlePull(ctx context.Context, token string, receipt *pb.Receipt, reason pb.Reason) (*pb.HistoryRecord, error) {
+func (b *Broker) pullOwner(token string, receipt *pb.Receipt) (route, error) {
 	if receipt == nil || len(receipt.AckToken) != 32 || !validID(receipt.PublicationId) || !validID(receipt.DeliveryId) || !sdk.ValidKeyspace(receipt.Consumer) {
-		return nil, ErrInvalid
+		return route{}, ErrInvalid
 	}
 	a := b.auth(token)
 	r, ok := b.routes[receipt.Subscription]
 	if !ok || !a.consume || a.group != r.group || r.push != nil {
-		return nil, ErrDenied
+		return route{}, ErrDenied
 	}
 	if r.check(receipt.Lane, receipt.Partition) != nil {
-		return nil, ErrInvalid
+		return route{}, ErrInvalid
+	}
+	return r, nil
+}
+func (b *Broker) settlePull(ctx context.Context, token string, receipt *pb.Receipt, reason pb.Reason) (*pb.HistoryRecord, error) {
+	r, err := b.pullOwner(token, receipt)
+	if err != nil {
+		return nil, err
 	}
 	return b.settle(ctx, r, outcome{receipt: receipt, reason: reason})
 }
@@ -317,7 +345,7 @@ func (b *Broker) settle(ctx context.Context, r route, o outcome) (*pb.HistoryRec
 		if x == nil {
 			return ErrMissing
 		}
-		now := max(x.Clock, b.now())
+		now := max(x.Clock, b.now(), o.observed)
 		if x.Expires != 0 && x.Expires <= now {
 			return errExpired
 		}
@@ -327,7 +355,7 @@ func (b *Broker) settle(ctx context.Context, r route, o outcome) (*pb.HistoryRec
 		// read of the lifecycle and authentication of the saved decision.
 		// At the deadline we might return stale without an Apply. Look for
 		// a winner that committed between the lifecycle read and that check.
-		if r.push == nil && !o.expiry && (!current || now >= x.Deadline) {
+		if r.push == nil && o.expiry == 0 && (!current || now >= x.Deadline) {
 			previous, err := read[savedDecision](tx, saved)
 			if err != nil {
 				return err
@@ -343,40 +371,45 @@ func (b *Broker) settle(ctx context.Context, r route, o outcome) (*pb.HistoryRec
 		if !current {
 			return ErrStale
 		}
-		if o.expiry {
-			if now < x.Deadline {
+		if o.expiry != 0 {
+			if o.expiry != x.Deadline || now < x.Deadline {
 				return ErrStale
 			}
 		} else {
-			if now >= x.Deadline {
-				return ErrStale
-			}
 			if r.push == nil && subtle.ConstantTimeCompare(x.Verifier, proof) != 1 {
 				return ErrStale
 			}
 			if r.push != nil && subtle.ConstantTimeCompare(x.Owner, hash(o.nonce)) != 1 {
 				return ErrStale
 			}
+			if now >= x.Deadline {
+				x.noteExpiry(tx, now)
+				return nil
+			}
 		}
-		scope := r.lane(x.Lane, x.Partition)
-		c, err := cursorFor(tx, scope)
+		c, err := x.head(tx, r)
 		if err != nil {
 			return err
 		}
-		if c.ID != id || c.Next != x.Offset || !bytes.Equal(c.Transport, x.Transport) {
-			return storage.ErrConflict
+		if err = releaseFlow(tx, r); err != nil {
+			return err
 		}
 		x.Clock = now
 		tx.remove(dueKey("lease", x.Deadline, ref(id, r.group)))
 		x.Owner = nil
 		x.Verifier = nil
 		switch {
+		case x.elapsed(now):
+			x.State = ttlExpired
+			if err = x.finish(tx); err != nil {
+				return err
+			}
 		case o.reason == pb.Reason_REASON_UNSPECIFIED:
 			x.State = acknowledged
 			if err = x.finish(tx); err != nil {
 				return err
 			}
-		case x.Attempt == 5:
+		case x.Attempt == r.policy.MaxAttempts:
 			x.State = held
 			x.Dead = deadID(id, r.group, x.Cycle)
 			dl := &pb.DeadLetter{DeadLetterId: x.Dead, PublicationId: id, Subscription: r.group, Cycle: x.Cycle, Origin: x.Origin, DeliveryId: x.Delivery, FailedAt: now, ReasonCode: o.reason, Revision: x.Revision + 1, State: held}
@@ -384,7 +417,7 @@ func (b *Broker) settle(ctx context.Context, r route, o outcome) (*pb.HistoryRec
 			tx.put(historyPrefix(id, r.group)+"dead/"+serial(x.Cycle), dl)
 		default:
 			x.State = waiting
-			x.Due, err = deadline(now, 1000<<(x.Attempt-1))
+			x.Due, err = x.capped(now, r.policy.delay(x.Attempt))
 			if err != nil {
 				return err
 			}
@@ -392,15 +425,17 @@ func (b *Broker) settle(ctx context.Context, r route, o outcome) (*pb.HistoryRec
 		}
 		x.BodyRevision = nil
 		if x.State != waiting {
-			c.Next++
-			c.ID = ""
-			c.Transport = nil
-			tx.put(laneKey(scope), c)
+			if err = x.advance(tx, r, c); err != nil {
+				return err
+			}
 		}
 		h := x.record(r)
 		h.ReasonCode, h.HttpStatus, h.FinishedAt, h.SettledNext = o.reason, o.status, now, c.Next
+		if x.State == ttlExpired {
+			h.ReasonCode = pb.Reason_REASON_TTL_EXPIRED
+		}
 		x.append(tx, h)
-		if r.push == nil && !o.expiry {
+		if r.push == nil && o.expiry == 0 {
 			tx.put(saved, savedDecision{proof, h})
 		}
 		tx.put(key, x)
@@ -413,9 +448,12 @@ func (b *Broker) settle(ctx context.Context, r route, o outcome) (*pb.HistoryRec
 	if err != nil {
 		return nil, err
 	}
+	if result == nil {
+		return nil, ErrStale
+	}
 	b.signal(r.lane(rec.Lane, rec.Partition))
 	if b.metrics != nil && !replay {
-		b.metrics.settlements.WithLabelValues(r.group, laneLabel(rec.Lane), result.Outcome.String(), o.reason.String()).Inc()
+		b.metrics.settlements.WithLabelValues(r.group, laneLabel(rec.Lane), result.Outcome.String(), result.ReasonCode.String()).Inc()
 	}
 	return result, nil
 }

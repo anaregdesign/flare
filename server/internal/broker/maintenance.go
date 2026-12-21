@@ -18,7 +18,7 @@ type expirySlot struct{ SlotKey, BucketKey, ID string }
 // Each maintenance pass uses bounded work. Logical deadlines are enforced on
 // reads too. No correctness condition depends on when the sweeper runs.
 func (b *Broker) sweep(ctx context.Context) {
-	for _, prefix := range []string{"lease", "retry", "dedup-gc", "history-gc", "purge"} {
+	for _, prefix := range []string{"lease", "ttl", "retry", "schedule", "schedule-gc", "dedup-gc", "history-gc", "purge"} {
 		if ctx.Err() != nil {
 			return
 		}
@@ -89,9 +89,20 @@ func (b *Broker) maintain(ctx context.Context, prefix string, row storage.Record
 			return nil
 		})
 	}
+	if prefix == "schedule" || prefix == "schedule-gc" {
+		var id string
+		if json.Unmarshal(row.Value, &id) != nil || !validID(id) {
+			return errInvariant
+		}
+		_, err := b.publication(ctx, id, access{}, sweepSchedule)
+		return err
+	}
 	var job workRef
 	if json.Unmarshal(row.Value, &job) != nil {
 		return errInvariant
+	}
+	if prefix == "ttl" {
+		return b.expireHead(ctx, job)
 	}
 	if prefix == "history-gc" {
 		return b.expire(ctx, job.ID, job.Group)
@@ -130,10 +141,11 @@ func (b *Broker) maintain(ctx context.Context, prefix string, row storage.Record
 		}
 		return nil
 	}
-	if x.State != active || x.Deadline > b.now() || row.Key != dueKey("lease", x.Deadline, ref(job.ID, job.Group)) {
+	observed := max(b.now(), x.Clock)
+	if x.State != active || x.Deadline > observed || row.Key != dueKey("lease", x.Deadline, ref(job.ID, job.Group)) {
 		return nil
 	}
-	_, err = b.settle(ctx, r, outcome{expiry: true, reason: pb.Reason_REASON_LEASE_EXPIRED, receipt: &pb.Receipt{Subscription: x.Group, PublicationId: x.ID, Lane: x.Lane, Partition: x.Partition, Cycle: x.Cycle, DeliveryId: x.Delivery}})
+	_, err = b.settle(ctx, r, outcome{expiry: x.Deadline, observed: observed, reason: pb.Reason_REASON_LEASE_EXPIRED, receipt: &pb.Receipt{Subscription: x.Group, PublicationId: x.ID, Lane: x.Lane, Partition: x.Partition, Cycle: x.Cycle, DeliveryId: x.Delivery}})
 	return err
 }
 
@@ -145,7 +157,7 @@ func (b *Broker) expire(ctx context.Context, id, group string) error {
 		if err != nil || x == nil {
 			return err
 		}
-		if x.Expires == 0 || x.Expires > max(x.Clock, b.now()) || (x.State != acknowledged && x.State != discarded) {
+		if x.Expires == 0 || x.Expires > max(x.Clock, b.now()) || (x.State != acknowledged && x.State != discarded && x.State != ttlExpired) {
 			return ErrStale
 		}
 		d, err := read[descriptor](tx, pk(id))

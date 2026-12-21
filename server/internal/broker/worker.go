@@ -22,6 +22,11 @@ func (b *Broker) signal(s storage.Scope) {
 
 func (b *Broker) Run(ctx context.Context) {
 	var workers sync.WaitGroup
+	for _, grant := range b.grants {
+		if grant.tickInterval > 0 {
+			workers.Go(func() { b.runTicks(ctx, grant) })
+		}
+	}
 	if b.metrics != nil {
 		workers.Go(func() { b.sampleQueues(ctx) })
 	}
@@ -137,20 +142,28 @@ func (b *Broker) process(ctx context.Context, s storage.Scope, owner string) err
 }
 
 func (b *Broker) send(ctx context.Context, r route, res *reservation) (*pb.HistoryRecord, error) {
+	start := max(b.now(), res.reserved)
+	if start >= res.delivery.Deadline {
+		return nil, ErrStale
+	}
+	budget := min(r.pushTimeout.Milliseconds(), res.delivery.Deadline-start)
+	res.delivery.PushDeadline = start + budget
 	body, err := (protojson.MarshalOptions{EmitDefaultValues: true}).Marshal(res.delivery)
 	if err != nil || len(body) > 512<<10 {
 		return nil, errInvariant
 	}
-	remaining := res.delivery.Deadline - b.now()
+	remaining := res.delivery.PushDeadline - max(start, b.now())
 	if remaining <= 0 {
 		return nil, ErrStale
 	}
 	sendCtx, cancel := context.WithTimeout(ctx, time.Duration(remaining)*time.Millisecond)
 	started := time.Now()
 	status, sendErr := r.push.Send(sendCtx, body)
+	observed := max(start, b.now())
+	late := observed >= res.delivery.PushDeadline || sendCtx.Err() != nil
 	cancel()
-	o := outcome{receipt: res.receipt, nonce: res.nonce, status: uint32(status)}
-	if status == 0 || sendErr != nil && status >= 200 && status < 300 {
+	o := outcome{receipt: res.receipt, nonce: res.nonce, status: uint32(status), observed: observed}
+	if late || status == 0 || sendErr != nil && status >= 200 && status < 300 {
 		o.reason = pb.Reason_REASON_TRANSPORT_UNKNOWN
 	} else if status < 200 || status >= 300 {
 		o.reason = pb.Reason_REASON_HTTP_REJECTED

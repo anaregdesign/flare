@@ -5,12 +5,22 @@ package whistle.v1;
 // WhistleService operates on Topics and subscriptions provisioned by the operator.
 service WhistleService {
   // Publish durably accepts a message or recognizes a retry of the same bytes.
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc Publish(PublishRequest) returns (PublishResponse);
+  // LookupPublish returns the same receipt as an identical Publish replay.
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  rpc LookupPublish(LookupPublishRequest) returns (PublishResponse);
+  rpc CancelScheduled(CancelScheduledRequest) returns (CancelScheduledResponse);
   // Pull waits for one message on a single subscription partition.
   rpc Pull(PullRequest) returns (PullResponse);
   // Confirm a live Pull reservation after durable processing.
   rpc Ack(AckRequest) returns (AckResponse);
   rpc Nack(NackRequest) returns (NackResponse);
+  // ExtendLease uses an absolute UTC Unix millisecond deadline.
+  rpc ExtendLease(ExtendLeaseRequest) returns (ExtendLeaseResponse);
+  rpc GetSubscription(GetSubscriptionRequest) returns (GetSubscriptionResponse);
+  rpc SetPaused(SetPausedRequest) returns (SetPausedResponse);
   rpc GetProgress(GetProgressRequest) returns (GetProgressResponse);
   rpc GetEvent(GetEventRequest) returns (GetEventResponse);
   rpc ListDeliveryHistory(ListDeliveryHistoryRequest) returns (ListDeliveryHistoryResponse);
@@ -45,6 +55,7 @@ enum Reason {
   REASON_DUPLICATE = 9;
   REASON_OBSOLETE = 10;
   REASON_UNPROCESSABLE = 11;
+  REASON_TTL_EXPIRED = 12;
 }
 
 enum State {
@@ -57,7 +68,11 @@ enum State {
   STATE_DEAD_LETTERED = 6;
   STATE_REDRIVE_QUEUED = 7;
   STATE_DISCARDED = 8;
+  // History retention ended for this Subscription.
   STATE_EXPIRED = 9;
+  STATE_SCHEDULED = 10;
+  STATE_CANCELED = 11;
+  STATE_TTL_EXPIRED = 12;
 }
 
 message Message {
@@ -74,6 +89,9 @@ message Message {
   string causation_id = 8;
   string traceparent = 9;
   map<string, string> attributes = 10;
+  // Inclusive release time and exclusive expiry. Zero omits either bound.
+  int64 not_before = 11;
+  int64 expires_at = 12;
 }
 
 message PublishRequest {
@@ -88,6 +106,22 @@ message PublishResponse {
   string publication_id = 4;
   int64 admitted_at = 5;
   int64 dedup_expires_at = 6;
+}
+
+message LookupPublishRequest {
+  string topic = 1;
+  string id = 2;
+}
+
+message CancelScheduledRequest {
+  string publication_id = 1;
+}
+
+message CancelScheduledResponse {
+  string publication_id = 1;
+  State state = 2;
+  int64 canceled_at = 3;
+  string actor = 4;
 }
 
 message Origin {
@@ -112,6 +146,8 @@ message Delivery {
   uint32 attempt = 10;
   string delivery_id = 11;
   int64 deadline = 12;
+  // HTTP response deadline, at most the lease deadline. Zero for Pull.
+  int64 push_deadline = 13;
 }
 
 message PullRequest {
@@ -154,6 +190,45 @@ message NackResponse {
   uint64 settled_next = 2;
   int64 retry_at = 3;
   string dead_letter_id = 4;
+}
+
+message ExtendLeaseRequest {
+  Receipt receipt = 1;
+  int64 deadline = 2;
+}
+
+message ExtendLeaseResponse {
+  int64 deadline = 1;
+}
+
+message GetSubscriptionRequest {
+  string subscription = 1;
+}
+
+message GetSubscriptionResponse {
+  string subscription = 1;
+  bool paused = 2;
+  uint64 revision = 3;
+  uint32 max_in_flight = 4;
+  int64 min_interval_millis = 5;
+  uint32 in_flight = 6;
+  int64 next_allowed_at = 7;
+}
+
+message SetPausedRequest {
+  string subscription = 1;
+  bool paused = 2;
+  uint64 expected_revision = 3;
+  string operation_id = 4;
+}
+
+message SetPausedResponse {
+  string subscription = 1;
+  bool paused = 2;
+  uint64 revision = 3;
+  string actor = 4;
+  string operation_id = 5;
+  int64 recorded_at = 6;
 }
 
 message GetProgressRequest {
@@ -204,6 +279,10 @@ message GetEventResponse {
   int64 dedup_expires_at = 5;
   Origin origin = 6;
   repeated SubscriptionStatus subscriptions = 7;
+  int64 not_before = 8;
+  int64 expires_at = 9;
+  int64 canceled_at = 10;
+  string canceled_by = 11;
 }
 
 message HistoryRecord {
@@ -231,6 +310,7 @@ message HistoryRecord {
   string actor = 22;
   int64 recorded_at = 23;
   uint64 settled_next = 24;
+  bool lease_extended = 25;
 }
 
 message ListDeliveryHistoryRequest {

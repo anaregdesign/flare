@@ -107,6 +107,7 @@ func (b *Broker) operate(ctx context.Context, token string, req operation) (*pb.
 	var result *pb.HistoryRecord
 	var replay bool
 	err = b.update(ctx, func(tx *transaction) error {
+		result = nil
 		x, err := read[lifecycle](tx, rowKey(e.id, e.group))
 		if err != nil {
 			return err
@@ -143,6 +144,14 @@ func (b *Broker) operate(ctx context.Context, token string, req operation) (*pb.
 		if x.State != held || x.Revision != req.revision || x.Dead != req.dead || x.Cycle != e.cycle || dl.State != held {
 			return ErrStale
 		}
+		if req.action == queued && x.elapsed(now) {
+			// Persist the first observation even when the clock subsequently rolls back.
+			if x.Clock < x.TTL {
+				x.Clock = now
+				tx.put(rowKey(e.id, e.group), x)
+			}
+			return nil
+		}
 		tx.remove(deadKey(dl))
 		x.Clock = now
 		result, replay = x.record(r), false
@@ -174,6 +183,9 @@ func (b *Broker) operate(ctx context.Context, token string, req operation) (*pb.
 	})
 	if errors.Is(err, errExpired) {
 		return nil, b.expire(ctx, e.id, e.group)
+	}
+	if err == nil && result == nil {
+		return nil, ErrStale
 	}
 	if b.metrics != nil && err == nil && !replay {
 		b.metrics.actions.WithLabelValues(r.group, req.action.String()).Inc()

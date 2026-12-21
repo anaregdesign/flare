@@ -11,10 +11,18 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+func pushDelivery() *sdk.Delivery {
+	d := delivery()
+	d.PushDeadline = 11000
+	return d
+}
+
 func TestDecodePush(t *testing.T) {
 	for _, lane := range []sdk.Lane{sdk.LaneNormal, sdk.LaneRedrive} {
-		d := delivery()
+		d := pushDelivery()
 		d.Lane = lane
+		d.Attempt = 32
+		d.Message.NotBefore, d.Message.ExpiresAt = 100, d.Deadline
 		if lane == sdk.LaneRedrive {
 			d.Partition, d.Cycle, d.TransportEventId[0] = 0, 1, 2
 		}
@@ -42,11 +50,16 @@ func TestRejectInvalidPush(t *testing.T) {
 		func(d *sdk.Delivery) { d.Origin.Offset++ },
 		func(d *sdk.Delivery) { d.DeliveryId = "" },
 		func(d *sdk.Delivery) { d.PublicationId = strings.Repeat("s", 257) },
-		func(d *sdk.Delivery) { d.Attempt = 6 },
+		func(d *sdk.Delivery) { d.Attempt = 33 },
+		func(d *sdk.Delivery) { d.Message.NotBefore = -1 },
+		func(d *sdk.Delivery) { d.Message.NotBefore = d.PushDeadline },
+		func(d *sdk.Delivery) { d.Message.ExpiresAt = d.Deadline - 1 },
+		func(d *sdk.Delivery) { d.PushDeadline = 0 },
+		func(d *sdk.Delivery) { d.PushDeadline = d.Deadline + 1 },
 		func(d *sdk.Delivery) { d.Lane = sdk.LaneRedrive },
 		func(d *sdk.Delivery) { d.Lane = 0 },
 	} {
-		d := delivery()
+		d := pushDelivery()
 		edit(d)
 		body, err := protojson.Marshal(d)
 		if err != nil {
@@ -56,7 +69,7 @@ func TestRejectInvalidPush(t *testing.T) {
 			t.Error("accepted malformed delivery")
 		}
 	}
-	raw, err := protojson.Marshal(delivery())
+	raw, err := protojson.Marshal(pushDelivery())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -12,7 +12,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 
 	"cloud.google.com/go/auth"
 	"cloud.google.com/go/auth/credentials/idtoken"
@@ -21,7 +20,6 @@ import (
 // Sender is bound to a single destination and can be shared across workers.
 type Sender struct {
 	endpoint string
-	timeout  time.Duration
 	bearer   string
 	identity *auth.Credentials
 	client   http.Client
@@ -31,10 +29,7 @@ var bearerToken = regexp.MustCompile(`^[A-Za-z0-9._~+/-]+=*$`)
 
 // New configures HTTPS with a Google ID token audience or a static bearer.
 // Plain HTTP is restricted to literal loopback addresses for development.
-func New(endpoint, audience, bearer string, timeout time.Duration) (*Sender, error) {
-	if timeout < time.Second || timeout > 20*time.Second {
-		return nil, errors.New("push timeout must be between 1s and 20s")
-	}
+func New(endpoint, audience, bearer string) (*Sender, error) {
 	u, err := url.Parse(endpoint)
 	if err != nil || u.Hostname() == "" || u.User != nil || strings.ContainsAny(endpoint, "#\\ \t\n\r") || strings.HasSuffix(u.Host, ":") {
 		return nil, errors.New("invalid push endpoint")
@@ -57,7 +52,7 @@ func New(endpoint, audience, bearer string, timeout time.Duration) (*Sender, err
 	if bearer != "" && !bearerToken.MatchString(bearer) {
 		return nil, errors.New("invalid push bearer token")
 	}
-	s := &Sender{endpoint: endpoint, timeout: timeout, bearer: bearer}
+	s := &Sender{endpoint: endpoint, bearer: bearer}
 	// Never forward the payload or credentials to a redirect target.
 	s.client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	if audience != "" {
@@ -79,8 +74,10 @@ func New(endpoint, audience, bearer string, timeout time.Duration) (*Sender, err
 // The caller owns retries and acknowledgment. Errors omit URLs, credentials,
 // response text and payloads because they can contain secrets.
 func (s *Sender) Send(ctx context.Context, body []byte) (int, error) {
-	ctx, cancel := context.WithTimeout(ctx, s.timeout)
-	defer cancel()
+	// The broker owns the dispatch budget, including ID token acquisition.
+	if _, ok := ctx.Deadline(); !ok {
+		return 0, errors.New("missing Push deadline")
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.endpoint, bytes.NewReader(body))
 	if err != nil {
 		return 0, errors.New("invalid push request")

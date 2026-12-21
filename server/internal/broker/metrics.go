@@ -16,7 +16,7 @@ type brokerMetrics struct {
 	pullWaits, pullWaitSeconds                       prometheus.Counter
 	pullResponses                                    *prometheus.CounterVec
 	publications, reservations, settlements, actions *prometheus.CounterVec
-	workerRetries, maintenanceFailures               *prometheus.CounterVec
+	workerRetries, maintenanceFailures, tickFailures *prometheus.CounterVec
 	pushDuration                                     *prometheus.HistogramVec
 	backlog, cleanupLag, oldestAge, queueSample      *prometheus.GaugeVec
 	oldestDead, deadSample, oldestDue                *prometheus.GaugeVec
@@ -46,6 +46,7 @@ func (b *Broker) EnableMetrics(reg prometheus.Registerer) {
 		settlements:         counter("delivery_settlements_total", "Confirmed attempt closures excluding saved responses.", "subscription", "lane", "outcome", "reason"),
 		actions:             counter("operator_actions_total", "Confirmed DLQ actions excluding saved responses.", "subscription", "action"),
 		workerRetries:       counter("worker_retries_total", "Transport worker failures entering backoff.", scope...),
+		tickFailures:        counter("tick_publish_failures_total", "Periodic publications without a confirmed result.", "topic"),
 		maintenanceFailures: counter("maintenance_failures_total", "Failed maintenance scans and delayed work items.", "index"),
 		pushDuration: f.NewHistogramVec(prometheus.HistogramOpts{
 			Name: "whistle_push_duration_seconds", Help: "Time in the HTTP Push sender, including credential acquisition.",

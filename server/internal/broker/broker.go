@@ -40,6 +40,7 @@ const (
 	queued       = pb.State_STATE_REDRIVE_QUEUED
 	discarded    = pb.State_STATE_DISCARDED
 	expired      = pb.State_STATE_EXPIRED
+	ttlExpired   = pb.State_STATE_TTL_EXPIRED
 	window       = int64(7 * 24 * time.Hour / time.Millisecond)
 	retention    = int64(30 * 24 * time.Hour / time.Millisecond)
 	lease        = int64(30 * time.Second / time.Millisecond)
@@ -54,9 +55,13 @@ type Operator struct {
 }
 type Topic struct {
 	Name, PublishToken string
+	TickInterval       time.Duration
 	Subscriptions      []Subscription
 }
 type Subscription struct {
+	Retry                                       RetryPolicy
+	MinInterval, PushTimeout                    time.Duration
+	MaxInFlight                                 uint32
 	Name, RedriveTopic, PullToken, HistoryToken string
 	Push                                        Sender
 	Operators                                   []Operator
@@ -64,9 +69,12 @@ type Subscription struct {
 	Principal                                   string
 }
 type route struct {
-	topic, group, retry string
-	partitions          uint32
-	push                Sender
+	policy                   RetryPolicy
+	minInterval, pushTimeout time.Duration
+	maxInFlight              uint32
+	topic, group, retry      string
+	partitions               uint32
+	push                     Sender
 }
 
 func (r route) lane(l pb.Lane, p uint32) storage.Scope {
@@ -86,6 +94,7 @@ func (r route) check(l pb.Lane, p uint32) error {
 type access struct {
 	publisher, group, operator string
 	consume, payload, discard  bool
+	tickInterval               time.Duration // Only the source publisher can own the reserved tick namespace.
 }
 
 func (a access) canRead(r route) bool { return a.publisher == r.topic || a.group == r.group }
@@ -137,7 +146,10 @@ func New(ctx context.Context, store storage.Store, topics []Topic) (*Broker, err
 			return nil, errors.New("invalid Topic configuration")
 		}
 		seen[t.Name] = true
-		if err := b.grant(t.PublishToken, access{publisher: t.Name}); err != nil {
+		if t.TickInterval != 0 && !ValidTickInterval(t.TickInterval) {
+			return nil, errors.New("invalid tick interval")
+		}
+		if err := b.grant(t.PublishToken, access{publisher: t.Name, tickInterval: t.TickInterval}); err != nil {
 			return nil, err
 		}
 		for _, s := range t.Subscriptions {
@@ -168,10 +180,16 @@ func New(ctx context.Context, store storage.Store, topics []Topic) (*Broker, err
 			if len(operators) == 0 {
 				return nil, errors.New("a DLQ operator is required")
 			}
-			r := route{t.Name, s.Name, s.RedriveTopic, s.Partitions, s.Push}
+			r, err := deliveryRoute(t.Name, s)
+			if err != nil {
+				return nil, err
+			}
 			b.routes[s.Name] = r
 			b.topics[t.Name] = append(b.topics[t.Name], s.Name)
-			layout = append(layout, fmt.Sprintf("%s:%s:%s:%d:%t", t.Name, s.Name, s.RedriveTopic, s.Partitions, s.Push != nil))
+			layout = append(layout, fmt.Sprintf("v3:%s:%s:%s:%d:%t:%d:%d:%d:%d:%t:%d:%d:%d",
+				t.Name, s.Name, s.RedriveTopic, s.Partitions, s.Push != nil, r.policy.MaxAttempts,
+				r.policy.InitialBackoff, r.policy.MaxBackoff, r.policy.Multiplier, r.policy.Jitter,
+				r.maxInFlight, r.minInterval, r.pushTimeout))
 			for _, l := range []pb.Lane{normal, redrive} {
 				for p := range s.Partitions {
 					if len(b.scopes) >= 256 {

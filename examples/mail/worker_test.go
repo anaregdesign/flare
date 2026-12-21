@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -84,6 +85,7 @@ func TestPushToSMTP(t *testing.T) {
 	}()
 	handler := w.push("testtoken")
 	d := sample()
+	d.PushDeadline = time.Now().Add(10 * time.Second).UnixMilli()
 	post := func(token string) int {
 		t.Helper()
 		raw, err := protojson.Marshal(d)
@@ -124,6 +126,11 @@ func TestEligibility(t *testing.T) {
 	d.Deadline = time.Now().UnixMilli()
 	if err := w.deliver(t.Context(), d); err == nil {
 		t.Error("accepted stale delivery")
+	}
+	d = sample()
+	d.PushDeadline = time.Now().UnixMilli()
+	if err := w.deliver(t.Context(), d); err != context.DeadlineExceeded {
+		t.Errorf("ignored Push deadline: %v", err)
 	}
 	d = sample()
 	j.Subject = "hello\r\nBcc: another@example.invalid"
