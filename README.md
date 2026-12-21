@@ -59,7 +59,9 @@ Both support all 16 RPCs and HTTP Push decoding.
 | Client | Install |
 | --- | --- |
 | Go | `go get github.com/anaregdesign/whistle/sdks/go@v0.4.0` |
-| Node.js 22+ with TypeScript declarations | `npm install anaregdesign-whistle-sdk@0.1.0` |
+| Node.js 22+ or Bun 1.3.14 with TypeScript declarations | `npm install anaregdesign-whistle-sdk@0.1.0` |
+
+To test a checkout before publication, [install a local npm tarball](sdks/node/README.md#install-from-a-checkout).
 
 The Go SDK moved from `/sdk` to `/sdks/go` in v0.4.0. Update your import
 paths and run `go mod tidy`. Existing `sdk.NewClient` calls stay the same.

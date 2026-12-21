@@ -1,7 +1,7 @@
 {
   "name": "anaregdesign-whistle-sdk",
   "version": "0.1.0",
-  "description": "Node.js and TypeScript client for Whistle Pub/Sub",
+  "description": "TypeScript client for Whistle Pub/Sub on Node.js and Bun",
   "type": "module",
   "exports": {
     ".": {
@@ -32,7 +32,8 @@
   "scripts": {
     "generate": "cd ../../pb && buf generate --template ../sdks/node/buf.gen.yaml",
     "build": "tsc",
-    "test": "npm run build && node --test test/*.test.mjs",
+    "test": "node --test test/*.test.mjs",
+    "test:bun": "bun test ./test",
     "test:lean": "node --test test/lean.mjs",
     "test:package": "bash test/package.sh",
     "prepack": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && npm run build"

@@ -1,8 +1,8 @@
-# Whistle SDK for Node.js
+# Whistle SDK for Node.js and Bun
 
 Use `anaregdesign-whistle-sdk` to publish work, run a Pull worker or decode HTTP Push
 deliveries. The package ships ES modules and TypeScript declarations for
-Node.js 22 or later. It targets [Whistle v0.4.0](https://github.com/anaregdesign/whistle/tree/v0.4.0)
+Node.js 22+ and Bun 1.3.14. It targets [Whistle v0.4.0](https://github.com/anaregdesign/whistle/tree/v0.4.0)
 and uses binary Protobuf over Connect.
 
 ## Install
@@ -152,14 +152,16 @@ and payloads out of logs.
 
 ## Development
 
-From the repository root, use Node.js 22+, Buf 1.72.0 and the pinned Lean toolchain.
+From the repository root, use Node.js 22+, Bun 1.3.14, Buf 1.72.0 and the pinned Lean toolchain.
 
 ```sh
 (cd formal && lake build)
 cd sdks/node
 npm ci --ignore-scripts
 npm run generate
+npm run build
 npm test
+npm run test:bun
 npm run test:lean
 npm run test:package
 cd ../..
@@ -167,6 +169,6 @@ WHISTLE_TEST_NODE=1 scripts/check-hitch.sh
 ```
 
 The package test uses Bash and OpenSSL 3 to install a tarball in a fresh
-directory and test HTTPS. The last command also needs Go and local Docker
+directory and test HTTPS on both runtimes. The last command also needs Go and local Docker
 Compose. It runs the SDK on Node.js 22 with a disposable Whistle Server and
 three Hitch Stores.
