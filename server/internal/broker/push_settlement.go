@@ -19,16 +19,17 @@ type pushLease struct {
 	conflicts int
 }
 
-func (l *pushLease) live(now int64) bool {
+// Sample monotonic time before service time. A pause after reading the
+// service clock must not move the cutoff forward.
+func (l *pushLease) live(at time.Time, now int64) bool {
 	l.floor = max(l.floor, now)
 	if l.floor >= l.deadline {
 		return false
 	}
-	at := time.Now()
 	if end := at.Add(time.Duration(l.deadline-l.floor) * time.Millisecond); end.Before(l.until) {
 		l.until = end
 	}
-	return at.Before(l.until)
+	return time.Now().Before(l.until)
 }
 
 // A confirmed conflict rejected the write. Keep the original HTTP outcome
@@ -43,7 +44,7 @@ func (b *Broker) updateSettlement(ctx context.Context, l *pushLease, fn func(*tr
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if !l.live(b.now()) {
+		if !l.live(time.Now(), b.now()) {
 			return ErrStale
 		}
 		reads, cancel := context.WithDeadline(ctx, l.until)
@@ -56,7 +57,7 @@ func (b *Broker) updateSettlement(ctx context.Context, l *pushLease, fn func(*tr
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if !l.live(b.now()) {
+		if !l.live(time.Now(), b.now()) {
 			return ErrStale
 		}
 		if err == nil && len(tx.change.Writes) > 0 {
@@ -71,7 +72,7 @@ func (b *Broker) updateSettlement(ctx context.Context, l *pushLease, fn func(*tr
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if !l.live(b.now()) {
+		if !l.live(time.Now(), b.now()) {
 			return ErrStale
 		}
 		delay := min(time.Until(l.until), time.Millisecond<<min(l.conflicts-1, 7))

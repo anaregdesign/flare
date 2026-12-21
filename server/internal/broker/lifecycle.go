@@ -238,11 +238,12 @@ func (b *Broker) reserveBefore(ctx context.Context, r route, l pb.Lane, p uint32
 	if x == nil || x.State != active || x.Delivery != deliveryID || subtle.ConstantTimeCompare(x.Owner, proof) != 1 {
 		return nil, 0, err
 	}
+	checkedAt := time.Now()
 	checked := b.now()
 	if checked >= x.Deadline {
 		return nil, 0, err
 	}
-	if l := claim.pushLease; l != nil && (l.deadline != x.Deadline || !l.live(max(checked, x.Clock))) {
+	if l := claim.pushLease; l != nil && (l.deadline != x.Deadline || !l.live(checkedAt, max(checked, x.Clock))) {
 		return nil, 0, err
 	}
 	if b.metrics != nil {
@@ -390,9 +391,10 @@ func (b *Broker) settle(ctx context.Context, r route, o outcome) (*pb.HistoryRec
 		if x == nil {
 			return ErrMissing
 		}
+		sampledAt := time.Now()
 		now := max(x.Clock, b.now(), o.observed)
 		if l := o.pushLease; l != nil {
-			if x.Deadline != l.deadline || !l.live(now) || x.elapsed(l.floor) {
+			if x.Deadline != l.deadline || !l.live(sampledAt, now) || x.elapsed(l.floor) {
 				return ErrStale
 			}
 			now = l.floor

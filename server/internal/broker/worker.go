@@ -164,25 +164,27 @@ func (b *Broker) process(ctx context.Context, s storage.Scope, owner string) err
 
 func (b *Broker) send(ctx context.Context, r route, res *reservation) (*pb.HistoryRecord, error) {
 	l := res.pushLease
+	dispatchAt := time.Now()
 	start := max(b.now(), l.floor)
-	if !l.live(start) {
+	if !l.live(dispatchAt, start) {
 		return nil, ErrStale
 	}
 	budget := min(r.pushTimeout.Milliseconds(), res.delivery.Deadline-start)
-	sendBy := time.Now().Add(time.Duration(budget) * time.Millisecond)
+	sendBy := dispatchAt.Add(time.Duration(budget) * time.Millisecond)
 	res.delivery.PushDeadline = start + budget
 	body, err := (protojson.MarshalOptions{EmitDefaultValues: true}).Marshal(res.delivery)
 	if err != nil || len(body) > 512<<10 {
 		return nil, errInvariant
 	}
+	encodedAt := time.Now()
 	now := max(start, b.now())
 	remaining := res.delivery.PushDeadline - now
-	if remaining <= 0 || !l.live(now) {
+	if remaining <= 0 || !l.live(encodedAt, now) {
 		return nil, ErrStale
 	}
 	// Neither request encoding nor a clock rollback can add time to the
 	// original request timeout or the remaining reservation.
-	if end := time.Now().Add(time.Duration(remaining) * time.Millisecond); end.Before(sendBy) {
+	if end := encodedAt.Add(time.Duration(remaining) * time.Millisecond); end.Before(sendBy) {
 		sendBy = end
 	}
 	if l.until.Before(sendBy) {
@@ -198,6 +200,7 @@ func (b *Broker) send(ctx context.Context, r route, res *reservation) (*pb.Histo
 	}
 	started := time.Now()
 	status, sendErr := r.push.Send(sendCtx, body)
+	observedAt := time.Now()
 	observed := max(now, b.now())
 	late := observed >= res.delivery.PushDeadline || !time.Now().Before(sendBy) || sendCtx.Err() != nil
 	cancel()
@@ -213,7 +216,7 @@ func (b *Broker) send(ctx context.Context, r route, res *reservation) (*pb.Histo
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	if !l.live(observed) {
+	if !l.live(observedAt, observed) {
 		return nil, ErrStale
 	}
 	return b.settle(ctx, r, o)

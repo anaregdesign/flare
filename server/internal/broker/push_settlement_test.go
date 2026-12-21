@@ -221,3 +221,38 @@ func TestPushHTTPBudgetIncludesReservationDelay(t *testing.T) {
 		}
 	})
 }
+
+func TestPushObservationCannotMoveCutoffAfterRollback(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		calls := 0
+		f, s := pushWorker(t, func() int {
+			calls++
+			time.Sleep(time.Millisecond)
+			return 204
+		})
+		id := f.publishUntil("paused", f.db.now+500)
+		f.bind("mail", normal)
+		r := f.b.routes["mail"]
+		claim, _, err := f.b.reserve(f.ctx, r, normal, 1, "native", nil)
+		if err != nil || claim == nil {
+			t.Fatal(err)
+		}
+		sampled := false
+		f.b.now = func() int64 {
+			if calls > 0 && !sampled {
+				sampled = true
+				// One millisecond remained at observation. The worker
+				// resumes two milliseconds later with the clock rolled back.
+				wall := f.db.now + 499
+				time.Sleep(2 * time.Millisecond)
+				return wall
+			}
+			return f.db.now
+		}
+		rev := f.db.revision
+		_, err = f.b.send(f.ctx, r, claim)
+		if !errors.Is(err, ErrStale) || calls != 1 || !sampled || f.db.revision != rev || f.db.next[s] != 0 || len(f.history(id)) != 1 {
+			t.Fatalf("settled after cutoff: calls=%d rev=%d next=%d err=%v", calls, f.db.revision, f.db.next[s], err)
+		}
+	})
+}
