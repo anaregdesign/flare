@@ -8,6 +8,11 @@ sampler runs. A missing or invalid configured file fails startup. A scrape
 requires exactly one matching Authorization header. RPC credentials receive
 401 here. The scrape token grants no RPC permissions.
 
+When embedding the [Direct SDK](../sdks/go/direct/README.md), the host
+registers the optional scrape handler separately. Broker and storage metrics
+cover both routes. RPC request counts and durations cover ConnectRPC traffic.
+Admission gauges and rejections cover both Direct and Remote calls.
+
 Scrape each replica directly. Use the certificate name and CA of the API
 listener. Restrict access to the monitoring network. The endpoint includes
 Go and process metrics and configured routing names. It allows two concurrent
@@ -44,14 +49,14 @@ consecutive samples with lag can refer to different offsets. Confirm whether
 | `whistle_rpc_requests_total` | `method, code` | Completed unary handlers, including authentication failures and saved replies. Code is `ok` or a Connect code. |
 | `whistle_rpc_duration_seconds` | `method` | Handler histogram from decoded request to result, including polling. |
 | `whistle_admission_in_flight`, `whistle_admission_capacity` | `pool` | Current occupancy and limit across decoding, handling and response writing. |
-| `whistle_admission_rejections_total` | `pool` | Requests rejected with HTTP 503 before decoding. Pools are `calls`, `pull`, `settlements` and `operations`. |
+| `whistle_admission_rejections_total` | `pool` | Remote requests rejected with HTTP 503 before decoding and Direct calls rejected as unavailable. Pools are `calls`, `pull`, `settlements` and `operations`. |
 | `whistle_storage_operations_total` | `source, operation, result` | Broker calls returning `ok`, `conflict`, `unknown`, `full`, `deadline_exceeded`, `canceled` or `error`. |
 | `whistle_storage_operation_duration_seconds` | `source, operation` | Histogram of elapsed time for `get`, `scan`, `apply`, `inspect`, `receive` or `ack`. |
 | `whistle_storage_mutations_total` | `source` | Keys put or deleted in confirmed successful Apply calls. |
 
-Method names come from generated handlers. A source is an RPC method or
+Method names come from generated procedures. A source is a Direct or Remote method or
 `background` for bootstrap, sampling, periodic publications, maintenance and transport workers.
-A storage operation measures one call at the [Store boundary](../server/internal/storage/storage.go).
+A storage operation measures one call at the [Store boundary](../sdks/go/direct/internal/storage/storage.go).
 An Apply may include reconciliation. Receive includes idle time. These totals
 cannot establish disk I/O or count internal Hitch requests. Failed decoding,
 route misses and full pools do not enter the unary handler. Monitor HTTP

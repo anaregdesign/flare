@@ -14,12 +14,17 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func TestHitch(t *testing.T) {
+func TestHitch(t *testing.T) { exerciseHitch(t, false) }
+
+func TestDirectHitch(t *testing.T) { exerciseHitch(t, true) }
+
+func exerciseHitch(t *testing.T, embedded bool) {
 	if os.Getenv("WHISTLE_INTEGRATION") != "1" {
 		t.Skip("requires scripts/check-hitch.sh")
 	}
 	ctx := t.Context()
 	f := newFixture(t)
+	f.embedded = embedded
 	for i, env := range f.env {
 		if strings.HasPrefix(env, "WHISTLE_TOPICS=") {
 			env = strings.Replace(env, `"name":"pull"`, `"name":"pull","max_in_flight":1,"min_interval":"5ms"`, 1)
@@ -27,6 +32,9 @@ func TestHitch(t *testing.T) {
 		}
 	}
 	f.start()
+	if embedded {
+		f.checkParity()
+	}
 
 	t.Log("publish, deduplicate and fan out to two protected Groups")
 	first := &sdk.Message{

@@ -1,0 +1,112 @@
+"""Audit the shared contract, including examples and the glossary itself."""
+import re
+import sys
+import unicodedata
+from pathlib import Path
+
+DOC = Path(__file__).resolve().parents[1] / "sdks/go/contract.md"
+IDS = [f"GO-{i:02}" for i in range(1, 7)]
+WORD = re.compile(r"[\w]+(?:-[\w]+)*")
+FIXED = set("""API Flashlight Searchlight Whistle Go HTTP ID Lean Node SDK""".split())
+LITERALS = {
+    "*sdk.Client", "go.mod", "sdks/go", "sdks/go/direct", "direct.Open(ctx, config)",
+    "Runtime.NewClient", "Runtime.Handler", "http.Handler", "Runtime.Close", "ClientParity",
+    "boundary", "parity", "rejection", "accepted", "submissions", "reconcile", "knowledge",
+    "checkRouteParity", "invalid_argument", "not_found", "ok",
+}
+# Ordinary prose and existing platform vocabulary. Domain terms are taken
+# from the glossary. Only literal spellings in LITERALS are allowed in code.
+PROSE = set("""
+a absence abstract accept access acknowledged across adapter additional admission admitting
+after again allowed alone an and another any application are as asserted assumes assumption
+at audit authenticated authentication authorized automatically background be before behavior
+between bind borrowed both bound by call calling calls can cancels cannot categories
+category changes check checks choice claim classifies clean close code common competing
+configuration configured connection construction constructors consumer context contract
+conversion count coverage creating credential data decision defined definitions delegates
+denied dependency describes determine distinguishes do document does drain durability each
+effect either emits error every execution existing exists expected expiration explicit
+explicitly exposes failed final finite fixed follow for formats fresh from generator
+glossary has health here host hosting how identifier identities identity image
+implementation imports in independent independently infer inference initialization inject
+inputs instance instructions internal interpreting into invokes is it its itself leaves
+lifecycle limits listener logical lost malformed manages matches matters meaning message
+methods metrics missing model modeled mount mountable mounting name neither never no not
+observations observed of on once one onto opening operations opposite or order ordered
+outcomes outside over own owner passed path paths performing possible preserve preserves
+procedure process product projects protocol prove public publication publish published
+reached reaches read reads recovery refers reject rejects releasing replies reply request
+required resolved resolving resources result results retain retains retries returns round
+rules runs s same saved scope select separate separately sequence serves service shared
+shutdown single six-step start started starting starts state stop storage stored
+successfully supply supports switches tag takes task term test tests text that the their
+then this those through to transport treat trip turn two untrusted unused use used uses
+valid validation verify versioned via waits when whenever whose with without work write
+writer writes
+""".split())
+
+
+def check(text, inventory=False):
+    sections = re.split(r"^## (GO-\d+) ", text, flags=re.M)
+    if sections[1::2] != IDS:
+        raise ValueError("Missing, reordered or repeated Go SDK requirements")
+    bodies = dict(zip(sections[1::2], sections[2::2]))
+    terms, keys, labels = {}, set(), {}
+    for line in text.splitlines():
+        if not line.startswith("| GT"):
+            continue
+        key, term, meaning, refs = (s.strip() for s in line.strip("|").split("|"))
+        normal = re.sub(r"[-_\s]+", " ", unicodedata.normalize("NFKC", term).casefold())
+        if not term or not meaning or normal in terms or key in keys:
+            raise ValueError(f"Empty or duplicate definition {line}")
+        keys.add(key)
+        terms[normal] = key
+        labels[term] = key
+        for ref in refs.split(", "):
+            if ref not in bodies or not re.search(r"(?<!\w)" + re.escape(term) + r"s?(?!\w)", bodies[ref]):
+                raise ValueError(f"Missing use of {term} at {ref}")
+    if keys != {f"GT{i:02}" for i in range(1, 23)}:
+        raise ValueError("Missing or unexpected glossary definition")
+    labels["statuses"] = labels["status"]
+    labels.update({t + "s": labels[t] for t in ("route", "caller", "trace", "submission", "grant")})
+    pattern = re.compile(r"(?<!\w)(?:" + "|".join(
+        re.escape(t) for t in sorted(labels, key=len, reverse=True)) + r")(?!\w)")
+    unknown = []
+    for n, raw in enumerate(text.splitlines(), 1):
+        # Targets are fixed references. All code spans must be reviewed.
+        def record(m, category):
+            if inventory:
+                print(f"{DOC}:{n}:{m.start()+1}\t{category}\t{m.group()}")
+            return " " * len(m.group())
+
+        line = re.sub(r"\]\([^)]+\)|#\d+|\b(?:GT\d+|GO-\d+)\b",
+                      lambda m: record(m, "reference"), raw)
+        for literal in re.findall(r"`([^`]+)`", raw):
+            if literal not in LITERALS:
+                raise ValueError(f"{DOC}:{n} unknown literal {literal!r}")
+        line = re.sub(r"`[^`]+`", lambda m: record(m, "literal"), line)
+        line = pattern.sub(lambda m: record(m, labels[m.group()]), line)
+        for m in WORD.finditer(line):
+            word = m.group()
+            if word in FIXED:
+                record(m, "name")
+            elif word.casefold() in PROSE:
+                record(m, "prose")
+            else:
+                unknown.append(f"{DOC}:{n}:{m.start()+1} unclassified {word!r}")
+    if unknown:
+        raise ValueError("\n".join(unknown))
+    return len(terms)
+
+
+if __name__ == "__main__":
+    source = DOC.read_text()
+    size = check(source, "--inventory" in sys.argv)
+    for mutation in (source + "\nNewConcept", source.replace("| GT02 | Direct", "| GT02 | Remote"),
+                     source.replace("supports Remote", "supports remote"), source.replace("`go.mod`", "`Go.Mod`")):
+        try:
+            check(mutation)
+        except ValueError:
+            continue
+        raise SystemExit("Contract audit accepted invalid input")
+    print(f"Verified {size} glossary entries and {len(IDS)} requirements.")

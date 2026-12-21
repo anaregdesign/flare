@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build Whistle and exercise the actual binary against three fresh Hitch voters.
+# Exercise the Server or Direct SDK against three fresh Hitch voters.
 set -euo pipefail
 umask 077
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -41,6 +41,13 @@ trap 'exit 143' TERM
 runner=(run --rm -T)
 test_name=TestHitch
 timeout=300s
+if [[ ${WHISTLE_TEST_DIRECT:-} == 1 ]]; then
+    if [[ -n ${WHISTLE_TEST_IMAGE:-} || -n ${WHISTLE_BENCH_N:-} || ${WHISTLE_TEST_NODE:-} == 1 ]]; then
+        echo 'Run the Direct fixture separately from image, Node and benchmark checks.' >&2
+        exit 1
+    fi
+    test_name=TestDirectHitch
+fi
 if [[ -n ${WHISTLE_BENCH_N:-} ]]; then
     test_name=TestHitchBenchmark
     timeout=1h
@@ -58,7 +65,7 @@ if [[ -n ${WHISTLE_BENCH_N:-} ]]; then
 fi
 if [[ -n ${WHISTLE_TEST_IMAGE:-} ]]; then
     compose+=(--file deploy/compose/image.yaml)
-else
+elif [[ $test_name != TestDirectHitch ]]; then
     go build -mod=readonly -o "$work/whistle" ./server/cmd/whistle
     chmod 755 "$work/whistle"
     runner+=(--volume "$WHISTLE_FIXTURE_DIR/whistle:/whistle:ro")

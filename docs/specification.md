@@ -1,7 +1,7 @@
 # Whistle external specification
 
 This contract covers the [Protobuf API](../pb/proto/whistle/v1/whistle.proto),
-[Go SDK](../sdks/go), [Node.js SDK](../sdks/node), [Server](../server) and [deployment](configuration.md).
+[Go SDK](../sdks/go/contract.md), [Node.js SDK](../sdks/node), [Server](../server) and [deployment](configuration.md).
 
 The [v0.3 delivery decisions](delivery-plan.md) and the linked scheduling,
 flow and delivery policy specifications are part of this contract.
@@ -56,7 +56,7 @@ each lane and partition. There is no ordering guarantee across them or by
 publisher wall time. An explicit redrive is new work on its own lane.
 
 Provision the routing table before traffic. Use the [Hitch Store image](../deploy/compose/compose.yaml)
-and [Hitch SDK version](../server/go.mod) pinned for this Server release. Grant the Whistle
+and [Hitch SDK version](../sdks/go/direct/go.mod) pinned for this Server release. Grant the Whistle
 coordinator its [dedicated Keyspace](configuration.md#hitch-bootstrap) on
 every Store. Use fixed partitions, unfiltered protected bootstrap Groups and
 `retain_until_ack`. Use a unique private Topic per Subscription, with the

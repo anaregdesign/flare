@@ -1,0 +1,29 @@
+[
+  {
+    "keyspace": "whistle",
+    "id": "jobs",
+    "partitions": 1,
+    "publishers": ["whistle-fixture"],
+    "groups": {"pull": ["whistle-fixture"], "push": ["whistle-fixture"]},
+    "retention_bytes": 1048576,
+    "retain_until_ack": true
+  },
+  {
+    "keyspace": "whistle",
+    "id": "retry-pull",
+    "partitions": 1,
+    "publishers": ["whistle-fixture"],
+    "groups": {"pull": ["whistle-fixture"]},
+    "retention_bytes": 1048576,
+    "retain_until_ack": true
+  },
+  {
+    "keyspace": "whistle",
+    "id": "retry-push",
+    "partitions": 1,
+    "publishers": ["whistle-fixture"],
+    "groups": {"push": ["whistle-fixture"]},
+    "retention_bytes": 1048576,
+    "retain_until_ack": true
+  }
+]

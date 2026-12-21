@@ -11,7 +11,11 @@ import (
 
 func (f *fixture) metrics() map[string]*dto.MetricFamily {
 	f.t.Helper()
-	req, err := http.NewRequestWithContext(f.t.Context(), http.MethodGet, address+"/metrics", nil)
+	base := address
+	if f.embedded {
+		base = f.direct.server.URL
+	}
+	req, err := http.NewRequestWithContext(f.t.Context(), http.MethodGet, base+"/metrics", nil)
 	if err != nil {
 		f.t.Fatal(err)
 	}

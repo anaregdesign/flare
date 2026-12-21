@@ -5,6 +5,10 @@
 !examples/go.sum
 !sdks/go/go.mod
 !sdks/go/go.sum
+!sdks/go/*.go
+!sdks/go/direct/go.mod
+!sdks/go/direct/go.sum
+!sdks/go/direct/**/*.go
 !pb/go.mod
 !pb/go.sum
 !server/go.mod

@@ -3,20 +3,20 @@ module github.com/anaregdesign/whistle/server
 go 1.26.11
 
 require (
-	cloud.google.com/go/auth v0.24.8
 	connectrpc.com/connect v1.21.1
 	github.com/anaregdesign/hitch/sdk v0.15.1
-	github.com/anaregdesign/whistle/pb v0.5.0
-	github.com/anaregdesign/whistle/sdks/go v0.5.0
-	github.com/prometheus/client_golang v1.25.0
+	github.com/anaregdesign/whistle/sdks/go v0.6.0
+	github.com/anaregdesign/whistle/sdks/go/direct v0.6.0
 	github.com/prometheus/client_model v0.6.3
 	github.com/prometheus/common v0.72.0
 	google.golang.org/protobuf v1.36.12
 )
 
 require (
+	cloud.google.com/go/auth v0.24.8 // indirect
 	cloud.google.com/go/compute/metadata v0.10.0 // indirect
 	github.com/anaregdesign/hitch/pb v0.14.0 // indirect
+	github.com/anaregdesign/whistle/pb v0.5.0 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect
@@ -26,6 +26,7 @@ require (
 	github.com/googleapis/enterprise-certificate-proxy v0.3.26 // indirect
 	github.com/googleapis/gax-go/v2 v2.27.1 // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
+	github.com/prometheus/client_golang v1.25.0 // indirect
 	github.com/prometheus/procfs v0.22.0 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0 // indirect

@@ -4,9 +4,12 @@ use (
 	./examples
 	./pb
 	./sdks/go
+	./sdks/go/direct
 	./server
 )
 
 replace github.com/anaregdesign/whistle/pb v0.5.0 => ./pb
 
-replace github.com/anaregdesign/whistle/sdks/go v0.5.0 => ./sdks/go
+replace github.com/anaregdesign/whistle/sdks/go v0.6.0 => ./sdks/go
+
+replace github.com/anaregdesign/whistle/sdks/go/direct v0.6.0 => ./sdks/go/direct

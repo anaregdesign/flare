@@ -1,0 +1,191 @@
+package direct
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+
+	"connectrpc.com/connect"
+	pb "github.com/anaregdesign/whistle/pb/whistle/v1"
+	"github.com/anaregdesign/whistle/sdks/go"
+	"github.com/anaregdesign/whistle/sdks/go/direct/internal/broker"
+	"github.com/anaregdesign/whistle/sdks/go/direct/internal/connectapi"
+	"github.com/anaregdesign/whistle/sdks/go/direct/internal/storage"
+)
+
+// The fixture permits manifest initialization but leaves every publication
+// uncertain. Every worker parks in its first storage operation until canceled.
+type blockingStore struct {
+	storage.Store
+	publishes, waits atomic.Int32
+}
+
+func (s *blockingStore) Get(context.Context, string) (storage.Record, error) {
+	return storage.Record{}, nil
+}
+func (s *blockingStore) Apply(_ context.Context, c storage.Change) error {
+	if c.Publish != nil {
+		s.publishes.Add(1)
+		return storage.ErrUnknown
+	}
+	return nil
+}
+func (s *blockingStore) Inspect(context.Context, storage.Scope) (storage.Progress, error) {
+	return storage.Progress{Partitions: 1, Principals: []string{"coordinator"}, Incarnation: []byte("cluster")}, nil
+}
+func (s *blockingStore) Scan(ctx context.Context, _ string, _ string, _ int) ([]storage.Record, error) {
+	s.waits.Add(1)
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+func (s *blockingStore) Receive(ctx context.Context, _ storage.Scope, _ string) (storage.Frame, error) {
+	s.waits.Add(1)
+	<-ctx.Done()
+	return storage.Frame{}, ctx.Err()
+}
+
+func newTestRuntime(t *testing.T) (*Runtime, *blockingStore) {
+	t.Helper()
+	store := new(blockingStore)
+	b, err := broker.New(t.Context(), store, []broker.Topic{
+		{Name: "jobs", PublishToken: "publisher", Subscriptions: []broker.Subscription{{
+			Name: "mail", PullToken: "receiver", RedriveTopic: "retry", Principal: "coordinator", Partitions: 1,
+			Operators: []broker.Operator{{Name: "admin", Token: "operator"}},
+		}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &Runtime{broker: b, service: connectapi.New(b, nil)}
+	t.Cleanup(func() { r.Close() })
+	return r, store
+}
+
+func TestNoFallbackAfterUnknown(t *testing.T) {
+	r, store := newTestRuntime(t)
+	ctx := t.Context()
+	client, err := r.NewClient("publisher")
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := &sdk.Message{Topic: "jobs", Id: "one", Data: []byte("body")}
+	_, err = client.Publish(ctx, msg)
+	if connect.CodeOf(err) != connect.CodeUnknown || store.publishes.Load() != 1 {
+		t.Fatalf("Direct lost outcome: %d submissions, %v", store.publishes.Load(), err)
+	}
+	mux := http.NewServeMux()
+	mux.Handle(r.Handler())
+	for _, path := range []string{"/metrics", "/readyz", "/livez"} {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("Handler claimed host path %s", path)
+		}
+	}
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	remote, err := sdk.NewClient(srv.Client(), srv.URL, "publisher")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = remote.Publish(ctx, msg)
+	if connect.CodeOf(err) != connect.CodeUnknown || store.publishes.Load() != 2 {
+		t.Fatalf("Remote lost outcome: %d submissions, %v", store.publishes.Load(), err)
+	}
+	for _, c := range []*sdk.Client{client, remote} {
+		_, err = c.Publish(ctx, &sdk.Message{Topic: "jobs", Id: "two", Data: make([]byte, 512<<10)})
+		if connect.CodeOf(err) != connect.CodeResourceExhausted {
+			t.Fatalf("oversized message: %v", err)
+		}
+		_, err = c.Publish(ctx, &sdk.Message{Topic: "jobs", Id: "two", Data: []byte("body"), Type: string([]byte{0xff})})
+		if connect.CodeOf(err) != connect.CodeInternal {
+			t.Fatalf("malformed wire: %v", err)
+		}
+	}
+	if store.publishes.Load() != 2 {
+		t.Error("rejected publication reached storage")
+	}
+}
+
+func TestWorkerLifecycle(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, store := newTestRuntime(t)
+		if _, err := r.NewClient("bad\ntoken"); err == nil {
+			t.Fatal("bound malformed token")
+		}
+		c, err := r.NewClient("receiver")
+		if err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if store.waits.Load() != 0 {
+			t.Fatal("workers started implicitly")
+		}
+		done := make(chan error, 1)
+		ctx, cancel := context.WithCancel(t.Context())
+		go func() { done <- r.RunWorkers(ctx) }()
+		synctest.Wait()
+		if store.waits.Load() != 3 {
+			t.Fatalf("expected sweep and two lanes, got %d", store.waits.Load())
+		}
+		if r.RunWorkers(ctx) == nil {
+			t.Fatal("started duplicate workers")
+		}
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if !errors.Is(r.RunWorkers(ctx), context.Canceled) {
+			t.Fatal("ignored canceled context")
+		}
+		go func() { done <- r.RunWorkers(t.Context()) }()
+		poll := make(chan error, 1)
+		go func() { _, err := c.Pull(t.Context(), "mail", sdk.LaneNormal, 0, "reader"); poll <- err }()
+		synctest.Wait()
+		if store.waits.Load() != 6 {
+			t.Fatal("worker restart failed")
+		}
+		if err := r.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if err := <-poll; connect.CodeOf(err) != connect.CodeCanceled {
+			t.Fatalf("pending Pull returned %v", err)
+		}
+		if r.RunWorkers(t.Context()) == nil {
+			t.Fatal("workers restarted after Close")
+		}
+	})
+}
+
+func TestTypedNilLookup(t *testing.T) {
+	r, _ := newTestRuntime(t)
+	direct, err := r.NewClient("publisher")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.Handle(r.Handler())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	remote, err := sdk.NewClient(srv.Client(), srv.URL, "publisher")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, req := range []*sdk.GetEventRequest{
+		{Lookup: (*pb.GetEventRequest_PublicationId)(nil)},
+		{Lookup: (*pb.GetEventRequest_OriginalEventId)(nil)},
+	} {
+		for _, c := range []*sdk.Client{remote, direct} {
+			if _, err := c.GetEvent(t.Context(), req); connect.CodeOf(err) != connect.CodeInvalidArgument {
+				t.Fatalf("typed nil lookup: %v", err)
+			}
+		}
+	}
+}

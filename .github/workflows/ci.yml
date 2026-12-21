@@ -52,7 +52,7 @@ jobs:
         run: scripts/check-modules.sh
 
       - name: Exercise the Broker benchmarks
-        run: go test ./server/internal/broker -run '^$' -bench '^BenchmarkBroker$' -benchtime=1x
+        run: go test ./sdks/go/direct/internal/broker -run '^$' -bench '^BenchmarkBroker$' -benchtime=1x
 
   lean:
     name: Verify Lean contracts
@@ -91,10 +91,11 @@ jobs:
             exit 1
           fi
           lake build
-          for module in Publication Dispatch Recovery Transport Whistle Schedule DeliveryPolicy Flow Settlement History Sdk; do
+          for module in Publication Dispatch Recovery Transport Whistle Schedule DeliveryPolicy Flow Settlement History Sdk ClientParity; do
             lake env leanchecker "$module"
           done
           lake env lean -DwarningAsError=true Verify.lean
+          ../scripts/check-client-parity.sh server/integration
 
       - name: Compare Lean traces with the Go Broker
         run: ../scripts/check-differential.sh
@@ -133,3 +134,20 @@ jobs:
           # Smoke-test workload correctness on fresh logs, without timing gates.
           WHISTLE_BENCH_N=4 WHISTLE_BENCH_DLQ_PAIRS=0 scripts/check-hitch.sh
           WHISTLE_BENCH_N=8 WHISTLE_BENCH_BACKLOG_PARTITIONS=4 scripts/check-hitch.sh
+
+  direct:
+    name: Verify Direct and Remote parity with three Hitch Stores
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: sdks/go/direct/go.mod
+          cache-dependency-path: '**/go.sum'
+
+      - name: Run in process and mount the same Runtime through ConnectRPC
+        run: WHISTLE_TEST_DIRECT=1 scripts/check-hitch.sh

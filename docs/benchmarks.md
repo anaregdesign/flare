@@ -9,11 +9,11 @@ with the investigation. Keep transient results and profiles outside the tree.
 ## Broker cost per call
 
 ```sh
-go test ./server/internal/broker -run '^$' -bench '^BenchmarkBroker$' \
+go test ./sdks/go/direct/internal/broker -run '^$' -bench '^BenchmarkBroker$' \
   -benchmem -benchtime=250ms -count=3
 ```
 
-[BenchmarkBroker](../server/internal/broker/benchmark_test.go) exercises the
+[BenchmarkBroker](../sdks/go/direct/internal/broker/benchmark_test.go) exercises the
 eleven RPC methods listed below. It uses the test Store, a fixed decision clock,
 one caller, no background workers and no Prometheus collectors. Each timed operation
 makes one broker call and checks its result. New decisions start from the
@@ -52,7 +52,7 @@ For a profile of one page size, write the test binary and profile together.
 
 ```sh
 out=$(mktemp -d)
-go test ./server/internal/broker -run '^$' \
+go test ./sdks/go/direct/internal/broker -run '^$' \
   -bench '^BenchmarkBroker$/^ListDeliveryHistory$/^page=100$' \
   -benchtime=4s -cpuprofile "$out/history.cpu" -o "$out/broker.test"
 go tool pprof -list ListDeliveryHistory "$out/broker.test" "$out/history.cpu"

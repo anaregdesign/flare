@@ -31,14 +31,19 @@ type fixture struct {
 	pushed       map[string][]*sdk.Delivery
 	pushTime     map[string]time.Time
 	metricsToken string
+	embedded     bool
+	direct       *embeddedHost
+	tokens       map[string]string
 }
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := &fixture{t: t, pushed: make(map[string][]*sdk.Delivery), pushTime: make(map[string]time.Time)}
+	f.tokens = make(map[string]string)
 	dir := t.TempDir()
 	token := func(role string) string {
 		value := rand.Text() + rand.Text()
+		f.tokens[role] = value
 		if err := os.WriteFile(filepath.Join(dir, role), []byte(value), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -101,6 +106,10 @@ func (f *fixture) pushes(id string) []*sdk.Delivery {
 
 func (f *fixture) start() {
 	f.t.Helper()
+	if f.embedded {
+		f.startEmbedded()
+		return
+	}
 	// The initial Inspect can fail until the three Stores elect a leader.
 	deadline := time.Now().Add(time.Minute)
 	probe := &http.Client{Timeout: 3 * time.Second}
@@ -135,6 +144,10 @@ func (f *fixture) start() {
 
 func (f *fixture) stop() {
 	f.t.Helper()
+	if f.embedded {
+		f.stopEmbedded()
+		return
+	}
 	if f.cmd == nil {
 		return
 	}

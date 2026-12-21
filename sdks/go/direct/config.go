@@ -1,0 +1,87 @@
+package direct
+
+import (
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"fmt"
+	"regexp"
+
+	"github.com/anaregdesign/hitch/sdk"
+	"github.com/anaregdesign/whistle/sdks/go/direct/internal/broker"
+)
+
+// Config describes a trusted broker host. Policy is the complete Hitch
+// bootstrap manifest. Topics uses the same JSON as WHISTLE_TOPICS. The host
+// resolves each token_file (and optional MetricsTokenFile) as an opaque
+// reference. ReadCredential may use an in-memory secret map.
+type Config struct {
+	Hitch            sdk.DirectConfig
+	Keyspace         string
+	Policy           []byte
+	Topics           string
+	ReadCredential   func(reference string) ([]byte, error)
+	MetricsTokenFile string
+}
+
+type setup struct {
+	digest       [sha256.Size]byte
+	topics       []broker.Topic
+	metricsToken string
+}
+
+func (c Config) prepare() (*setup, error) {
+	if !sdk.ValidKeyspace(c.Keyspace) || len(c.Policy) > 1<<20 {
+		return nil, errors.New("invalid Whistle Keyspace or policy size")
+	}
+	principal, err := coordinator(c.Hitch.Credentials.Certificate)
+	if err != nil {
+		return nil, err
+	}
+	policy, err := manifest(c.Policy, c.Keyspace, principal)
+	if err != nil {
+		return nil, fmt.Errorf("Hitch policy: %w", err)
+	}
+	used := credentials{readValue: c.ReadCredential, seen: make(map[string]bool)}
+	s := &setup{digest: policy.digest}
+	if c.MetricsTokenFile != "" {
+		s.metricsToken, err = used.read(c.MetricsTokenFile)
+		if err != nil {
+			return nil, fmt.Errorf("metrics credential: %w", err)
+		}
+	}
+	s.topics, err = routes(c.Topics, policy.topics, principal, used)
+	if err != nil {
+		return nil, fmt.Errorf("Whistle routes: %w", err)
+	}
+	return s, nil
+}
+
+var coordinatorURI = regexp.MustCompile(`^hitch://coordinator/([A-Za-z0-9][A-Za-z0-9._-]{0,127})$`)
+
+// Match the single Hitch URI used by the SDK, never a configured alias or CN.
+func coordinator(cert tls.Certificate) (string, error) {
+	if len(cert.Certificate) == 0 {
+		return "", errors.New("missing Hitch leaf certificate")
+	}
+	leaf, err := x509.ParseCertificate(cert.Certificate[0])
+	if err != nil || leaf.IsCA {
+		return "", errors.New("invalid Hitch leaf certificate")
+	}
+	var principal string
+	for _, uri := range leaf.URIs {
+		if uri.Scheme != "hitch" {
+			continue
+		}
+		match := coordinatorURI.FindStringSubmatch(uri.String())
+		if match == nil || principal != "" {
+			return "", errors.New("expected a single Hitch coordinator URI SAN")
+		}
+		principal = match[1]
+	}
+	if principal == "" {
+		return "", errors.New("missing Hitch coordinator URI SAN")
+	}
+	return principal, nil
+}
