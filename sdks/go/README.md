@@ -1,16 +1,39 @@
-# Whistle SDK for Go
+# Whistle Go SDK
 
 Use this client to publish, poll and acknowledge work, decode HTTP Push
-deliveries and operate Whistle queues. It ships with the Server and Go
-Protobuf bindings in the root Go module.
+deliveries and operate Whistle queues. This module depends on the
+[Protobuf bindings](../../pb/go.mod). Installing it does not bring in the
+Server, Hitch or the subscriber examples.
+
+## Install
 
 ```sh
-go get github.com/anaregdesign/whistle/sdks/go@v0.4.0
+go get github.com/anaregdesign/whistle/sdks/go@v0.5.0
 ```
 
-When upgrading to v0.4.0, change the previous `/sdk` import suffix to
-`/sdks/go`. The package name stays `sdk`. Run `go mod tidy` after updating
-the imports.
+GitHub tags use the module directory as a prefix, for example
+`sdks/go/v0.5.0`. Use the version alone after `@` in Go commands.
+
+## Upgrade from the root Go module
+
+Whistle v0.4.0 shipped `github.com/anaregdesign/whistle/sdks/go` as part
+of the root module. The import path and package name `sdk` stay the same.
+For earlier releases, first change the final `/sdk` in imports to `/sdks/go`.
+
+Remove the old requirement before adding the independent SDK to prevent
+ambiguous imports. Run these commands in your application module.
+
+```sh
+go mod edit -droprequire=github.com/anaregdesign/whistle
+go get github.com/anaregdesign/whistle/sdks/go@v0.5.0
+go mod tidy
+go test ./...
+```
+
+If Go still reports an ambiguous import, use
+`go mod graph | grep ' github.com/anaregdesign/whistle@'` to identify
+dependencies that still select the old root module. Upgrade those
+dependencies to versions using the new modules and repeat the steps.
 
 ## Publish
 
@@ -52,8 +75,10 @@ The SDK never retries automatically.
   the request, decode with `sdk.DecodePush` and verify the expected route.
   Return HTTP 2xx before `PushDeadline` after processing succeeds.
 
-## Development
+## Develop from a checkout
 
-From the repository root, run `go test -race ./sdks/go`. Use
-`scripts/check-hitch.sh` with local Docker Compose to exercise the SDK
+From `sdks/go/`, run `go test -race ./...` to test with the local bindings
+in the [workspace](../../go.work). Run `GOWORK=off go test -race ./...`
+to use the pinned version from [go.mod](go.mod). From the repository root,
+run `scripts/check-hitch.sh` with local Docker Compose to exercise the SDK
 against Whistle and three disposable Hitch Stores.

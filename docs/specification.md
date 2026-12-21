@@ -56,7 +56,7 @@ each lane and partition. There is no ordering guarantee across them or by
 publisher wall time. An explicit redrive is new work on its own lane.
 
 Provision the routing table before traffic. Use the [Hitch Store image](../deploy/compose/compose.yaml)
-and [SDK module](../go.mod) pinned for this release. Grant the Whistle
+and [Hitch SDK version](../server/go.mod) pinned for this Server release. Grant the Whistle
 coordinator its [dedicated Keyspace](configuration.md#hitch-bootstrap) on
 every Store. Use fixed partitions, unfiltered protected bootstrap Groups and
 `retain_until_ack`. Use a unique private Topic per Subscription, with the
@@ -562,5 +562,6 @@ private Push authentication, fan-out, concurrent ACK/NACK/timeout races,
 multiple simultaneous DLQ entries, redrive isolation, ambiguous Apply and
 native ACK, stale cleanup after both GC boundaries, role checks and
 pagination. Exercise the public SDK against three real Hitch voters.
-Require Lean and Go checks in CI and verify the tagged consumer and image.
+Require Lean and Go checks in CI. Verify a fresh consumer of each tagged
+Go module and the image published by the Server tag.
 [Verification scope](verification.md)

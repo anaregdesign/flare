@@ -58,24 +58,38 @@ Both support all 16 RPCs and HTTP Push decoding.
 
 | Client | Install |
 | --- | --- |
-| Go | `go get github.com/anaregdesign/whistle/sdks/go@v0.4.0` |
+| Go | `go get github.com/anaregdesign/whistle/sdks/go@v0.5.0` |
 | Node.js 22+ or Bun 1.3.14 with TypeScript declarations | `npm install anaregdesign-whistle-sdk@0.1.0` |
 
 To test a checkout before publication, [install a local npm tarball](sdks/node/README.md#install-from-a-checkout).
 
-The Go SDK moved from `/sdk` to `/sdks/go` in v0.4.0. Update your import
-paths and run `go mod tidy`. Existing `sdk.NewClient` calls stay the same.
+### Upgrade from the root Go module
+
+Starting with v0.5.0, the Go SDK is an independent module. Its import path
+and package name are unchanged from v0.4.0. If you still import `/sdk`,
+change the suffix to `/sdks/go` first. In your application module, remove the
+old root requirement before adding the new module. Otherwise both can
+provide the same packages and Go can report an ambiguous import.
+
+```sh
+go mod edit -droprequire=github.com/anaregdesign/whistle
+go get github.com/anaregdesign/whistle/sdks/go@v0.5.0
+go mod tidy
+go test ./...
+```
+
+If another dependency still requires the root module, follow the
+[Go SDK migration guide](sdks/go/README.md#upgrade-from-the-root-go-module).
 
 ### Server
 
 ```sh
-go install github.com/anaregdesign/whistle/server/cmd/whistle@v0.4.0
-docker pull ghcr.io/anaregdesign/whistle:v0.4.0
+go install github.com/anaregdesign/whistle/server/cmd/whistle@v0.5.0
+docker pull ghcr.io/anaregdesign/whistle:v0.5.0
 ```
 
-The Go SDK, Protobuf bindings and Server share a root Go module and release
-tag. Follow the [Hitch bootstrap guide](docs/configuration.md#hitch-bootstrap)
-to set up the Stores. v0.4.0 retains the v0.3.0 wire schema and route
+Follow the [Hitch bootstrap guide](docs/configuration.md#hitch-bootstrap)
+to set up the Stores. v0.5.0 retains the v0.3.0 wire schema and route
 manifest. For a first installation, use a fresh dedicated Keyspace.
 Drain and fence any pre-v0.3 installation first. Review the
 [cutover instructions](docs/delivery-plan.md#storage-and-rollout) before
@@ -287,12 +301,12 @@ Start with a GitHub Issue. Review the [specification](docs/specification.md),
 [wire schema](pb/proto/whistle/v1/whistle.proto) and
 [verification scope](docs/verification.md) together.
 
+The root [Go workspace](go.work) links four modules. The examples use
+the public SDK and have a separate, local-only module. Run the checks
+from the repository root.
+
 ```sh
-go mod tidy -diff
-go mod verify
-go vet ./...
-go test -race ./...
-go build ./...
+scripts/check-modules.sh
 (cd pb && buf lint && buf format --diff --exit-code && buf generate)
 git diff --exit-code -- pb/whistle
 (cd formal && lake build && for m in Publication Dispatch Recovery Transport Whistle Schedule DeliveryPolicy Flow Settlement History Sdk; do lake env leanchecker "$m" || exit 1; done)
@@ -304,10 +318,24 @@ workflow](.github/workflows/sdk-js.yml) uses a separate npm package version.
 Run it on main with the version in `sdks/node/package.json`. Enable
 `publish` to publish the tested tarball and verify a fresh install.
 [CI](.github/workflows/ci.yml) also runs the Server image against Hitch.
-The [release workflow](.github/workflows/release.yml) checks the tag
-on main, tests a fresh Go consumer and verifies the Linux amd64 and arm64
-image index. It exercises the published image on the runner before creating
-the GitHub Release.
+
+### Go releases
+
+Each published Go module has its own GitHub Release. For the module split,
+publish the tags in this order so each dependency is available before its
+consumers.
+
+| Module | GitHub tag | Contents |
+| --- | --- | --- |
+| [`github.com/anaregdesign/whistle/pb`](pb/go.mod) | `pb/v0.5.0` | Protobuf messages and Connect bindings |
+| [`github.com/anaregdesign/whistle/sdks/go`](sdks/go/go.mod) | `sdks/go/v0.5.0` | Go client and Push decoder |
+| [`github.com/anaregdesign/whistle/server`](server/go.mod) | `server/v0.5.0` | Server and its container image |
+
+The [release workflow](.github/workflows/release.yml) checks each tag
+against main and tests the tagged module in a fresh Go consumer. Only a
+Server tag publishes to GHCR. The workflow verifies the Linux amd64 and
+arm64 image index and exercises the published image before creating the
+Server release.
 
 ## Monitoring and benchmarks
 

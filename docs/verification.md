@@ -150,15 +150,19 @@ without assuming knowledge of a remote system's internal state.
 
 ## Implementation checks
 
-[CI](../.github/workflows/ci.yml) runs the module checks above for pull
+[CI](../.github/workflows/ci.yml) runs the Lean checks above for pull
 requests and main. It checks the SHA-256 of the pinned Lean distribution
-and rejects proof placeholders and custom axioms. The
-[release workflow](../.github/workflows/release.yml) reuses these checks
-before publishing an image.
+and rejects proof placeholders and custom axioms.
+[Go checks](../scripts/check-modules.sh) cover the four modules in
+[go.work](../go.work) and their standalone builds. The
+[release workflow](../.github/workflows/release.yml) verifies a fresh
+consumer for each [Go module tag](../README.md#go-releases). The SDK
+consumer check rejects dependencies on the Whistle Server, Hitch,
+the old root module or examples. Only Server releases publish and verify an image.
 
 | Check | Evidence |
 | --- | --- |
-| `go test -race ./...` | [Broker tests](../server/internal/broker) exercise concurrent reservations, ambiguous Apply outcomes, stale receipts, retry boundaries, competing operator actions, scope isolation and cleanup after history expiry. Time advances through an injected clock for the 7-day and 30-day boundaries. Virtual time also covers local bind notifications, remote progress, interrupted waits and retry scheduling. |
+| `go test -race ./server/...` | [Broker tests](../server/internal/broker) exercise concurrent reservations, ambiguous Apply outcomes, stale receipts, retry boundaries, competing operator actions, scope isolation and cleanup after history expiry. Time advances through an injected clock for the 7-day and 30-day boundaries. Virtual time also covers local bind notifications, remote progress, interrupted waits and retry scheduling. |
 | Query tests | [GetEvent tests](../server/internal/broker/query_test.go) interleave descriptor reads with expiry and binding. [History page tests](../server/internal/broker/history_page_test.go) compare the chosen prefix with full Protobuf serialization at length and token boundaries. |
 | Periodic publication | [Configuration](../server/internal/config/policy_test.go) and [broker](../server/internal/broker/tick_test.go) tests cover opt-in, bounds, reserved IDs, grant scope, exact wire fields, a lost reply, shared replica state, restart, clock jumps, capacity failure and shutdown. [TestHitch](../server/integration/hitch_test.go) checks matching Pull and authenticated Push deliveries for two slots. |
 | Schedule and flow | [Scheduling](../server/internal/broker/schedule_test.go) covers promotion versus cancellation, restart, lost replies and logical expiry. [Flow](../server/internal/broker/flow_test.go) covers shared rate and active counts, revoked scope, pause replay, audit eviction and admission races. |

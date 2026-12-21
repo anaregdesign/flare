@@ -3,10 +3,10 @@ name: TypeScript SDK
 on:
   pull_request:
     branches: [main]
-    paths: ['sdks/node/**', 'pb/**', 'go.mod', 'go.sum', 'server/**', 'scripts/check-hitch.sh', 'deploy/compose/**', '.github/workflows/sdk-js.yml']
+    paths: ['sdks/node/**', 'pb/**', 'go.work', 'go.work.sum', 'sdks/go/**', 'examples/go.*', 'server/**', 'scripts/check-hitch.sh', 'deploy/compose/**', '.github/workflows/sdk-js.yml']
   push:
     branches: [main]
-    paths: ['sdks/node/**', 'pb/**', 'go.mod', 'go.sum', 'server/**', 'scripts/check-hitch.sh', 'deploy/compose/**', '.github/workflows/sdk-js.yml']
+    paths: ['sdks/node/**', 'pb/**', 'go.work', 'go.work.sum', 'sdks/go/**', 'examples/go.*', 'server/**', 'scripts/check-hitch.sh', 'deploy/compose/**', '.github/workflows/sdk-js.yml']
   workflow_dispatch:
     inputs:
       version:
@@ -37,8 +37,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
-          go-version-file: go.mod
-          cache-dependency-path: go.sum
+          go-version-file: server/go.mod
+          cache-dependency-path: '**/go.sum'
       - uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6 # v1.7.0
         with:
           version: 1.72.0

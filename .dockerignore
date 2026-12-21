@@ -1,6 +1,14 @@
 *
-!go.mod
-!go.sum
+!go.work
+!go.work.sum
+!examples/go.mod
+!examples/go.sum
+!sdks/go/go.mod
+!sdks/go/go.sum
+!pb/go.mod
+!pb/go.sum
+!server/go.mod
+!server/go.sum
 !pb/
 !pb/whistle/
 !pb/whistle/**/*.go

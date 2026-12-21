@@ -16,7 +16,6 @@ defaults:
 
 env:
   GOTOOLCHAIN: local
-  GOWORK: "off"
 
 jobs:
   verify:
@@ -26,11 +25,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
-          go-version-file: go.mod
+          go-version-file: server/go.mod
+          cache-dependency-path: '**/go.sum'
 
       - uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6 # v1.7.0
         with:
@@ -39,20 +40,19 @@ jobs:
 
       - name: Verify the schema and generated Go bindings
         working-directory: pb
+        env:
+          GOWORK: "off"
         run: |
           buf lint
           buf format --diff --exit-code
           buf generate --output "$RUNNER_TEMP/generated"
           diff -ru whistle "$RUNNER_TEMP/generated/whistle"
 
-      - name: Check the complete Go module
-        run: |
-          go mod tidy -diff
-          go mod verify
-          go vet ./...
-          go test -race ./...
-          go test ./server/internal/broker -run '^$' -bench '^BenchmarkBroker$' -benchtime=1x
-          go build ./...
+      - name: Check standalone modules and the workspace
+        run: scripts/check-modules.sh
+
+      - name: Exercise the Broker benchmarks
+        run: go test ./server/internal/broker -run '^$' -bench '^BenchmarkBroker$' -benchtime=1x
 
   lean:
     name: Verify Lean contracts
@@ -68,7 +68,8 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
-          go-version-file: go.mod
+          go-version-file: server/go.mod
+          cache-dependency-path: '**/go.sum'
 
       - name: Install pinned Lean
         run: |
@@ -120,7 +121,8 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
-          go-version-file: go.mod
+          go-version-file: server/go.mod
+          cache-dependency-path: '**/go.sum'
 
       - name: Run the public SDK against the server image and Hitch
         env:
