@@ -120,7 +120,10 @@ policy digest.
 ## Environment
 
 The [Server schema](../server/internal/config/schema.go) defines the settings
-for the `whistle` command. See the [environment contract](environment.md) for
+for the `whistle` command and the [hosting package](hosting.md).
+An external host uses the rows marked `hosting` and supplies its own verified
+TLS listener. Always provide `WHISTLE_TLS_CLIENT_CA_FILE` for Whistle, even if
+the listener trusts multiple products. See the [environment contract](environment.md) for
 the shared terminology and acceptance rules. Resolve paths inside the Server's
 filesystem. Supply only file paths for credentials, and put the contents of
 `topics.json` in `WHISTLE_TOPICS`. The Direct SDK checks the complete routing
@@ -135,17 +138,17 @@ policy, grants and credential references before starting work.
 | `WHISTLE_LISTEN_ADDR` | TLS 1.3 listen address, port 1 to 65535 | whistle | optional | host:port | `127.0.0.1:8080` | `127.0.0.1:8080` | false |
 | `WHISTLE_TLS_CERT_FILE` | Server certificate chain for the public API hostname | whistle | required | PEM file path | — | `/run/whistle/tls.pem` | false |
 | `WHISTLE_TLS_KEY_FILE` | Server private key matching the certificate chain | whistle | required | PEM file path | — | `/run/whistle/tls-key.pem` | true |
-| `WHISTLE_TLS_CLIENT_CA_FILE` | CA bundle for incoming client certificates, up to 1 MiB | whistle | required | PEM file path | — | `/run/whistle/client-ca.pem` | false |
-| `WHISTLE_TLS_METRICS_CLIENT_URIS` | Exact verified client URI grants for GET /metrics, disabled without grants | whistle | optional | JSON array of distinct absolute URIs | — | `["spiffe://whistle.test/metrics"]` | false |
-| `WHISTLE_HITCH_MODE` | Hitch connection mode | whistle | optional | direct | `direct` | `direct` | false |
-| `WHISTLE_HITCH_SEEDS` | Three Hitch Catalog voters with distinct positive decimal Store IDs and distinct HTTPS origins | whistle | required in Direct, forbidden in Gateway | comma-separated id=https://host:port | — | `1=https://a:8443,2=https://b:8443,3=https://c:8443` | false |
-| `WHISTLE_HITCH_ENDPOINT` | Hitch Gateway is unsupported, omit this variable | whistle | forbidden | HTTPS origin | — | — | false |
-| `WHISTLE_HITCH_KEYSPACE` | Dedicated Hitch Keyspace in the bootstrap policy | whistle | optional | canonical Keyspace name | `whistle` | `whistle` | false |
-| `WHISTLE_HITCH_CA_FILE` | Store CA bundle, up to 1 MiB | whistle | required | PEM file path | — | `/run/whistle/hitch-ca.pem` | false |
-| `WHISTLE_HITCH_CERT_FILE` | Hitch client certificate chain with one `hitch://coordinator/<id>` URI SAN | whistle | required | PEM file path | — | `/run/whistle/coordinator.pem` | false |
-| `WHISTLE_HITCH_KEY_FILE` | Hitch client private key matching the coordinator certificate | whistle | required | PEM file path | — | `/run/whistle/coordinator-key.pem` | true |
-| `WHISTLE_HITCH_POLICY_FILE` | Complete HITCH_STORE_MESSAGING bootstrap array across all Keyspaces, up to 1 MiB | whistle | required | JSON file path | — | `/run/whistle/messaging.json` | false |
-| `WHISTLE_TOPICS` | Source Topics and Subscriptions with client URI grants and outbound Push destinations | whistle | required | nonempty JSON array | — | — | true |
+| `WHISTLE_TLS_CLIENT_CA_FILE` | CA bundle for incoming client certificates, up to 1 MiB | whistle, hosting | required | PEM file path | — | `/run/whistle/client-ca.pem` | false |
+| `WHISTLE_TLS_METRICS_CLIENT_URIS` | Exact verified client URI grants for GET /metrics, disabled without grants | whistle, hosting | optional | JSON array of distinct absolute URIs | — | `["spiffe://whistle.test/metrics"]` | false |
+| `WHISTLE_HITCH_MODE` | Hitch connection mode | whistle, hosting | optional | direct | `direct` | `direct` | false |
+| `WHISTLE_HITCH_SEEDS` | Three Hitch Catalog voters with distinct positive decimal Store IDs and distinct HTTPS origins | whistle, hosting | required in Direct, forbidden in Gateway | comma-separated id=https://host:port | — | `1=https://a:8443,2=https://b:8443,3=https://c:8443` | false |
+| `WHISTLE_HITCH_ENDPOINT` | Hitch Gateway is unsupported, omit this variable | whistle, hosting | forbidden | HTTPS origin | — | — | false |
+| `WHISTLE_HITCH_KEYSPACE` | Dedicated Hitch Keyspace in the bootstrap policy | whistle, hosting | optional | canonical Keyspace name | `whistle` | `whistle` | false |
+| `WHISTLE_HITCH_CA_FILE` | Store CA bundle, up to 1 MiB | whistle, hosting | required | PEM file path | — | `/run/whistle/hitch-ca.pem` | false |
+| `WHISTLE_HITCH_CERT_FILE` | Hitch client certificate chain with one `hitch://coordinator/<id>` URI SAN | whistle, hosting | required | PEM file path | — | `/run/whistle/coordinator.pem` | false |
+| `WHISTLE_HITCH_KEY_FILE` | Hitch client private key matching the coordinator certificate | whistle, hosting | required | PEM file path | — | `/run/whistle/coordinator-key.pem` | true |
+| `WHISTLE_HITCH_POLICY_FILE` | Complete HITCH_STORE_MESSAGING bootstrap array across all Keyspaces, up to 1 MiB | whistle, hosting | required | JSON file path | — | `/run/whistle/messaging.json` | false |
+| `WHISTLE_TOPICS` | Source Topics and Subscriptions with client URI grants and outbound Push destinations | whistle, hosting | required | nonempty JSON array | — | — | true |
 
 <!-- schema:end -->
 

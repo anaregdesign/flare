@@ -82,6 +82,7 @@ jobs:
           esac
 
           if [[ "$selected" == server ]]; then
+            WHISTLE_SERVER_VERSION="$version" scripts/check-hosting-consumer.sh
             GOBIN="$consumer/bin" go -C "$consumer" install "$package@$version"
             if output=$("$consumer/bin/whistle" unexpected 2>&1) || [[ "$output" != *'whistle accepts no command-line arguments'* ]]; then
               echo 'Installed whistle binary did not reject an unexpected argument.'

@@ -51,6 +51,9 @@ jobs:
       - name: Check standalone modules and the workspace
         run: scripts/check-modules.sh
 
+      - name: Compile the integration suite as an external host
+        run: scripts/check-hosting-consumer.sh
+
       - name: Exercise the Broker benchmarks
         run: go test ./sdks/go/direct/internal/broker -run '^$' -bench '^BenchmarkBroker$' -benchtime=1x
 
@@ -105,6 +108,9 @@ jobs:
 
       - name: Check specifications and client identities
         run: ../scripts/check-authentication.sh
+
+      - name: Compare hosting decisions with Lean
+        run: ../scripts/check-hosting.sh
 
       - name: Compare Lean traces with the Go Broker
         run: ../scripts/check-differential.sh

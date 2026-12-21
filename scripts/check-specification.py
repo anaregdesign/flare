@@ -19,6 +19,7 @@ SECTIONS = {
 }
 # The reference must lead to the file defining each requirement in the range.
 CONTRACTS = {
+    "WH-HOST": (6, "docs/hosting.md", r"^\*\*{}\*\* "),
     "GO": (6, "sdks/go/contract.md", r"^## {} "),
     "CFG": (7, "docs/environment.md", r"^\| {} \|"),
     "AUTH": (3, AUTH, r"^\*\*{}\*\* "),
@@ -67,7 +68,8 @@ if __name__ == "__main__":
     paths = set(SECTIONS) | {path for _, path, _ in CONTRACTS.values()}
     files = {path: (ROOT / path).read_text() for path in paths}
     check(files)
-    for path, old, new in [(SPEC, "## Migration", "## Scope"),
+    for path, old, new in [("docs/hosting.md", "**WH-HOST-02**", "**WH-HOST-01**"),
+                           (SPEC, "## Migration", "## Scope"),
                            (SPEC, "](authentication.md)", "](environment.md)"),
                            (SPEC, "#health-probes", "#unknown"),
                            (AUTH, "**AUTH-01**", "**AUTH-02**"),
@@ -79,4 +81,4 @@ if __name__ == "__main__":
         except ValueError:
             continue
         raise SystemExit(f"Accepted invalid {path} after replacing {old}")
-    print("Checked README, service contract, 25 requirements and six negative cases")
+    print("Checked README, service contract, 31 requirements and seven negative cases")

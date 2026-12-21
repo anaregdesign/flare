@@ -81,6 +81,11 @@ the deduplication window. Keep the original request for an exact retry.
 
 ## Host the service
 
+For a shared listener use the [hosting package](../../../docs/hosting.md).
+It loads Whistle settings, verifies product trust, supervises workers and
+keeps probes and metrics separate. Use the lower-level API below if your
+application already supplies these controls.
+
 A host can add `mux.Handle(rt.Handler())` to a private `http.ServeMux`.
 Use a TLS 1.3 listener with trusted `ClientCAs`. Choose
 `tls.RequireAndVerifyClientCert` for an RPC-only listener. A listener shared

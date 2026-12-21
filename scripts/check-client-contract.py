@@ -5,7 +5,7 @@ import unicodedata
 from pathlib import Path
 
 DOC = Path(__file__).resolve().parents[1] / "sdks/go/contract.md"
-IDS = [f"GO-{i:02}" for i in range(1, 7)]
+HOST = DOC.parents[2] / "docs/hosting.md"
 WORD = re.compile(r"[\w]+(?:-[\w]+)*")
 FIXED = set("""API Flashlight Searchlight Whistle Go HTTP ID Lean Node SDK""".split())
 LITERALS = {
@@ -42,18 +42,61 @@ shutdown single six-step start started starting starts state stop storage stored
 successfully supply supports switches tag takes task term test tests text that the their
 then this those through to transport treat trip turn two untrusted unused use used uses
 valid validation verify versioned via waits when whenever whose with without work write
-writer writes
+writer writes package trust together closing
 """.split())
 
 
-def check(text, inventory=False):
-    sections = re.split(r"^## (GO-\d+) ", text, flags=re.M)
-    if sections[1::2] != IDS:
-        raise ValueError("Missing, reordered or repeated Go SDK requirements")
+# Technical vocabulary shared with the authentication, configuration,
+# delivery and operations references linked from docs/specification.md.
+HOST_NAMES = set("""CA TLS HTTP HTTPS JSON URI RPCs Topic Topics Push Pull Ack Publish
+Gateway Keyspace Issue 1 2 3 4 16 32 503""".split())
+HOST_TERMS = {
+    "AT01": ["TLS", "certificate", "certificates", "certificate-free", "client", "CA"],
+    "AT02": ["verified client leaf", "leaf", "chain"], "AT03": ["URI"],
+    "AT04": ["identity"], "AT05": ["grants"],
+    "CT02": ["product settings", "settings"], "CT03": ["lookup"], "CT04": ["optional"],
+    "ENV07": ["seeds"], "ENV09": ["Keyspace"], "MT03": ["admission", "admitted"],
+    "MT04": ["slot", "pools", "capacity"], "MT08": ["scrape", "metrics"],
+    "MT09": ["drain"], "OPS-01": ["probe", "probes", "ping"],
+    "WH-HOST-02": ["messaging policy", "coordinator", "broker", "cluster"],
+    "WH-HOST-04": ["operator", "receipts", "unary"],
+    "WH-HOST-05": ["deadline", "seconds", "timeout", "worker", "cancellation", "Cancellation"],
+    "WH-HOST-06": ["producer ID", "deduplication", "window", "restart"],
+}
+HOST_LITERALS = {
+    "RunWorkers", "Load", "LoadServer", "Drain", "Close", "LookupPublish",
+    "github.com/anaregdesign/whistle/server/hosting@v0.9.0", "ClientCAFile", "Keyspaces",
+    "Open", "Handler", "/whistle.v1.WhistleService/", "Metrics", "Ready", "NewClient",
+}
+HOST_PROSE = set("""
+absent accepted action active address against all allow also apply arrange available back binds
+blocked bounded cancel canceled checked cleanup clients collisions combined command complete confer
+connections connects considering credentials dedicated delivery diagnostics distinct down duplicate
+durable during enabled end even event exact example exit expose fail fails field fields finish if
+including inconsistent initialized install invocation joins keep keeps key later leave live loaded
+local may messaging migration modes more most must needs new nil occupied only original other out
+outbound owned owns partial passes pending permit policy prefix prepare private proof readers receives
+rechecks record register releases reopen repeated report require requirements requires resolve
+responsible restore retry return returned review roll roots run serve serving shows shut signals
+simultaneous stable standalone startup still stops succeed successful supervise survive than three
+time under unexpected verification versions which within writers
+""".split())
+
+
+def check(text, inventory=False, doc=DOC):
+    host = doc == HOST
+    prefix, count = ("WH", 7) if host else ("GT", 22)
+    ids = [f"{'WH-HOST' if host else 'GO'}-{i:02}" for i in range(1, 7)]
+    pattern = r"^\*\*(WH-HOST-\d+)\*\* " if host else r"^## (GO-\d+) "
+    sections = re.split(pattern, text, flags=re.M)
+    if sections[1::2] != ids:
+        raise ValueError(f"{doc}: missing, reordered or repeated requirements")
     bodies = dict(zip(sections[1::2], sections[2::2]))
+    if host:
+        bodies[ids[-1]] = bodies[ids[-1]].split("## Use", 1)[0]
     terms, keys, labels = {}, set(), {}
     for line in text.splitlines():
-        if not line.startswith("| GT"):
+        if not line.startswith("| " + prefix):
             continue
         key, term, meaning, refs = (s.strip() for s in line.strip("|").split("|"))
         normal = re.sub(r"[-_\s]+", " ", unicodedata.normalize("NFKC", term).casefold())
@@ -65,8 +108,14 @@ def check(text, inventory=False):
         for ref in refs.split(", "):
             if ref not in bodies or not re.search(r"(?<!\w)" + re.escape(term) + r"s?(?!\w)", bodies[ref]):
                 raise ValueError(f"Missing use of {term} at {ref}")
-    if keys != {f"GT{i:02}" for i in range(1, 23)}:
+    if keys != {f"{prefix}{i:02}" for i in range(1, count + 1)}:
         raise ValueError("Missing or unexpected glossary definition")
+    if host:
+        labels.update({term: key for key, words in HOST_TERMS.items() for term in words})
+        for row in DOC.read_text().splitlines():
+            if row.startswith("| GT"):
+                key, term, *_ = (s.strip() for s in row.strip("|").split("|"))
+                labels[term] = key
     labels["statuses"] = labels["status"]
     labels.update({t + "s": labels[t] for t in ("route", "caller", "trace", "submission", "grant")})
     pattern = re.compile(r"(?<!\w)(?:" + "|".join(
@@ -76,24 +125,27 @@ def check(text, inventory=False):
         # Targets are fixed references. All code spans must be reviewed.
         def record(m, category):
             if inventory:
-                print(f"{DOC}:{n}:{m.start()+1}\t{category}\t{m.group()}")
+                print(f"{doc}:{n}:{m.start()+1}\t{category}\t{m.group()}")
             return " " * len(m.group())
 
-        line = re.sub(r"\]\([^)]+\)|#\d+|\b(?:GT\d+|GO-\d+)\b",
+        refs = r"\]\([^)]+\)|#\d+|\b(?:GT\d+|GO-\d+)\b"
+        if host:
+            refs += r"|\b(?:WH\d+|WH-HOST-\d+|AUTH-\d+|OPS-\d+|168f167|v0\.[89]\.0)\b"
+        line = re.sub(refs,
                       lambda m: record(m, "reference"), raw)
         for literal in re.findall(r"`([^`]+)`", raw):
-            if literal not in LITERALS:
-                raise ValueError(f"{DOC}:{n} unknown literal {literal!r}")
+            if literal not in (HOST_LITERALS if host else LITERALS):
+                raise ValueError(f"{doc}:{n} unknown literal {literal!r}")
         line = re.sub(r"`[^`]+`", lambda m: record(m, "literal"), line)
         line = pattern.sub(lambda m: record(m, labels[m.group()]), line)
         for m in WORD.finditer(line):
             word = m.group()
-            if word in FIXED:
+            if word in FIXED or host and word in HOST_NAMES:
                 record(m, "name")
-            elif word.casefold() in PROSE:
+            elif word.casefold() in PROSE or host and word.casefold() in HOST_PROSE:
                 record(m, "prose")
             else:
-                unknown.append(f"{DOC}:{n}:{m.start()+1} unclassified {word!r}")
+                unknown.append(f"{doc}:{n}:{m.start()+1} unclassified {word!r}")
     if unknown:
         raise ValueError("\n".join(unknown))
     return len(terms)
@@ -109,4 +161,13 @@ if __name__ == "__main__":
         except ValueError:
             continue
         raise SystemExit("Contract audit accepted invalid input")
-    print(f"Verified {size} glossary entries and {len(IDS)} requirements.")
+    hosting = HOST.read_text()
+    added = check(hosting, "--inventory" in sys.argv, HOST)
+    for mutation in (hosting + "\nNewConcept", hosting.replace("WH02 | hosting package", "WH02 | host"),
+                     hosting.replace("the worker run.", "the WorkerRun."), hosting.replace("`Drain`", "`drain`")):
+        try:
+            check(mutation, doc=HOST)
+        except ValueError:
+            continue
+        raise SystemExit("Hosting audit accepted invalid input")
+    print(f"Verified {size + added} glossary entries and 12 requirements.")

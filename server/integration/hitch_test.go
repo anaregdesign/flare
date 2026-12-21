@@ -34,6 +34,8 @@ func exerciseHitch(t *testing.T, embedded bool) {
 	f.start()
 	f.checkClientIdentities()
 	if embedded {
+		f.checkHostedRoutes()
+		f.checkLostPublish()
 		f.checkParity()
 	}
 
@@ -90,6 +92,9 @@ func exerciseHitch(t *testing.T, embedded bool) {
 	}
 
 	t.Log("restart with an active Pull attempt, expire without polling, then ACK")
+	if embedded {
+		f.checkDrain()
+	}
 	f.stop()
 	f.start()
 	f.checkDuplicate(first, pub)
@@ -348,7 +353,7 @@ func (f *fixture) checkDeliveryControls() {
 	if err != nil || state.Paused || state.InFlight != 1 || state.MaxInFlight != 1 || state.MinIntervalMillis != 5 || state.Revision != 2 {
 		t.Fatalf("flow = %v, %v", state, err)
 	}
-	f.confirm(p)
+	f.confirmUnderPressure(p)
 	f.waitSettled("pull", sdk.LaneNormal, 5)
 	records := f.history(scheduled.PublicationId, "pull")
 	if len(records) != 3 || !records[1].LeaseExtended || records[2].Deadline != want {

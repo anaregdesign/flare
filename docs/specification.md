@@ -12,13 +12,14 @@ The [Go SDK glossary](../sdks/go/contract.md#glossary) defines Client,
 Direct, Remote and trusted host. The [environment](environment.md) defines
 the product prefix and setting scope. [Authentication](authentication.md#glossary)
 defines the application identity and grant. [Prometheus](prometheus.md)
-defines handler and admission measurements. The [delivery glossary](#glossary) covers product terms.
+defines handler and admission measurements. The [hosting glossary](hosting.md#glossary) covers shared listeners and readiness. The [delivery glossary](#glossary) covers product terms.
 
 ## Requirements
 
 | IDs | Contract | Responsibility |
 | --- | --- | --- |
 | GO-01 to GO-06 | [Go SDK](../sdks/go/contract.md) | Bind the caller and execution route. Share behavior across Direct and Remote. |
+| WH-HOST-01 to WH-HOST-06 | [Hosting](hosting.md) | Reuse the Server configuration and supervise delivery on a shared listener. |
 | CFG-01 to CFG-07 | [Environment](environment.md) | Load and validate the command settings before startup. |
 | AUTH-01 to AUTH-03 | [Authentication](authentication.md) | Bind one verified URI SAN to exact grants. Leave user authorization to the application. |
 | MET-01 to MET-04 | [Prometheus](prometheus.md) | Prefix product metrics and separate RPC observations from admission. |

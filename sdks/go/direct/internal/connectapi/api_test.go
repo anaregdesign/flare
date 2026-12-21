@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -148,16 +150,18 @@ func (b *pausedBody) Read(p []byte) (int, error) {
 }
 
 // Stop in request decoding so no broker or timing assumption is required.
-func fillPool(t *testing.T, h http.Handler, path string, slots int) {
+func fillPool(t *testing.T, h http.Handler, path string, slots int) func() {
 	t.Helper()
 	entered := make(chan struct{}, slots)
 	release := make(chan struct{})
 	var workers sync.WaitGroup
-	t.Cleanup(func() { close(release); workers.Wait() })
+	ctx, cancel := context.WithCancel(t.Context())
+	releaseAll := sync.OnceFunc(func() { cancel(); close(release); workers.Wait() })
+	t.Cleanup(releaseAll)
 	for range slots {
 		workers.Go(func() {
 			r := jsonRPC(path, &pausedBody{started: entered, release: release, Reader: strings.NewReader("{}")})
-			h.ServeHTTP(httptest.NewRecorder(), r)
+			h.ServeHTTP(httptest.NewRecorder(), r.WithContext(ctx))
 		})
 	}
 	timeout := time.After(5 * time.Second)
@@ -168,11 +172,12 @@ func fillPool(t *testing.T, h http.Handler, path string, slots int) {
 			t.Fatalf("%s did not fill its admission pool", path)
 		}
 	}
+	return releaseAll
 }
 
 func TestPullPressurePreservesSettlementAndOperatorAdmission(t *testing.T) {
 	h := testHandler(&broker.Broker{}, metrics.New([]string{readerURI}))
-	fillPool(t, h, pbconnect.WhistleServicePullProcedure, 32)
+	release := fillPool(t, h, pbconnect.WhistleServicePullProcedure, 32)
 	for path, want := range map[string]int{
 		pbconnect.WhistleServicePullProcedure:            http.StatusServiceUnavailable,
 		pbconnect.WhistleServicePublishProcedure:         http.StatusUnauthorized,
@@ -201,6 +206,48 @@ func TestPullPressurePreservesSettlementAndOperatorAdmission(t *testing.T) {
 	} {
 		if !strings.Contains(body, sample+"\n") {
 			t.Errorf("missing %s", sample)
+		}
+	}
+	release()
+	if !strings.Contains(scrape(t, h), `whistle_rpc_admission_in_flight{pool="pull"} 0`+"\n") {
+		t.Fatal("canceled Pull slots still occupied")
+	}
+}
+
+func TestHostingPools(t *testing.T) {
+	data, err := os.ReadFile("testdata/hosting.tsv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := map[string]string{
+		"pull": pbconnect.WhistleServicePullProcedure, "calls": pbconnect.WhistleServicePublishProcedure,
+		"operations": pbconnect.WhistleServiceSetPausedProcedure, "settlements": pbconnect.WhistleServiceAckProcedure,
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	if len(lines) != 8 {
+		t.Fatalf("admission cases: %d", len(lines))
+	}
+	for _, line := range lines {
+		fields := strings.Fields(line)
+		if len(fields) != 4 || fields[0] != "pool" || paths[fields[1]] == "" {
+			t.Fatal(line)
+		}
+		h := testHandler(&broker.Broker{}, nil)
+		n, err := strconv.Atoi(fields[2])
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := paths[fields[1]]
+		release := fillPool(t, h, path, n)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, jsonRPC(path, strings.NewReader("{}")))
+		release()
+		want := http.StatusServiceUnavailable
+		if fields[3] == "true" {
+			want = http.StatusUnauthorized
+		}
+		if w.Code != want {
+			t.Fatalf("%s got %d", line, w.Code)
 		}
 	}
 }
@@ -308,7 +355,7 @@ func TestSharedAdmission(t *testing.T) {
 	if path != "/whistle.v1.WhistleService/" {
 		t.Fatalf("unexpected path %q", path)
 	}
-	fillPool(t, h, pbconnect.WhistleServicePullProcedure, 32)
+	release := fillPool(t, h, pbconnect.WhistleServicePullProcedure, 32)
 	c := s.Local("spiffe://test/receiver")
 	req := connect.NewRequest(&pb.PullRequest{})
 	if _, err := c.Pull(t.Context(), req); connect.CodeOf(err) != connect.CodeUnavailable {
@@ -323,6 +370,10 @@ func TestSharedAdmission(t *testing.T) {
 	if !strings.Contains(body, `whistle_rpc_admission_rejections_total{pool="pull",reason="overloaded"} 1`+"\n") ||
 		strings.Contains(body, "whistle_rpc_requests_total") || strings.Contains(body, "whistle_rpc_in_flight") || strings.Contains(body, "whistle_rpc_duration_seconds") {
 		t.Fatal("Direct calls must share admission and stay outside the Connect handler metrics")
+	}
+	release()
+	if _, err := c.Pull(t.Context(), req); connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Fatalf("Direct did not regain Pull admission after cancellation: %v", err)
 	}
 }
 

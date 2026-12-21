@@ -1,0 +1,25 @@
+trust	false	false	false	false
+trust	false	false	true	false
+trust	false	true	false	false
+trust	false	true	true	false
+trust	true	false	false	false
+trust	true	false	true	false
+trust	true	true	false	false
+trust	true	true	true	true
+run	0	open	false
+run	0	start	true
+run	0	again	true
+run	0	exit	false
+run	0	start	true
+run	0	drain	false
+run	0	blocked	false
+run	0	close	false
+run	0	close	false
+run	1	open	false
+run	1	drain	false
+run	1	blocked	false
+run	1	close	false
+run	2	open	false
+run	2	start	true
+run	2	close	false
+run	2	blocked	false
