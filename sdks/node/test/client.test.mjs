@@ -143,12 +143,18 @@ test("preserve Connect errors and never retry or follow redirects", async t => {
 });
 
 test("enforce per-call timeout, AbortSignal and the 512 KiB response limit", async t => {
-  const { client } = await fixture(t, method => method === "pull" ? undefined : { id: "a".repeat(512 << 10) });
-  await assert.rejects(client.pull(poll, { timeoutMs: 40 }), { code: Code.DeadlineExceeded });
   const controller = new AbortController();
-  const pending = client.pull(poll, { signal: controller.signal });
-  controller.abort();
-  await assert.rejects(pending, { code: Code.Canceled });
+  let cancel = false;
+  const { client } = await fixture(t, (method, res) => {
+    if (method !== "pull") return { id: "a".repeat(512 << 10) };
+    // Leave the long poll open. A canceled request can reset the socket on Bun.
+    res.on("error", error => assert.equal(error.code, "ECONNRESET"));
+    if (cancel) controller.abort();
+  });
+  await assert.rejects(client.pull(poll, { timeoutMs: 100 }), { code: Code.DeadlineExceeded });
+  // Cancel only once the server has read the second request body.
+  cancel = true;
+  await assert.rejects(client.pull(poll, { signal: controller.signal }), { code: Code.Canceled });
   await assert.rejects(client.getEvent({ lookup: { case: "publicationId", value: "pub" } }),
     { code: Code.ResourceExhausted });
 });
