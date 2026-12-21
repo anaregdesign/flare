@@ -10,12 +10,13 @@ import (
 
 	"github.com/anaregdesign/hitch/sdk"
 	"github.com/anaregdesign/whistle/sdks/go/direct/internal/broker"
+	"github.com/anaregdesign/whistle/sdks/go/direct/internal/identity"
 	"github.com/anaregdesign/whistle/sdks/go/direct/internal/push"
 )
 
 type topic struct {
 	Name             string          `json:"name"`
-	PublishTokenFile string          `json:"publish_token_file"`
+	PublishClientURI string          `json:"publish_client_uri"`
 	TickInterval     json.RawMessage `json:"tick_interval,omitempty"`
 	Subscriptions    []subscription  `json:"subscriptions"`
 }
@@ -23,8 +24,8 @@ type topic struct {
 type subscription struct {
 	Name             string       `json:"name"`
 	RedriveTopic     string       `json:"redrive_topic"`
-	PullTokenFile    string       `json:"pull_token_file"`
-	HistoryTokenFile string       `json:"history_token_file"`
+	PullClientURI    string       `json:"pull_client_uri"`
+	HistoryClientURI string       `json:"history_client_uri"`
 	Operators        []operator   `json:"operators"`
 	Push             *destination `json:"push,omitempty"`
 	MaxInFlight      uint32       `json:"max_in_flight,omitempty"`
@@ -42,7 +43,7 @@ type retryConfig struct {
 
 type operator struct {
 	Name        string `json:"name"`
-	TokenFile   string `json:"token_file"`
+	ClientURI   string `json:"client_uri"`
 	ReadPayload bool   `json:"read_payload"`
 	Discard     bool   `json:"discard"`
 }
@@ -74,7 +75,7 @@ func (used credentials) read(path string) (string, error) {
 		return "", errors.New("expected a 32-4096 byte bearer token")
 	}
 	if used.seen[token] {
-		return "", errors.New("use a distinct credential for each role and destination")
+		return "", errors.New("use a distinct credential for each Push destination")
 	}
 	used.seen[token] = true
 	return token, nil
@@ -95,11 +96,10 @@ func routes(raw string, policy map[string]policyTopic, principal string, used cr
 			return nil, errors.New("source Topic or Group count differs from the bootstrap manifest")
 		}
 		delete(policy, t.Name)
-		token, err := used.read(t.PublishTokenFile)
-		if err != nil {
-			return nil, fmt.Errorf("Topic %s publisher: %w", t.Name, err)
+		if !identity.Valid(t.PublishClientURI) {
+			return nil, fmt.Errorf("Topic %s requires a valid publish_client_uri", t.Name)
 		}
-		item := broker.Topic{Name: t.Name, PublishToken: token}
+		item := broker.Topic{Name: t.Name, PublishClientURI: t.PublishClientURI}
 		if t.TickInterval != nil {
 			var interval string
 			if json.Unmarshal(t.TickInterval, &interval) != nil {
@@ -175,8 +175,8 @@ func (s subscription) deliveryPolicy(sub *broker.Subscription) error {
 }
 
 func (s subscription) configure(sub *broker.Subscription, used credentials) error {
-	if (s.PullTokenFile == "") == (s.Push == nil) {
-		return errors.New("choose exactly one of pull_token_file or push")
+	if (s.PullClientURI == "") == (s.Push == nil) {
+		return errors.New("choose exactly one of pull_client_uri or push")
 	}
 	if len(s.Operators) == 0 {
 		return errors.New("at least one DLQ operator is required")
@@ -185,28 +185,30 @@ func (s subscription) configure(sub *broker.Subscription, used credentials) erro
 		return err
 	}
 	names := make(map[string]bool)
+	clients := make(map[string]bool)
 	for _, op := range s.Operators {
 		if !sdk.ValidKeyspace(op.Name) || names[op.Name] {
 			return errors.New("invalid or duplicate operator identity")
 		}
 		names[op.Name] = true
-		token, err := used.read(op.TokenFile)
-		if err != nil {
-			return fmt.Errorf("operator %s: %w", op.Name, err)
+		if !identity.Valid(op.ClientURI) || clients[op.ClientURI] {
+			return fmt.Errorf("operator %s has invalid or ambiguous client_uri", op.Name)
 		}
-		sub.Operators = append(sub.Operators, broker.Operator{Name: op.Name, Token: token, ReadPayload: op.ReadPayload, Discard: op.Discard})
+		clients[op.ClientURI] = true
+		sub.Operators = append(sub.Operators, broker.Operator{Name: op.Name, ClientURI: op.ClientURI, ReadPayload: op.ReadPayload, Discard: op.Discard})
+	}
+	if s.HistoryClientURI != "" && !identity.Valid(s.HistoryClientURI) {
+		return errors.New("invalid history_client_uri")
+	}
+	sub.HistoryClientURI = s.HistoryClientURI
+	if s.Push == nil {
+		if !identity.Valid(s.PullClientURI) {
+			return errors.New("invalid pull_client_uri")
+		}
+		sub.PullClientURI = s.PullClientURI
+		return nil
 	}
 	var err error
-	if s.HistoryTokenFile != "" {
-		sub.HistoryToken, err = used.read(s.HistoryTokenFile)
-		if err != nil {
-			return fmt.Errorf("history: %w", err)
-		}
-	}
-	if s.Push == nil {
-		sub.PullToken, err = used.read(s.PullTokenFile)
-		return err
-	}
 	p := s.Push
 	timeout := broker.DefaultPushTimeout
 	if p.Timeout != nil {

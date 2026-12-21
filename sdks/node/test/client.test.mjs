@@ -48,7 +48,7 @@ test("all RPCs use authenticated binary Connect and preserve typed requests and 
     const result = await client[method](request, { timeoutMs: 4500, headers: { Authorization: "ignored" } });
     const call = calls.shift();
     assert.equal(call.method, method);
-    assert.equal(call.headers.authorization, "Bearer fixture-token");
+    assert.equal(call.headers.authorization, undefined);
     assert.equal(call.headers["content-type"], "application/proto");
     assert.equal(call.headers["connect-timeout-ms"], "4500");
     const { input, output } = WhistleService.method[method];
@@ -116,16 +116,20 @@ test("reject invalid JS inputs before sending, including silent scheduling and p
   assert.equal(calls.length, 0);
 });
 
-test("client accepts only valid credentials and HTTPS or literal loopback HTTP", () => {
-  const init = (baseUrl, token = "secret") => new WhistleClient({ baseUrl, token });
-  for (const url of ["https://example.org/path", "http://127.0.1.2", "http://[::1]:8080"]) init(url);
+test("client requires HTTPS and nonempty mTLS credentials for every endpoint", () => {
+  const init = (baseUrl, opts) => new WhistleClient({ baseUrl, ca: "ca", cert: "cert", key: "key", ...opts });
+  for (const url of ["https://example.org/path", "https://127.0.1.2", "https://[::1]:8080"]) init(url);
   for (const url of ["https://:443", "https://x:0", "https://x:", "https://x:65536", "https://secret@x",
     "https://x?", "https://x#secret", "https://x\\y", "https://x\ny", "https:///x", "file:///x",
-    "http://localhost", "http://10.0.0.1", "http://127.0.0.1.example", "http://127.1", "http://2130706433"]) {
+    "http://127.0.0.1", "http://[::1]:8080", "http://localhost", "http://10.0.0.1",
+    "http://127.0.0.1.example", "http://127.1", "http://2130706433"]) {
     assert.throws(() => init(url), e => e instanceof TypeError && !e.message.includes("secret"), url);
   }
-  for (const token of ["", null, "a".repeat(4097), "Bearer secret", "secret\r\nX: y"]) {
-    assert.throws(() => init("https://example.org", token), { message: "invalid Whistle bearer token" });
+  assert.throws(() => new WhistleClient({ baseUrl: "https://example.org", token: "legacy" }), TypeError);
+  for (const field of ["ca", "cert", "key"]) {
+    for (const value of ["", null, undefined, new Uint8Array(), {}]) {
+      assert.throws(() => init("https://example.org", { [field]: value }), TypeError);
+    }
   }
 });
 

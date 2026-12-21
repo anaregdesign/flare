@@ -13,6 +13,7 @@ import (
 	"github.com/anaregdesign/whistle/sdks/go/direct/internal/broker"
 	"github.com/anaregdesign/whistle/sdks/go/direct/internal/connectapi"
 	"github.com/anaregdesign/whistle/sdks/go/direct/internal/hitchstore"
+	"github.com/anaregdesign/whistle/sdks/go/direct/internal/identity"
 	"github.com/anaregdesign/whistle/sdks/go/direct/internal/metrics"
 	"github.com/anaregdesign/whistle/sdks/go/direct/internal/storage"
 )
@@ -53,7 +54,7 @@ func Open(ctx context.Context, c Config) (*Runtime, error) {
 		return nil, err
 	}
 	var store storage.Store = hitchstore.New(space, cfg.digest)
-	m := metrics.New(cfg.metricsToken)
+	m := metrics.New(c.MetricsClientURIs)
 	if m != nil {
 		store = m.Store(store)
 	}
@@ -68,19 +69,23 @@ func Open(ctx context.Context, c Config) (*Runtime, error) {
 	return &Runtime{client: client, broker: b, service: connectapi.New(b, m), metrics: m}, nil
 }
 
-// NewClient binds one Whistle bearer token to the common client. As with
-// Remote, the broker checks grants on every call, including saved replays.
-func (r *Runtime) NewClient(token string) (*sdk.Client, error) {
+// NewClient binds the trusted host's asserted client URI to a Direct client.
+// The host authenticates the caller. The broker checks grants on every call.
+func (r *Runtime) NewClient(caller string) (*sdk.Client, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed {
 		return nil, errClosed
 	}
-	return sdk.NewServiceClient(r.service.Local(), token)
+	if !identity.Valid(caller) {
+		return nil, errors.New("invalid client URI")
+	}
+	return sdk.NewServiceClient(r.service.Local(caller))
 }
 
 // Handler returns the RPC prefix and handler for a host-owned ServeMux.
-// Require TLS outside loopback. No probes or scrape routes are registered.
+// Serve with TLS 1.3 and client certificate verification. A request without
+// a verified client URI cannot access RPCs.
 func (r *Runtime) Handler() (string, http.Handler) { return r.service.Handler() }
 
 // Metrics returns the protected scrape handler or nil if disabled.

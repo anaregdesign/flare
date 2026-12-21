@@ -2,6 +2,8 @@ package direct
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -52,9 +54,9 @@ func newTestRuntime(t *testing.T) (*Runtime, *blockingStore) {
 	t.Helper()
 	store := new(blockingStore)
 	b, err := broker.New(t.Context(), store, []broker.Topic{
-		{Name: "jobs", PublishToken: "publisher", Subscriptions: []broker.Subscription{{
-			Name: "mail", PullToken: "receiver", RedriveTopic: "retry", Principal: "coordinator", Partitions: 1,
-			Operators: []broker.Operator{{Name: "admin", Token: "operator"}},
+		{Name: "jobs", PublishClientURI: "spiffe://test/publisher", Subscriptions: []broker.Subscription{{
+			Name: "mail", PullClientURI: "spiffe://test/receiver", RedriveTopic: "retry", Principal: "coordinator", Partitions: 1,
+			Operators: []broker.Operator{{Name: "admin", ClientURI: "spiffe://test/operator"}},
 		}}},
 	})
 	if err != nil {
@@ -65,10 +67,37 @@ func newTestRuntime(t *testing.T) (*Runtime, *blockingStore) {
 	return r, store
 }
 
+func remotePublisher(t *testing.T, h http.Handler) *sdk.Client {
+	t.Helper()
+	cert, key := testKeyPairPaths(t, "spiffe://test/publisher")
+	pair, err := tls.LoadX509KeyPair(cert, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := x509.ParseCertificate(pair.Certificate[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(leaf)
+	srv := httptest.NewUnstartedServer(h)
+	srv.TLS = &tls.Config{ClientAuth: tls.VerifyClientCertIfGiven, ClientCAs: roots, MinVersion: tls.VersionTLS13}
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	transport := srv.Client().Transport.(*http.Transport).Clone()
+	transport.TLSClientConfig.Certificates = []tls.Certificate{pair}
+	t.Cleanup(transport.CloseIdleConnections)
+	client, err := sdk.NewClient(&http.Client{Transport: transport}, srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client
+}
+
 func TestNoFallbackAfterUnknown(t *testing.T) {
 	r, store := newTestRuntime(t)
 	ctx := t.Context()
-	client, err := r.NewClient("publisher")
+	client, err := r.NewClient("spiffe://test/publisher")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,12 +115,7 @@ func TestNoFallbackAfterUnknown(t *testing.T) {
 			t.Fatalf("Handler claimed host path %s", path)
 		}
 	}
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
-	remote, err := sdk.NewClient(srv.Client(), srv.URL, "publisher")
-	if err != nil {
-		t.Fatal(err)
-	}
+	remote := remotePublisher(t, mux)
 	_, err = remote.Publish(ctx, msg)
 	if connect.CodeOf(err) != connect.CodeUnknown || store.publishes.Load() != 2 {
 		t.Fatalf("Remote lost outcome: %d submissions, %v", store.publishes.Load(), err)
@@ -114,10 +138,10 @@ func TestNoFallbackAfterUnknown(t *testing.T) {
 func TestWorkerLifecycle(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r, store := newTestRuntime(t)
-		if _, err := r.NewClient("bad\ntoken"); err == nil {
-			t.Fatal("bound malformed token")
+		if _, err := r.NewClient("relative"); err == nil {
+			t.Fatal("bound malformed URI")
 		}
-		c, err := r.NewClient("receiver")
+		c, err := r.NewClient("spiffe://test/receiver")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -166,18 +190,13 @@ func TestWorkerLifecycle(t *testing.T) {
 
 func TestTypedNilLookup(t *testing.T) {
 	r, _ := newTestRuntime(t)
-	direct, err := r.NewClient("publisher")
+	direct, err := r.NewClient("spiffe://test/publisher")
 	if err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
 	mux.Handle(r.Handler())
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
-	remote, err := sdk.NewClient(srv.Client(), srv.URL, "publisher")
-	if err != nil {
-		t.Fatal(err)
-	}
+	remote := remotePublisher(t, mux)
 	for _, req := range []*sdk.GetEventRequest{
 		{Lookup: (*pb.GetEventRequest_PublicationId)(nil)},
 		{Lookup: (*pb.GetEventRequest_OriginalEventId)(nil)},

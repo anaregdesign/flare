@@ -205,7 +205,7 @@ func TestPushOutcomesAndPrivateReservation(t *testing.T) {
 			// Use a fresh Keyspace for this Push topology.
 			f.db.rows = make(map[string]storage.Record)
 			sub := &f.topics[0].Subscriptions[0]
-			sub.PullToken, sub.Push = "", sender
+			sub.PullClientURI, sub.Push = "", sender
 			f.restart()
 			p := f.publish("one")
 			f.bind("mail", normal)

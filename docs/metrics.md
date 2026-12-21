@@ -1,12 +1,13 @@
 # Monitor Whistle with Prometheus
 
-Set `WHISTLE_METRICS_TOKEN_FILE=/run/whistle/metrics` and restart the Server.
-Provision a distinct [bearer credential](configuration.md#topics-and-credentials)
-for Prometheus. Mount the same value in Prometheus. This enables `GET /metrics`
-on the API listener. Without the file setting the route returns 404 and no
-sampler runs. A missing or invalid configured file fails startup. A scrape
-requires exactly one matching Authorization header. RPC credentials receive
-401 here. The scrape token grants no RPC permissions.
+Set `WHISTLE_TLS_METRICS_CLIENT_URIS='["spiffe://example.org/monitor"]'`
+and restart the Server. Issue a separate client certificate with this
+[URI SAN](authentication.md) for Prometheus. Mount the client certificate
+and its private key in Prometheus. The Server must trust its issuing CA.
+Omitting the grant list or setting it to `[]` disables both the sampler
+and the route (404). Missing identity returns 401 when HTTP is reached.
+A client without a scrape grant receives 403. A metrics grant alone gives
+no RPC access.
 
 When embedding the [Direct SDK](../sdks/go/direct/README.md), the host
 registers the optional scrape handler separately. Broker and storage metrics
@@ -28,11 +29,10 @@ scrape_configs:
     scheme: https
     metrics_path: /metrics
     scrape_interval: 15s
-    authorization:
-      type: Bearer
-      credentials_file: /etc/prometheus/secrets/whistle
     tls_config:
       ca_file: /etc/prometheus/ca/whistle.pem
+      cert_file: /etc/prometheus/secrets/client.pem
+      key_file: /etc/prometheus/secrets/client-key.pem
     static_configs:
       - targets: ["whistle-1.example.com:8443", "whistle-2.example.com:8443"]
 ```

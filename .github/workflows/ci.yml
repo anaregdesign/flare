@@ -103,6 +103,9 @@ jobs:
       - name: Check Prometheus and probe contracts
         run: ../scripts/check-operations.sh
 
+      - name: Check specifications and client identities
+        run: ../scripts/check-authentication.sh
+
       - name: Compare Lean traces with the Go Broker
         run: ../scripts/check-differential.sh
 

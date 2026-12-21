@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 
@@ -13,6 +12,7 @@ import (
 	pb "github.com/anaregdesign/whistle/pb/whistle/v1"
 	pbconnect "github.com/anaregdesign/whistle/pb/whistle/v1/whistlev1connect"
 	"github.com/anaregdesign/whistle/sdks/go/direct/internal/broker"
+	"github.com/anaregdesign/whistle/sdks/go/direct/internal/identity"
 	"github.com/anaregdesign/whistle/sdks/go/direct/internal/metrics"
 	"github.com/anaregdesign/whistle/sdks/go/direct/internal/storage"
 	"github.com/prometheus/client_golang/prometheus"
@@ -51,7 +51,10 @@ type Service struct {
 	active                                sync.WaitGroup
 }
 
+type callerKey struct{}
+
 type api struct {
+	caller  string
 	service *Service
 	local   bool
 }
@@ -82,7 +85,8 @@ func New(b *broker.Broker, m *metrics.Metrics) *Service {
 		}
 		defer func() { <-p.slots }()
 		r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
-		handler.ServeHTTP(w, r)
+		ctx := context.WithValue(r.Context(), callerKey{}, identity.ClientIdentity(r.TLS))
+		handler.ServeHTTP(w, r.WithContext(ctx))
 	})
 	return s
 }
@@ -100,8 +104,10 @@ func (s *Service) selectPool(path string) pool {
 	}
 }
 
-func (s *Service) Handler() (string, http.Handler)       { return s.path, s.handler }
-func (s *Service) Local() pbconnect.WhistleServiceClient { return &api{service: s, local: true} }
+func (s *Service) Handler() (string, http.Handler) { return s.path, s.handler }
+func (s *Service) Local(caller string) pbconnect.WhistleServiceClient {
+	return &api{service: s, local: true, caller: caller}
+}
 
 // Close prevents new calls and interrupts pending broker operations.
 // The host owns draining its HTTP listener and any body readers.
@@ -120,18 +126,6 @@ func (s *Service) enter() bool {
 	}
 	s.active.Add(1)
 	return true
-}
-
-func bearer(h http.Header) string {
-	v := h.Values("Authorization")
-	if len(v) != 1 {
-		return ""
-	}
-	token, ok := strings.CutPrefix(v[0], "Bearer ")
-	if !ok {
-		return ""
-	}
-	return token
 }
 
 // Never include storage diagnostics, request bytes or secrets in a public error.
@@ -192,15 +186,18 @@ func call[Req, Res any](a *api, path string, ctx context.Context, req *connect.R
 			return nil, connect.NewError(connect.CodeInternal, errors.New("invalid Protobuf request"))
 		}
 	}
-	token := bearer(req.Header())
-	if token == "" {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("missing bearer credential"))
+	caller := a.caller
+	if !a.local {
+		caller, _ = ctx.Value(callerKey{}).(string)
+	}
+	if caller == "" {
+		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("verified client URI required"))
 	}
 	ctx, cancel := context.WithTimeout(ctx, 22*time.Second)
 	defer cancel()
 	stop := context.AfterFunc(s.ctx, cancel)
 	defer stop()
-	response, err := f(ctx, token, req.Msg)
+	response, err := f(ctx, caller, req.Msg)
 	if err != nil {
 		return nil, rpcError(err)
 	}

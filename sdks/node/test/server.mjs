@@ -1,13 +1,16 @@
 import { once } from "node:events";
-import { createServer } from "node:http";
+import { createServer } from "node:https";
 import { buffer } from "node:stream/consumers";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { WhistleClient, WhistleService } from "anaregdesign-whistle-sdk";
+import { pki } from "./pki.mjs";
 
 // Serve one binary Connect endpoint locally. Callers inspect what actually crossed the wire.
 export async function fixture(t, reply) {
   const calls = [];
-  const server = createServer(async (req, res) => {
+  const server = createServer({
+    ...pki.server, minVersion: "TLSv1.3", requestCert: true, rejectUnauthorized: true,
+  }, async (req, res) => {
     const method = WhistleService.methods.find(m => req.url === "/api/whistle.v1.WhistleService/" + m.name);
     const body = await buffer(req);
     const message = method && fromBinary(method.input, body);
@@ -24,6 +27,7 @@ export async function fixture(t, reply) {
     server.close();
     server.closeAllConnections();
   });
-  const baseUrl = `http://127.0.0.1:${server.address().port}/api/`;
-  return { calls, client: new WhistleClient({ baseUrl, token: "fixture-token" }) };
+  const baseUrl = `https://127.0.0.1:${server.address().port}/api/`;
+  const options = { baseUrl, ...pki.client };
+  return { calls, options, client: new WhistleClient(options) };
 }

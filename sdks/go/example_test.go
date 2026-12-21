@@ -2,16 +2,29 @@ package sdk_test
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"time"
 
 	"github.com/anaregdesign/whistle/sdks/go"
 )
 
+func applicationClient(certFile, keyFile string) (*sdk.Client, error) {
+	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+	if err != nil {
+		return nil, err
+	}
+	transport := &http.Transport{TLSClientConfig: &tls.Config{
+		MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert},
+	}}
+	return sdk.NewClient(&http.Client{Transport: transport}, "https://whistle.example")
+}
+
 func ExampleClient_Publish() {
-	client, err := sdk.NewClient(nil, "https://whistle.example", os.Getenv("PUBLISH_TOKEN"))
+	client, err := applicationClient("publisher.pem", "publisher-key.pem")
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -29,7 +42,7 @@ func ExampleClient_Publish() {
 }
 
 func ExampleClient_GetEvent() {
-	reader, err := sdk.NewClient(nil, "https://whistle.example", os.Getenv("HISTORY_TOKEN"))
+	reader, err := applicationClient("reader.pem", "reader-key.pem")
 	if err != nil {
 		log.Fatal(err)
 	}

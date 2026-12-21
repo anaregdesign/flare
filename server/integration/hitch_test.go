@@ -32,6 +32,7 @@ func exerciseHitch(t *testing.T, embedded bool) {
 		}
 	}
 	f.start()
+	f.checkClientIdentities()
 	if embedded {
 		f.checkParity()
 	}

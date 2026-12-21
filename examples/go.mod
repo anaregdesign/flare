@@ -6,7 +6,7 @@ require (
 	cloud.google.com/go/auth v0.24.8
 	connectrpc.com/connect v1.21.1
 	github.com/anaregdesign/whistle/pb v0.5.0
-	github.com/anaregdesign/whistle/sdks/go v0.6.0
+	github.com/anaregdesign/whistle/sdks/go v0.8.0
 	google.golang.org/protobuf v1.36.12
 )
 

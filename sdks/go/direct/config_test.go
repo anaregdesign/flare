@@ -28,7 +28,7 @@ func write(t *testing.T, body []byte) string {
 	return path
 }
 
-func identity(t *testing.T, names ...string) (string, string) {
+func testKeyPairPaths(t *testing.T, names ...string) (string, string) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -64,14 +64,14 @@ func tokenFile(t *testing.T) string {
 func settings(t *testing.T) []topic {
 	t.Helper()
 	return []topic{{
-		Name: "jobs", PublishTokenFile: tokenFile(t),
+		Name: "jobs", PublishClientURI: "spiffe://test/publisher",
 		Subscriptions: []subscription{
-			{Name: "pull", RedriveTopic: "retry-pull", PullTokenFile: tokenFile(t),
-				HistoryTokenFile: tokenFile(t),
-				Operators:        []operator{{Name: "admin", TokenFile: tokenFile(t), ReadPayload: true, Discard: true}}},
+			{Name: "pull", RedriveTopic: "retry-pull", PullClientURI: "spiffe://test/receiver",
+				HistoryClientURI: "spiffe://test/history",
+				Operators:        []operator{{Name: "admin", ClientURI: "spiffe://test/admin", ReadPayload: true, Discard: true}}},
 			{Name: "push", RedriveTopic: "retry-push",
 				Push:      &destination{Endpoint: "https://example.com/work", TokenFile: tokenFile(t)},
-				Operators: []operator{{Name: "limited", TokenFile: tokenFile(t)}}},
+				Operators: []operator{{Name: "limited", ClientURI: "spiffe://test/limited"}}},
 		},
 	}}
 }
@@ -95,7 +95,7 @@ func testCredentials() credentials {
 }
 
 func TestPrepare(t *testing.T) {
-	cert, key := identity(t, "hitch://coordinator/"+coordinatorName)
+	cert, key := testKeyPairPaths(t, "hitch://coordinator/"+coordinatorName)
 	pair, err := tls.LoadX509KeyPair(cert, key)
 	if err != nil {
 		t.Fatal(err)
@@ -110,13 +110,13 @@ func TestPrepare(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.metricsToken != "" || len(got.topics) != 1 || len(got.topics[0].Subscriptions) != 2 {
+	if len(got.topics) != 1 || len(got.topics[0].Subscriptions) != 2 {
 		t.Fatal("unexpected defaults or routes")
 	}
 	pull, push := got.topics[0].Subscriptions[0], got.topics[0].Subscriptions[1]
-	if pull.Principal != coordinatorName || pull.Partitions != 1 || pull.PullToken == "" || pull.HistoryToken == "" ||
+	if pull.Principal != coordinatorName || pull.Partitions != 1 || pull.PullClientURI != "spiffe://test/receiver" || pull.HistoryClientURI != "spiffe://test/history" ||
 		pull.RedriveTopic != "retry-pull" || !pull.Operators[0].ReadPayload || !pull.Operators[0].Discard ||
-		push.Push == nil || push.HistoryToken != "" || push.Operators[0].Discard || push.Operators[0].ReadPayload {
+		push.Push == nil || push.HistoryClientURI != "" || push.Operators[0].Discard || push.Operators[0].ReadPayload {
 		t.Fatal("incorrect role or grant assignment")
 	}
 
@@ -129,24 +129,36 @@ func TestPrepare(t *testing.T) {
 			t.Fatal("accepted invalid route configuration")
 		}
 	}
-	for _, path := range []string{t.TempDir() + "/missing", write(t, []byte("short")), topics[0].PublishTokenFile, topics[0].Subscriptions[1].Push.TokenFile} {
-		c.MetricsTokenFile = path
+	for _, uris := range [][]string{{""}, {"relative"}, {"spiffe://test/metrics", "spiffe://test/metrics"}} {
+		c.MetricsClientURIs = uris
 		if _, err := c.prepare(); err == nil {
-			t.Fatal("accepted missing, malformed or reused scrape credential")
+			t.Fatal("accepted invalid or duplicate metrics client URI")
 		}
 	}
-	c.MetricsTokenFile = tokenFile(t)
-	if got, err := c.prepare(); err != nil || got.metricsToken == "" {
-		t.Fatalf("loading scrape credential failed: %v", err)
+	c.MetricsClientURIs = []string{"spiffe://test/metrics", "spiffe://test/reader"}
+	c.ReadCredential = func(path string) ([]byte, error) {
+		if path != topics[0].Subscriptions[1].Push.TokenFile {
+			t.Fatal("resolved an inbound identity as a secret")
+		}
+		return os.ReadFile(path)
+	}
+	if _, err := c.prepare(); err != nil {
+		t.Fatalf("loading metrics readers failed: %v", err)
+	}
+	topics[0].PublishClientURI = "publisher"
+	c.Topics = encode(t, topics)
+	if _, err := c.prepare(); err == nil {
+		t.Fatal("accepted malformed publisher URI")
 	}
 }
+
 func TestCoordinatorIdentity(t *testing.T) {
 	for _, names := range [][]string{
 		nil, {"hitch://client/peer"}, {"hitch://coordinator/alias/path"},
 		{"hitch://coordinator/peer", "hitch://coordinator/other"},
 		{"hitch://coordinator/%70eer"}, {"hitch://coordinator/peer?q=1"},
 	} {
-		cert, key := identity(t, names...)
+		cert, key := testKeyPairPaths(t, names...)
 		pair, err := tls.LoadX509KeyPair(cert, key)
 		if err != nil {
 			t.Fatal(err)
@@ -159,6 +171,9 @@ func TestCoordinatorIdentity(t *testing.T) {
 
 func TestAmbiguousJSON(t *testing.T) {
 	for _, raw := range []string{
+		`[{"publish_token_file":"/publisher"}]`, `[{"subscriptions":[{"pull_token_file":"/worker"}]}]`,
+		`[{"subscriptions":[{"history_token_file":"/reader"}]}]`,
+		`[{"subscriptions":[{"operators":[{"token_file":"/operator"}]}]}]`,
 		`[{"name":"a","name":"b"}]`, `[{"NAME":"a"}]`, `[{"name":"a","secret":"b"}]`, `[{}] []`,
 		`[{"subscriptions":[{"operators":[{"discard":false,"discard":true}]}]}]`,
 	} {
@@ -168,7 +183,7 @@ func TestAmbiguousJSON(t *testing.T) {
 	}
 }
 
-func TestTokenFiles(t *testing.T) {
+func TestPushTokenFiles(t *testing.T) {
 	for _, token := range []string{"", "short", strings.Repeat("A", 4097), strings.Repeat("a b", 20)} {
 		if _, err := testCredentials().read(write(t, []byte(token))); err == nil {
 			t.Error("invalid credential accepted")

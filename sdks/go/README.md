@@ -12,11 +12,11 @@ opens a broker in the host and returns the same `*sdk.Client` through
 ## Install
 
 ```sh
-go get github.com/anaregdesign/whistle/sdks/go@v0.6.0
+go get github.com/anaregdesign/whistle/sdks/go@v0.8.0
 ```
 
 GitHub tags use the module directory as a prefix, for example
-`sdks/go/v0.6.0`. Use the version alone after `@` in Go commands.
+`sdks/go/v0.8.0`. Use the version alone after `@` in Go commands.
 
 ## Upgrade from the root Go module
 
@@ -29,7 +29,7 @@ ambiguous imports. Run these commands in your application module.
 
 ```sh
 go mod edit -droprequire=github.com/anaregdesign/whistle
-go get github.com/anaregdesign/whistle/sdks/go@v0.6.0
+go get github.com/anaregdesign/whistle/sdks/go@v0.8.0
 go mod tidy
 go test ./...
 ```
@@ -39,26 +39,41 @@ If Go still reports an ambiguous import, use
 dependencies that still select the old root module. Upgrade those
 dependencies to versions using the new modules and repeat the steps.
 
-## Publish
+## Connect and publish
 
-[Configure a Topic and its role credentials](../../docs/configuration.md#topics-and-credentials).
-Use a separate client for each role. Set `endpoint` to the HTTPS base URL
-and `token` to the trimmed publisher token.
+Starting with v0.8.0, remove the token argument from `sdk.NewClient`. Use
+HTTPS everywhere, including loopback. Configure the HTTP transport with a
+client certificate trusted by the Server. Its single absolute URI SAN must
+match [the Topic's publish_client_uri](../../docs/configuration.md#topics-and-credentials)
+exactly. Headers cannot select a different identity.
+
+This example uses the system trust store to verify the Server. For a private
+CA, supply the Server's roots through `tls.Config.RootCAs`. Reuse a client
+for requests from the same identity.
 
 ```go
 package publisher
 
 import (
     "context"
+    "crypto/tls"
+    "net/http"
 
     "github.com/anaregdesign/whistle/sdks/go"
 )
 
-func publish(ctx context.Context, endpoint, token, jobID string) (*sdk.PublishResponse, error) {
-    client, err := sdk.NewClient(nil, endpoint, token)
+func publisherClient(endpoint, certFile, keyFile string) (*sdk.Client, error) {
+    cert, err := tls.LoadX509KeyPair(certFile, keyFile)
     if err != nil {
         return nil, err
     }
+    transport := &http.Transport{TLSClientConfig: &tls.Config{
+        MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert},
+    }}
+    return sdk.NewClient(&http.Client{Transport: transport}, endpoint)
+}
+
+func publish(ctx context.Context, client *sdk.Client, jobID string) (*sdk.PublishResponse, error) {
     return client.Publish(ctx, &sdk.Message{
         Topic: "jobs", Id: jobID, Data: []byte(jobID),
     })

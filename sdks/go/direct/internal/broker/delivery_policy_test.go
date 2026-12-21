@@ -199,7 +199,7 @@ func TestPushDeadlineEquality(t *testing.T) {
 	for _, skew := range []int64{-1, 0} {
 		var f *fixture
 		f = policyFixture(t, func(s *Subscription) {
-			s.PullToken = ""
+			s.PullClientURI = ""
 			s.PushTimeout = 1250 * time.Millisecond
 			s.Push = timedSender{func(body []byte) {
 				var d pb.Delivery
@@ -229,7 +229,7 @@ func TestPushDeadlineEquality(t *testing.T) {
 func TestPushResponseClockSurvivesRollback(t *testing.T) {
 	var f *fixture
 	f = policyFixture(t, func(s *Subscription) {
-		s.PullToken = ""
+		s.PullClientURI = ""
 		s.Retry = DefaultRetryPolicy()
 		s.Retry.MaxAttempts = 1
 		s.Push = timedSender{func(body []byte) {

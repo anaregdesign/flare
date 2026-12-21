@@ -196,17 +196,21 @@ func TestSubscriptionPolicy(t *testing.T) {
 func TestRoutes(t *testing.T) {
 	p := fixtureManifest(t)
 	for name, mutate := range map[string]func([]subscription){
-		"duplicate name":         func(s []subscription) { s[1].Name = s[0].Name },
-		"source as redrive":      func(s []subscription) { s[0].RedriveTopic = "jobs" },
-		"redrive reused":         func(s []subscription) { s[1].RedriveTopic = s[0].RedriveTopic },
-		"redrive missing":        func(s []subscription) { s[1].RedriveTopic = "" },
-		"ambiguous mode":         func(s []subscription) { s[0].Push = s[1].Push },
-		"missing mode":           func(s []subscription) { s[1].Push = nil },
-		"missing operator":       func(s []subscription) { s[1].Operators = nil },
-		"duplicate operator":     func(s []subscription) { s[0].Operators = append(s[0].Operators, s[0].Operators[0]) },
-		"invalid operator":       func(s []subscription) { s[0].Operators[0].Name = "bad name" },
-		"reused credential":      func(s []subscription) { s[1].Push.TokenFile = s[0].PullTokenFile },
-		"history alias":          func(s []subscription) { s[0].HistoryTokenFile = s[0].Operators[0].TokenFile },
+		"duplicate name":       func(s []subscription) { s[1].Name = s[0].Name },
+		"source as redrive":    func(s []subscription) { s[0].RedriveTopic = "jobs" },
+		"redrive reused":       func(s []subscription) { s[1].RedriveTopic = s[0].RedriveTopic },
+		"redrive missing":      func(s []subscription) { s[1].RedriveTopic = "" },
+		"ambiguous mode":       func(s []subscription) { s[0].Push = s[1].Push },
+		"missing mode":         func(s []subscription) { s[1].Push = nil },
+		"missing operator":     func(s []subscription) { s[1].Operators = nil },
+		"duplicate operator":   func(s []subscription) { s[0].Operators = append(s[0].Operators, s[0].Operators[0]) },
+		"invalid operator":     func(s []subscription) { s[0].Operators[0].Name = "bad name" },
+		"invalid pull URI":     func(s []subscription) { s[0].PullClientURI = "relative" },
+		"invalid history URI":  func(s []subscription) { s[0].HistoryClientURI = "spiffe://test/*" },
+		"missing operator URI": func(s []subscription) { s[0].Operators[0].ClientURI = "" },
+		"ambiguous operator URI": func(s []subscription) {
+			s[0].Operators = append(s[0].Operators, operator{Name: "other", ClientURI: s[0].Operators[0].ClientURI})
+		},
 		"unknown Push timeout":   func(s []subscription) { s[1].Push.Timeout = new("bad") },
 		"excessive Push timeout": func(s []subscription) { s[1].Push.Timeout = new("21s") },
 		"insecure Push":          func(s []subscription) { s[1].Push.Endpoint = "http://example.org" },
@@ -218,5 +222,17 @@ func TestRoutes(t *testing.T) {
 				t.Fatal("invalid route accepted")
 			}
 		})
+	}
+}
+
+func TestRepeatedURIGrants(t *testing.T) {
+	list := settings(t)
+	sub := &list[0].Subscriptions[0]
+	sub.HistoryClientURI = list[0].PublishClientURI
+	sub.PullClientURI = sub.HistoryClientURI
+	sub.Operators[0].ClientURI = sub.PullClientURI
+	list[0].Subscriptions[1].Operators[0].ClientURI = sub.PullClientURI
+	if err := match(t, list, fixtureManifest(t)); err != nil {
+		t.Fatal(err)
 	}
 }

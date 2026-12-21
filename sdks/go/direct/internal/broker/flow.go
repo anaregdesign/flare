@@ -106,9 +106,9 @@ func releaseFlow(tx *transaction, r route) error {
 	return nil
 }
 
-func (b *Broker) GetSubscription(ctx context.Context, token string, req *pb.GetSubscriptionRequest) (*pb.GetSubscriptionResponse, error) {
+func (b *Broker) GetSubscription(ctx context.Context, caller string, req *pb.GetSubscriptionRequest) (*pb.GetSubscriptionResponse, error) {
 	r, ok := b.routes[req.GetSubscription()]
-	if !ok || !b.auth(token).canRead(r) {
+	if !ok || !b.auth(caller).canRead(r) {
 		return nil, ErrDenied
 	}
 	s, err := flowFor(b.transaction(ctx), r)
@@ -143,8 +143,8 @@ func (audit pauseAudit) lookup(actor string, req *pb.SetPausedRequest) (*pb.SetP
 	return nil, nil
 }
 
-func (b *Broker) SetPaused(ctx context.Context, token string, req *pb.SetPausedRequest) (*pb.SetPausedResponse, error) {
-	a := b.auth(token)
+func (b *Broker) SetPaused(ctx context.Context, caller string, req *pb.SetPausedRequest) (*pb.SetPausedResponse, error) {
+	a := b.auth(caller).groups[req.GetSubscription()]
 	r, ok := b.routes[req.GetSubscription()]
 	if !ok || a.operator == "" || a.group != r.group {
 		return nil, ErrDenied

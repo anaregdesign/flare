@@ -18,7 +18,7 @@ import (
 	"github.com/anaregdesign/whistle/sdks/go"
 )
 
-const address = "http://127.0.0.1:8080"
+const address = "https://127.0.0.1:8080"
 
 type fixture struct {
 	t                                             *testing.T
@@ -27,30 +27,24 @@ type fixture struct {
 	done                                          chan error
 	publisher, pull, reader, operator, restricted *sdk.Client
 
-	mu           sync.Mutex
-	pushed       map[string][]*sdk.Delivery
-	pushTime     map[string]time.Time
-	metricsToken string
-	embedded     bool
-	direct       *embeddedHost
-	tokens       map[string]string
+	mu       sync.Mutex
+	pushed   map[string][]*sdk.Delivery
+	pushTime map[string]time.Time
+	scraper  *http.Client
+	embedded bool
+	direct   *embeddedHost
 }
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := &fixture{t: t, pushed: make(map[string][]*sdk.Delivery), pushTime: make(map[string]time.Time)}
-	f.tokens = make(map[string]string)
 	dir := t.TempDir()
-	token := func(role string) string {
-		value := rand.Text() + rand.Text()
-		f.tokens[role] = value
-		if err := os.WriteFile(filepath.Join(dir, role), []byte(value), 0600); err != nil {
-			t.Fatal(err)
-		}
-		return value
+	pushToken := rand.Text() + rand.Text()
+	if err := os.WriteFile(filepath.Join(dir, "push"), []byte(pushToken), 0600); err != nil {
+		t.Fatal(err)
 	}
 	client := func(role string) *sdk.Client {
-		c, err := sdk.NewClient(&http.Client{Timeout: 25 * time.Second}, address, token(role))
+		c, err := sdk.NewClient(applicationClient(t, role), address)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -58,9 +52,8 @@ func newFixture(t *testing.T) *fixture {
 	}
 	f.publisher, f.pull, f.reader = client("publisher"), client("pull"), client("reader")
 	f.operator, f.restricted = client("operator"), client("restricted")
-
-	token("push-operator")
-	pushToken := token("push")
+	f.scraper = applicationClient(t, "metrics")
+	f.scraper.Timeout = 5 * time.Second
 	sub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" || r.Header.Get("Authorization") != "Bearer "+pushToken {
 			t.Error("unexpected or unauthenticated Push request")
@@ -85,15 +78,14 @@ func newFixture(t *testing.T) *fixture {
 	}))
 	t.Cleanup(sub.Close)
 	config := fmt.Sprintf(`[{
-		"name":"jobs","publish_token_file":"%[1]s/publisher","subscriptions":[
-			{"name":"pull","redrive_topic":"retry-pull","pull_token_file":"%[1]s/pull",
-			 "history_token_file":"%[1]s/reader",
-			 "operators":[{"name":"admin","token_file":"%[1]s/operator","read_payload":true,"discard":true},
-			              {"name":"limited","token_file":"%[1]s/restricted"}]},
-			{"name":"push","redrive_topic":"retry-push","operators":[{"name":"push-admin","token_file":"%[1]s/push-operator"}],"push":{"endpoint":"%[2]s","token_file":"%[1]s/push"}}
+		"name":"jobs","publish_client_uri":"spiffe://whistle.test/publisher","subscriptions":[
+			{"name":"pull","redrive_topic":"retry-pull","pull_client_uri":"spiffe://whistle.test/pull",
+			 "history_client_uri":"spiffe://whistle.test/reader",
+			 "operators":[{"name":"admin","client_uri":"spiffe://whistle.test/operator","read_payload":true,"discard":true},
+			              {"name":"limited","client_uri":"spiffe://whistle.test/restricted"}]},
+			{"name":"push","redrive_topic":"retry-push","operators":[{"name":"push-admin","client_uri":"spiffe://whistle.test/push-operator"}],"push":{"endpoint":"%[2]s","token_file":"%[1]s/push"}}
 		]}]`, dir, sub.URL)
-	f.metricsToken = token("metrics")
-	f.env = append(os.Environ(), "WHISTLE_TOPICS="+config, "WHISTLE_METRICS_TOKEN_FILE="+filepath.Join(dir, "metrics"))
+	f.env = append(os.Environ(), "WHISTLE_TOPICS="+config)
 	t.Cleanup(f.stop)
 	return f
 }
@@ -112,7 +104,8 @@ func (f *fixture) start() {
 	}
 	// The initial Inspect can fail until the three Stores elect a leader.
 	deadline := time.Now().Add(time.Minute)
-	probe := &http.Client{Timeout: 3 * time.Second}
+	probe := applicationClient(f.t, "")
+	probe.Timeout = 3 * time.Second
 	for time.Now().Before(deadline) {
 		if f.cmd == nil {
 			f.cmd = exec.Command("/whistle")

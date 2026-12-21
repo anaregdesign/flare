@@ -1,4 +1,56 @@
-# Whistle external specification
+# Whistle service contract
+
+## Scope
+
+Whistle delivers messages from a Topic to its Subscriptions by Pull or Push. The application decides who may submit or consume a job.
+
+[Issue #41](https://github.com/anaregdesign/whistle/issues/41) tracks the authentication change and documentation checks.
+
+## Common glossary
+
+The [Go SDK glossary](../sdks/go/contract.md#glossary) defines Client,
+Direct, Remote and trusted host. The [environment](environment.md) defines
+the product prefix and setting scope. [Authentication](authentication.md#glossary)
+defines the application identity and grant. [Prometheus](prometheus.md)
+defines handler and admission measurements. The [delivery glossary](#glossary) covers product terms.
+
+## Requirements
+
+| IDs | Contract | Responsibility |
+| --- | --- | --- |
+| GO-01 to GO-06 | [Go SDK](../sdks/go/contract.md) | Bind the caller and execution route. Share behavior across Direct and Remote. |
+| CFG-01 to CFG-07 | [Environment](environment.md) | Load and validate the command settings before startup. |
+| AUTH-01 to AUTH-03 | [Authentication](authentication.md) | Bind one verified URI SAN to exact grants. Leave user authorization to the application. |
+| MET-01 to MET-04 | [Prometheus](prometheus.md) | Prefix product metrics and separate RPC observations from admission. |
+| OPS-01 to OPS-02 | [Health probes](prometheus.md#health-probes) | Check liveness and readiness independently after access checks. |
+| DOC-01 to DOC-03 | [Verification](verification.md) | Keep the contract, checks and README navigable in the same order across products. |
+
+## Accepted and rejected examples
+
+- **Accepted** — A publisher submits a job to its Topic. A worker pulls from its assigned Subscription.
+- **Rejected** — A history reader cannot settle a delivery. An outbound Push bearer cannot authenticate an incoming RPC.
+
+See the [identity examples](authentication.md#accepted-and-rejected-examples)
+for missing credentials and ambiguous names.
+
+## Verification
+
+The [verification record](verification.md) maps the requirements to Lean
+claims, executable tests, assumptions and remaining limits.
+
+## Migration
+
+Go SDK, Direct SDK and Server v0.8.0 and Node.js SDK v0.2.0 replace
+incoming bearer tokens with mTLS. Configure the client CA, Topic and
+Subscription URI grants and a [scraper](metrics.md) identity. Without a
+scrape grant the route returns 404. Health probes still accept HTTPS
+without a client certificate. Outbound Push credentials remain separate.
+Follow the [upgrade instructions](configuration.md#upgrade-authentication-to-v080).
+
+See [configuration](configuration.md) for the generated settings reference
+and [Prometheus](prometheus.md) for dashboard changes.
+
+## Product contract
 
 This contract covers the [Protobuf API](../pb/proto/whistle/v1/whistle.proto),
 [Go SDK](../sdks/go/contract.md), [Node.js SDK](../sdks/node), [Server](../server), [environment contract](environment.md) and [deployment](configuration.md).
@@ -84,8 +136,8 @@ bootstrap Groups and 256 partitions. Each partition has at most 1,572,864
 retained bytes. Provision room for the largest encoded event including
 internal metadata. Refuse startup if a legal event could never fit. Bound
 in-flight requests, worker concurrency, response sizes and page sizes.
-Reserve separate admission for ACKs, recovery and operations. Authenticate
-every RPC and require TLS outside literal loopback development. Grant
+Reserve separate admission for ACKs, recovery and operations. Require [mTLS](authentication.md)
+for every RPC, including loopback. Grant
 Publish per Topic, Pull/Ack/Nack per Pull Subscription, history reads per
 Topic or Subscription, and operator actions separately. Reauthorize each
 request including saved-result replays. Reject public Pull or ACK on Push
@@ -160,8 +212,8 @@ It adds no broker state or wire fields.
 
 - **NODE-1**. Each method accepts a plain request object using lowerCamelCase
   field names. Preserve bytes and 64-bit integers exactly. Reject unknown
-  properties such as `not_before` before publishing. Send one role credential
-  per call. No redirects or automatic retries.
+  properties such as `not_before` before publishing. Use the bound mTLS client certificate
+  for every call. No redirects or automatic retries.
 - **NODE-2**. A Pull reply is empty or carries both a Delivery and a Receipt.
   Both must match the requested Subscription, lane and partition. The Receipt
   must match the Consumer, publication, cycle and delivery ID and carry a
@@ -541,7 +593,7 @@ produce a publication. Whistle cannot atomically commit SMTP or cloud effects.
 
 ## 8. Operational metrics
 
-A dedicated mounted bearer credential enables [Prometheus](metrics.md) on
+A dedicated client URI grant enables [Prometheus](metrics.md) on
 the API listener. Keep scrapes independent of RPC admission, transport
 cleanup and storage access. Sample shared progress with bounded work and
 report its observation time. Limit labels to configured resources, methods,

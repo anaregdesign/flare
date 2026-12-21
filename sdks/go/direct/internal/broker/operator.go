@@ -24,9 +24,10 @@ type entry struct {
 }
 
 func (e entry) key() string { return historyPrefix(e.id, e.group) + "dead/" + serial(e.cycle) }
-func (b *Broker) operator(token, key string) (entry, access, error) {
-	a := b.auth(token)
-	if a.operator == "" {
+func (b *Broker) operator(caller, key string) (entry, access, error) {
+	var a access
+	g := b.auth(caller)
+	if !g.hasOperator {
 		return entry{}, a, ErrDenied
 	}
 	if !validID(key) {
@@ -41,14 +42,15 @@ func (b *Broker) operator(token, key string) (entry, access, error) {
 	if err != nil || deadID(parts[0], parts[1], cycle) != key {
 		return entry{}, a, ErrInvalid
 	}
-	if parts[1] != a.group {
+	a = g.groups[parts[1]]
+	if a.operator == "" {
 		return entry{}, a, ErrDenied
 	}
 	return entry{parts[0], parts[1], cycle}, a, nil
 }
 
-func (b *Broker) GetDeadLetter(ctx context.Context, token string, req *pb.GetDeadLetterRequest) (*pb.GetDeadLetterResponse, error) {
-	e, a, err := b.operator(token, req.DeadLetterId)
+func (b *Broker) GetDeadLetter(ctx context.Context, caller string, req *pb.GetDeadLetterRequest) (*pb.GetDeadLetterResponse, error) {
+	e, a, err := b.operator(caller, req.DeadLetterId)
 	if err != nil {
 		return nil, err
 	}
@@ -91,8 +93,8 @@ type operation struct {
 	action   pb.State
 }
 
-func (b *Broker) operate(ctx context.Context, token string, req operation) (*pb.HistoryRecord, error) {
-	e, a, err := b.operator(token, req.dead)
+func (b *Broker) operate(ctx context.Context, caller string, req operation) (*pb.HistoryRecord, error) {
+	e, a, err := b.operator(caller, req.dead)
 	if err != nil {
 		return nil, err
 	}
@@ -192,21 +194,21 @@ func (b *Broker) operate(ctx context.Context, token string, req operation) (*pb.
 	return result, err
 }
 
-func (b *Broker) Redrive(ctx context.Context, token string, req *pb.RedriveRequest) (*pb.RedriveResponse, error) {
+func (b *Broker) Redrive(ctx context.Context, caller string, req *pb.RedriveRequest) (*pb.RedriveResponse, error) {
 	if req.ReasonCode != pb.Reason_REASON_REMEDIATED && req.ReasonCode != pb.Reason_REASON_RETRY_APPROVED {
 		return nil, ErrInvalid
 	}
-	action, err := b.operate(ctx, token, operation{req.DeadLetterId, req.OperationId, req.ExpectedRevision, req.ReasonCode, queued})
+	action, err := b.operate(ctx, caller, operation{req.DeadLetterId, req.OperationId, req.ExpectedRevision, req.ReasonCode, queued})
 	if err != nil {
 		return nil, err
 	}
 	return &pb.RedriveResponse{Action: action, Cycle: action.Cycle + 1}, nil
 }
-func (b *Broker) Discard(ctx context.Context, token string, req *pb.DiscardRequest) (*pb.DiscardResponse, error) {
+func (b *Broker) Discard(ctx context.Context, caller string, req *pb.DiscardRequest) (*pb.DiscardResponse, error) {
 	if req.ReasonCode < pb.Reason_REASON_DUPLICATE || req.ReasonCode > pb.Reason_REASON_UNPROCESSABLE {
 		return nil, ErrInvalid
 	}
-	action, err := b.operate(ctx, token, operation{req.DeadLetterId, req.OperationId, req.ExpectedRevision, req.ReasonCode, discarded})
+	action, err := b.operate(ctx, caller, operation{req.DeadLetterId, req.OperationId, req.ExpectedRevision, req.ReasonCode, discarded})
 	if err != nil {
 		return nil, err
 	}

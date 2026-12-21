@@ -78,11 +78,7 @@ func run() error {
 	go func() { done <- runtime.RunWorkers(ctx) }()
 	failed := make(chan error, 1)
 	go func() {
-		if srv.TLSConfig != nil {
-			failed <- srv.ServeTLS(listener, "", "")
-		} else {
-			failed <- srv.Serve(listener)
-		}
+		failed <- srv.ServeTLS(listener, "", "")
 	}()
 	slog.Info("whistle listening", "address", listener.Addr().String())
 	select {

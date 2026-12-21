@@ -147,7 +147,7 @@ func TestPushMetrics(t *testing.T) {
 	f.db.rows = make(map[string]storage.Record)
 	sub := &f.topics[0].Subscriptions[0]
 	sender := &testSender{}
-	sub.PullToken, sub.Push = "", sender
+	sub.PullClientURI, sub.Push = "", sender
 	f.restart()
 	f.b.EnableMetrics(prometheus.NewRegistry())
 	f.publish("one")

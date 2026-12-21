@@ -27,7 +27,7 @@ access independently of the application's Direct or Remote SDK route.
 | ENV02 | `METRICS_LISTEN_ADDR` | Separate background metrics listener where supported. | CFG-01 |
 | ENV03 | `TLS_CERT_FILE` | Incoming Server certificate chain path. | CFG-01 |
 | ENV04 | `TLS_KEY_FILE` | Incoming Server private key path. | CFG-01 |
-| ENV05 | `TLS_CLIENT_CA_FILE` | Trust roots for incoming client certificates where supported. | CFG-01 |
+| ENV05 | `TLS_CLIENT_CA_FILE` | Trust roots for incoming client certificates. | CFG-01 |
 | ENV06 | `HITCH_MODE` | Hitch route selector. The wire values are `direct` and `gateway`. | CFG-02, CFG-05 |
 | ENV07 | `HITCH_SEEDS` | Three Hitch Direct Catalog voters with explicit Store IDs and HTTPS origins. | CFG-02 |
 | ENV08 | `HITCH_ENDPOINT` | One Hitch Gateway HTTPS origin. | CFG-02 |
@@ -36,6 +36,7 @@ access independently of the application's Direct or Remote SDK route.
 | ENV11 | `HITCH_CERT_FILE` | Data client certificate chain path for Hitch. | CFG-01 |
 | ENV12 | `HITCH_KEY_FILE` | Data client private key path for Hitch. | CFG-01 |
 | ENV13 | `HITCH_OPERATION_TIMEOUT` | Per-operation Hitch timeout where supported. | CFG-04 |
+| ENV14 | `TLS_METRICS_CLIENT_URIS` | JSON array of exact [application identities](authentication.md) allowed to scrape metrics. Omission grants no access. | CFG-01, AUTH-02 |
 
 Product-specific identifiers are defined by the Variable and Meaning columns
 of the reference. Use `_ADDR` for listeners, `_FILE` for paths, `_TIMEOUT`

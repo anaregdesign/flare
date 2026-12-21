@@ -2,11 +2,14 @@ package connectapi
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -19,6 +22,17 @@ import (
 	"github.com/anaregdesign/whistle/sdks/go/direct/internal/metrics"
 	"github.com/anaregdesign/whistle/sdks/go/direct/internal/storage"
 )
+
+const readerURI = "spiffe://test/metrics"
+
+func verified(raw string) *tls.ConnectionState {
+	u, err := url.Parse(raw)
+	if err != nil {
+		panic(err)
+	}
+	leaf := &x509.Certificate{URIs: []*url.URL{u}}
+	return &tls.ConnectionState{VerifiedChains: [][]*x509.Certificate{{leaf}}}
+}
 
 func testHandler(b *broker.Broker, m *metrics.Metrics) http.Handler {
 	mux := http.NewServeMux()
@@ -41,8 +55,9 @@ func TestEveryRPCRequiresCredentials(t *testing.T) {
 	service := pb.File_whistle_v1_whistle_proto.Services().ByName("WhistleService")
 	for i := range service.Methods().Len() {
 		path := "/" + string(service.FullName()) + "/" + string(service.Methods().Get(i).Name())
-		for _, headers := range [][]string{nil, {"Basic secret"}, {"Bearer "}, {"Bearer secret", "Bearer second"}} {
+		for _, headers := range [][]string{nil, {"Basic secret"}, {"Bearer secret"}, {"Bearer "}, {"Bearer secret", "Bearer second"}} {
 			r := jsonRPC(path, strings.NewReader("{}"))
+			r.Header.Set("X-Client-URI", "spiffe://test/publisher")
 			for _, v := range headers {
 				r.Header.Add("Authorization", v)
 			}
@@ -55,13 +70,13 @@ func TestEveryRPCRequiresCredentials(t *testing.T) {
 	}
 }
 
-func TestCredentialPassedToBroker(t *testing.T) {
+func TestBoundIdentityPassedToBroker(t *testing.T) {
 	req := connect.NewRequest(&pb.PublishRequest{Message: &pb.Message{Id: "a"}})
 	req.Header().Set("Authorization", "Bearer token")
 	svc := New(&broker.Broker{}, nil)
 	defer svc.Close()
-	res, err := call(&api{service: svc, local: true}, pbconnect.WhistleServicePublishProcedure, t.Context(), req, func(_ context.Context, token string, in *pb.PublishRequest) (*pb.PublishResponse, error) {
-		if token != "token" || in.Message.Id != "a" {
+	res, err := call(&api{service: svc, local: true, caller: "spiffe://test/publisher"}, pbconnect.WhistleServicePublishProcedure, t.Context(), req, func(_ context.Context, caller string, in *pb.PublishRequest) (*pb.PublishResponse, error) {
+		if caller != "spiffe://test/publisher" || in.Message.Id != "a" {
 			t.Fatal("unexpected broker arguments")
 		}
 		return &pb.PublishResponse{Id: in.Message.Id}, nil
@@ -69,7 +84,11 @@ func TestCredentialPassedToBroker(t *testing.T) {
 	if err != nil || res.Msg.Id != "a" {
 		t.Fatalf("unexpected response %v, %v", res, err)
 	}
-	server := httptest.NewServer(testHandler(&broker.Broker{}, nil))
+	h := testHandler(&broker.Broker{}, nil)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.TLS = verified("spiffe://test/other")
+		h.ServeHTTP(w, r)
+	}))
 	defer server.Close()
 	client := pbconnect.NewWhistleServiceClient(server.Client(), server.URL)
 	req.Msg.Message.Topic, req.Msg.Message.Data = "jobs", []byte("private")
@@ -152,7 +171,7 @@ func fillPool(t *testing.T, h http.Handler, path string, slots int) {
 }
 
 func TestPullPressurePreservesSettlementAndOperatorAdmission(t *testing.T) {
-	h := testHandler(&broker.Broker{}, metrics.New("scrape"))
+	h := testHandler(&broker.Broker{}, metrics.New([]string{readerURI}))
 	fillPool(t, h, pbconnect.WhistleServicePullProcedure, 32)
 	for path, want := range map[string]int{
 		pbconnect.WhistleServicePullProcedure:            http.StatusServiceUnavailable,
@@ -173,7 +192,7 @@ func TestPullPressurePreservesSettlementAndOperatorAdmission(t *testing.T) {
 			t.Errorf("%s returned %d, want %d", path, w.Code, want)
 		}
 	}
-	body := scrape(t, h, "Bearer scrape")
+	body := scrape(t, h)
 	for _, sample := range []string{
 		`whistle_rpc_admission_capacity{pool="pull"} 32`,
 		`whistle_rpc_admission_in_flight{pool="pull"} 32`,
@@ -210,10 +229,10 @@ func TestDeliveryAdmissionPools(t *testing.T) {
 	}
 }
 
-func scrape(t *testing.T, h http.Handler, auth ...string) string {
+func scrape(t *testing.T, h http.Handler) string {
 	t.Helper()
 	r := httptest.NewRequest(http.MethodGet, "/metrics", nil)
-	r.Header["Authorization"] = auth
+	r.TLS = verified(readerURI)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	if w.Code != http.StatusOK {
@@ -223,21 +242,30 @@ func scrape(t *testing.T, h http.Handler, auth ...string) string {
 }
 
 func TestMetricsAccessAndMethodLabels(t *testing.T) {
-	disabled := testHandler(&broker.Broker{}, metrics.New(""))
+	disabled := testHandler(&broker.Broker{}, metrics.New(nil))
 	w := httptest.NewRecorder()
 	disabled.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/metrics", nil))
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("disabled scrape returned %d", w.Code)
 	}
-	const token = "scrape-credential"
-	const auth = "Bearer " + token
-	h := testHandler(&broker.Broker{}, metrics.New(token))
-	for _, headers := range [][]string{nil, {"Bearer publisher"}, {"Basic " + token}, {auth, auth}} {
+	h := testHandler(&broker.Broker{}, metrics.New([]string{"spiffe://test/other-reader", readerURI}))
+	for _, tc := range []struct {
+		uri    string
+		status int
+	}{
+		{"", http.StatusUnauthorized},
+		{"spiffe://test/publisher", http.StatusForbidden},
+		{readerURI + "/other", http.StatusForbidden},
+	} {
 		r := httptest.NewRequest(http.MethodGet, "/metrics", nil)
-		r.Header["Authorization"] = headers
+		r.Header.Set("Authorization", "Bearer scrape-credential")
+		r.Header.Set("X-Client-URI", readerURI)
+		if tc.uri != "" {
+			r.TLS = verified(tc.uri)
+		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
-		if w.Code != http.StatusUnauthorized || w.Body.Len() != 0 {
+		if w.Code != tc.status || w.Body.Len() != 0 {
 			t.Fatalf("invalid scrape returned %d with %d bytes", w.Code, w.Body.Len())
 		}
 	}
@@ -248,15 +276,15 @@ func TestMetricsAccessAndMethodLabels(t *testing.T) {
 	}
 	h.ServeHTTP(httptest.NewRecorder(), jsonRPC("/whistle.v1.WhistleService/untrusted", strings.NewReader("{}")))
 	r := jsonRPC(pbconnect.WhistleServicePublishProcedure, strings.NewReader(`{"message":{"topic":"untrusted","id":"untrusted","data":"eA=="}}`))
-	r.Header.Set("Authorization", auth)
+	r.TLS = verified(readerURI)
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	if w.Code != http.StatusForbidden {
-		t.Fatalf("scrape credential on Publish returned %d", w.Code)
+		t.Fatalf("scrape identity on Publish returned %d", w.Code)
 	}
-	body := scrape(t, h, auth)
-	if strings.Contains(body, token) || strings.Contains(body, "untrusted") {
-		t.Fatal("credential or user input in scrape")
+	body := scrape(t, h)
+	if strings.Contains(body, readerURI) || strings.Contains(body, "untrusted") {
+		t.Fatal("client URI or user input in scrape")
 	}
 	for i := range service.Methods().Len() {
 		name := service.Methods().Get(i).Name()
@@ -273,7 +301,7 @@ func TestMetricsAccessAndMethodLabels(t *testing.T) {
 // Filling a pool through HTTP must also block the corresponding Direct
 // operation. Switching entry points must not bypass admission controls.
 func TestSharedAdmission(t *testing.T) {
-	m := metrics.New("scrape")
+	m := metrics.New([]string{readerURI})
 	s := New(&broker.Broker{}, m)
 	defer s.Close()
 	path, h := s.Handler()
@@ -281,18 +309,17 @@ func TestSharedAdmission(t *testing.T) {
 		t.Fatalf("unexpected path %q", path)
 	}
 	fillPool(t, h, pbconnect.WhistleServicePullProcedure, 32)
-	c := s.Local()
+	c := s.Local("spiffe://test/receiver")
 	req := connect.NewRequest(&pb.PullRequest{})
-	req.Header().Set("Authorization", "Bearer receiver")
 	if _, err := c.Pull(t.Context(), req); connect.CodeOf(err) != connect.CodeUnavailable {
 		t.Fatalf("Direct escaped Pull pool: %v", err)
 	}
-	// A full Pull pool cannot prevent authorization of an ACK.
-	if _, err := c.Ack(t.Context(), connect.NewRequest(&pb.AckRequest{})); connect.CodeOf(err) != connect.CodeUnauthenticated {
+	// A full Pull pool cannot prevent validation of an ACK.
+	if _, err := c.Ack(t.Context(), connect.NewRequest(&pb.AckRequest{})); connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Fatalf("ACK lost reserved capacity: %v", err)
 	}
 
-	body := scrape(t, m, "Bearer scrape")
+	body := scrape(t, m)
 	if !strings.Contains(body, `whistle_rpc_admission_rejections_total{pool="pull",reason="overloaded"} 1`+"\n") ||
 		strings.Contains(body, "whistle_rpc_requests_total") || strings.Contains(body, "whistle_rpc_in_flight") || strings.Contains(body, "whistle_rpc_duration_seconds") {
 		t.Fatal("Direct calls must share admission and stay outside the Connect handler metrics")
@@ -302,7 +329,7 @@ func TestSharedAdmission(t *testing.T) {
 // Pause after Connect decodes the request and before a result is returned.
 // This makes both edges of the handler gauge observable without polling.
 func TestHandlerInFlight(t *testing.T) {
-	m := metrics.New("scrape")
+	m := metrics.New([]string{readerURI})
 	entered, release, returned := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	pause := connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
 		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
@@ -324,13 +351,13 @@ func TestHandlerInFlight(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("handler did not start")
 	}
-	active := scrape(t, m, "Bearer scrape")
+	active := scrape(t, m)
 	if !strings.Contains(active, `whistle_rpc_in_flight{method="Publish"} 1`+"\n") || strings.Contains(active, "whistle_rpc_requests_total") {
 		t.Error("active handler must contribute only to the gauge")
 	}
 	releaseHandler()
 	<-returned
-	done := scrape(t, m, "Bearer scrape")
+	done := scrape(t, m)
 	if !strings.Contains(done, `whistle_rpc_in_flight{method="Publish"} 0`+"\n") ||
 		!strings.Contains(done, `whistle_rpc_requests_total{code="unimplemented",method="Publish"} 1`+"\n") ||
 		!strings.Contains(done, `whistle_rpc_duration_seconds_count{method="Publish"} 1`+"\n") {
@@ -339,13 +366,13 @@ func TestHandlerInFlight(t *testing.T) {
 }
 
 func TestMetricContract(t *testing.T) {
-	h := testHandler(&broker.Broker{}, metrics.New("scrape"))
+	h := testHandler(&broker.Broker{}, metrics.New([]string{readerURI}))
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, jsonRPC(pbconnect.WhistleServicePublishProcedure, strings.NewReader("{}")))
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("Publish returned %d", w.Code)
 	}
-	body := scrape(t, h, "Bearer scrape")
+	body := scrape(t, h)
 	assertMetricContract(t, []byte(body))
 	if strings.Contains(body, "whistle_admission_") {
 		t.Error("legacy admission series in scrape")

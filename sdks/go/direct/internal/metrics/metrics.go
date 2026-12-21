@@ -4,14 +4,14 @@ package metrics
 
 import (
 	"context"
-	"crypto/sha256"
-	"crypto/subtle"
 	"errors"
 	"net/http"
 	"path"
+	"slices"
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/anaregdesign/whistle/sdks/go/direct/internal/identity"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -19,7 +19,7 @@ import (
 
 type Metrics struct {
 	Registry *prometheus.Registry
-	token    [sha256.Size]byte
+	readers  []string
 	scrape   http.Handler
 	requests *prometheus.CounterVec
 	duration *prometheus.HistogramVec
@@ -27,15 +27,15 @@ type Metrics struct {
 	rejected *prometheus.CounterVec
 }
 
-// New returns nil when the operator has not provisioned a scrape credential.
-func New(token string) *Metrics {
-	if token == "" {
+// New returns nil when the operator has configured no scrape readers.
+func New(readers []string) *Metrics {
+	if len(readers) == 0 {
 		return nil
 	}
 	reg := prometheus.NewRegistry()
 	m := &Metrics{
 		Registry: reg,
-		token:    sha256.Sum256([]byte("Bearer " + token)),
+		readers:  slices.Clone(readers),
 		scrape:   promhttp.HandlerFor(reg, promhttp.HandlerOpts{MaxRequestsInFlight: 2}),
 		requests: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "whistle_rpc_requests_total", Help: "Completed unary handlers by method and Connect result before response serialization.",
@@ -57,16 +57,16 @@ func New(token string) *Metrics {
 }
 
 func (m *Metrics) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	auth := r.Header.Values("Authorization")
-	if len(auth) == 1 {
-		got := sha256.Sum256([]byte(auth[0]))
-		if subtle.ConstantTimeCompare(got[:], m.token[:]) == 1 {
-			m.scrape.ServeHTTP(w, r)
-			return
-		}
+	caller := identity.ClientIdentity(r.TLS)
+	if caller == "" {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
 	}
-	w.Header().Set("WWW-Authenticate", "Bearer")
-	w.WriteHeader(http.StatusUnauthorized)
+	if !slices.Contains(m.readers, caller) {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	m.scrape.ServeHTTP(w, r)
 }
 
 // Pool observes the actual admission semaphore, including time decoding a

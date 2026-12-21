@@ -12,9 +12,9 @@ const maxPullLease = int64(5 * time.Minute / time.Millisecond)
 
 // ExtendLease changes only the timer and the audit history. Retrying an
 // absolute target after a lost reply cannot grant extra time.
-func (b *Broker) ExtendLease(ctx context.Context, token string, req *pb.ExtendLeaseRequest) (*pb.ExtendLeaseResponse, error) {
+func (b *Broker) ExtendLease(ctx context.Context, caller string, req *pb.ExtendLeaseRequest) (*pb.ExtendLeaseResponse, error) {
 	rec := req.GetReceipt()
-	r, err := b.pullOwner(token, rec)
+	r, err := b.pullOwner(caller, rec)
 	if err != nil {
 		return nil, err
 	}

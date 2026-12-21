@@ -1,16 +1,68 @@
 # Whistle
 
-Whistle is a general-purpose Pub/Sub service for asynchronous work. A publisher
-sends one message to a Topic. Each Subscription receives its own copy through
-a Pull worker or an authenticated HTTP Push. Consumers of the same
-Subscription share the work.
+## Overview
 
-Whistle and [Flashlight](https://github.com/anaregdesign/flashlight) are
-independent services. Whistle talks directly to
-[Hitch](https://github.com/anaregdesign/hitch) over mTLS. Hitch Stores own
-the log and durable state. Whistle Servers need no local data volume.
+Whistle is a Pub/Sub service for asynchronous work. A publisher sends one message to a Topic. Each Subscription receives its own copy through a Pull worker or an authenticated HTTPS Push. Consumers on the same Subscription share the work.
 
-## Choose Pull or Push
+[Hitch](https://github.com/anaregdesign/hitch) Stores own the log and durable state. Whistle Servers need no local data volume. Whistle runs independently of [Flashlight](https://github.com/anaregdesign/flashlight) and uses Hitch Direct over mTLS.
+
+<a id="try-it-with-docker"></a>
+
+## Quick start
+
+From the repository root, run the disposable integration test with Go 1.26.11 or later, Docker Compose, Bash and OpenSSL 3.
+
+```sh
+scripts/check-hitch.sh
+```
+
+The script starts three Hitch Stores and a Whistle Server. It publishes through the Go SDK, checks independent Pull and Push delivery, restarts with a live lease, and exercises retries, dead letters, redrive, discard, scheduling, TTL, pause, resume and lease extension. It removes temporary resources and credentials on exit.
+
+If Docker has exhausted its address pools, [select unused private subnets](docs/configuration.md#test-with-three-hitch-stores).
+
+## SDKs
+
+Use Remote to call a Whistle Server over ConnectRPC. Use Direct to run the same logic inside a trusted Go process. Both Go clients follow the [Go SDK contract](sdks/go/contract.md).
+
+| Client | Install |
+| --- | --- |
+| [Go Remote](sdks/go) | `go get github.com/anaregdesign/whistle/sdks/go@v0.8.0` |
+| [Go Direct](sdks/go/direct) | `go get github.com/anaregdesign/whistle/sdks/go/direct@v0.8.0` |
+| [Node.js and Bun](sdks/node) | `npm install --save-exact anaregdesign-whistle-sdk@0.2.0` |
+
+The Go and Node.js SDKs support all 16 RPCs and HTTP Push decoding. The TypeScript package supports Node.js 22+ and Bun 1.3.14. You can [install a local npm tarball](sdks/node/README.md#install-from-a-checkout) to test a checkout. A Go host can mount the Direct ConnectRPC Handler and run delivery workers explicitly.
+
+## Configuration
+
+Follow the [Hitch bootstrap guide](docs/configuration.md#hitch-bootstrap), set `WHISTLE_HITCH_MODE=direct` and define Topics and Subscriptions in `WHISTLE_TOPICS`. Choose [Pull or Push](#choose-pull-or-push) for each Subscription. Whistle requires explicit Store ports and rejects Gateway settings.
+
+See the [configuration reference](docs/configuration.md) for settings and examples. The [environment contract](docs/environment.md) defines how the Server handles missing, empty and conflicting values.
+
+## Authentication
+
+RPCs and metrics require mutual TLS 1.3. Give each client a certificate with exactly one URI SAN. Use an absolute URI with a host and match it exactly to the grants for its role. See the [authentication contract](docs/authentication.md).
+
+Set [Topic and Subscription grants](docs/configuration.md#topics-and-credentials) for publishers, Pull workers, readers and operators. Configure `WHISTLE_TLS_METRICS_CLIENT_URIS` for the scraper. [Outbound Push authentication](docs/configuration.md#push-authentication) uses separate receiver credentials.
+
+## Operations
+
+Keep `/livez` and `/readyz` internal because the HTTPS probes accept connections without a client certificate. Use `/livez` for process health and `/readyz` to route traffic. Enable [Whistle metrics](docs/metrics.md) to monitor backlog and [track failed deliveries](#track-delivery-and-recover-failures).
+
+Use the [Prometheus contract](docs/prometheus.md) to compare RPC latency, traffic and admission across services.
+
+## Specification
+
+The [service specification](docs/specification.md) covers publication, delivery, settlement and recovery. The [verification record](docs/verification.md) maps these requirements to Lean proofs and executable tests.
+
+## Migration
+
+For [Server and Go SDKs v0.8.0](docs/configuration.md#upgrade-authentication-to-v080) and [Node.js SDK 0.2.0](sdks/node/README.md#publish), replace inbound bearer tokens with client certificates and explicit URI grants. Keep outbound Push credentials separate. Upgrade subscribers with the Server. Push requires `pushDeadline` and the SDK rejects deliveries missing it.
+
+For older deployments, review the [environment changes](docs/configuration.md#upgrade-the-server-environment-to-v070) and [root Go module migration](#upgrade-from-the-root-go-module). Drain and fence installations older than v0.3 and review the [cutover instructions](docs/delivery-plan.md#storage-and-rollout) before moving traffic.
+
+## Product guide
+
+### Choose Pull or Push
 
 Choose one delivery mode per Subscription. In the
 [example configuration](docs/configuration.md#topics-and-credentials), you
@@ -32,41 +84,22 @@ until it is due. A later immediate publication can proceed first. See
 [scheduled publication](docs/scheduling.md) for ordering and cancellation.
 
 To run a subscriber locally, follow the [mail example](examples/mail/README.md)
-with a Whistle Server and a local SMTP test sink. To test both modes without
-setting up a cluster yourself, run the Docker test below.
+with a Whistle Server and a local SMTP test sink. The [quick start](#quick-start) exercises both modes without an existing cluster.
 
-## Try it with Docker
+### Install
 
-From a checkout with Go 1.26.11 or later, Docker Compose, Bash and OpenSSL 3,
-run the end-to-end test.
+#### Server
+
+Install the Server command or pull its image.
 
 ```sh
-scripts/check-hitch.sh
+go install github.com/anaregdesign/whistle/server/cmd/whistle@v0.8.0
+docker pull ghcr.io/anaregdesign/whistle:v0.8.0
 ```
 
-The script starts three disposable Hitch Stores and a Whistle Server. It
-publishes through the Go SDK, checks independent Pull and Push delivery,
-restarts with a live lease, and exercises retries, dead letters, redrive
-discard, scheduling, TTL, pause, resume and lease extension. It removes the temporary cluster and credentials at exit.
-See the [configuration guide](docs/configuration.md) for setup with your
-own cluster, TLS, roles and Push endpoints.
+Follow the [Server deployment guide](docs/configuration.md#run-whistle) to mount certificates, register Topics and start the process. For a first installation, use a fresh dedicated Keyspace.
 
-## Install
-
-Choose the [Go SDK](sdks/go/README.md) or the [Node.js SDK](sdks/node/README.md).
-Both support all 16 RPCs and HTTP Push decoding.
-
-| Client | Install |
-| --- | --- |
-| Go Remote | `go get github.com/anaregdesign/whistle/sdks/go@v0.6.0` |
-| [Go Direct](sdks/go/direct/README.md) | `go get github.com/anaregdesign/whistle/sdks/go/direct@v0.7.0` |
-| Node.js 22+ or Bun 1.3.14 with TypeScript declarations | `npm install anaregdesign-whistle-sdk@0.1.0` |
-
-Remote calls a Whistle endpoint. Direct runs the same broker in a trusted Go process and uses Hitch directly. A host can mount the ConnectRPC Handler and explicitly run workers for delivery. Both routes share the [Client API and contract](sdks/go/contract.md).
-
-To test a checkout before publication, [install a local npm tarball](sdks/node/README.md#install-from-a-checkout).
-
-### Upgrade from the root Go module
+#### Upgrade from the root Go module
 
 Starting with v0.5.0, the Go SDK is an independent module. Its import path
 and package name are unchanged from v0.4.0. If you still import `/sdk`,
@@ -76,7 +109,7 @@ provide the same packages and Go can report an ambiguous import.
 
 ```sh
 go mod edit -droprequire=github.com/anaregdesign/whistle
-go get github.com/anaregdesign/whistle/sdks/go@v0.6.0
+go get github.com/anaregdesign/whistle/sdks/go@v0.8.0
 go mod tidy
 go test ./...
 ```
@@ -84,29 +117,11 @@ go test ./...
 If another dependency still requires the root module, follow the
 [Go SDK migration guide](sdks/go/README.md#upgrade-from-the-root-go-module).
 
-### Server
-
-```sh
-go install github.com/anaregdesign/whistle/server/cmd/whistle@v0.7.0
-docker pull ghcr.io/anaregdesign/whistle:v0.7.0
-```
-
-Follow the [Hitch bootstrap guide](docs/configuration.md#hitch-bootstrap)
-to set up the Stores. Before upgrading, [check the environment](docs/configuration.md#environment).
-Server v0.7.0 requires explicit Store ports and rejects empty settings and
-Gateway configuration. It retains the v0.3.0 wire schema and route manifest.
-For a first installation, use a fresh dedicated Keyspace.
-Drain and fence any pre-v0.3 installation first. Review the
-[cutover instructions](docs/delivery-plan.md#storage-and-rollout) before
-moving traffic. Upgrade subscribers with the Server. Push requires
-`pushDeadline` and the SDK rejects deliveries missing it.
-
-## Publish a job
+### Publish a job
 
 Configure the Topic and its Subscriptions in `WHISTLE_TOPICS` before starting
-Whistle. The Go examples use the Whistle base URL as `endpoint` and credentials
-read from separate mounted files with surrounding whitespace trimmed.
-Use the Topic's `publish_token_file` for this call. Give each new job a
+Whistle. Use the HTTPS origin as `endpoint` and an [mTLS HTTP client](examples/mail/main.go)
+whose certificate URI matches the Topic's `publish_client_uri`. Give each new job a
 unique ID such as `mail-demo`. Sending just that reference keeps the address
 and message body in the application.
 
@@ -115,12 +130,13 @@ package jobs
 
 import (
     "context"
+    "net/http"
 
     "github.com/anaregdesign/whistle/sdks/go"
 )
 
-func publish(ctx context.Context, endpoint, token, jobID string) (string, error) {
-    client, err := sdk.NewClient(nil, endpoint, token)
+func publish(ctx context.Context, httpClient *http.Client, endpoint, jobID string) (string, error) {
+    client, err := sdk.NewClient(httpClient, endpoint)
     if err != nil {
         return "", err
     }
@@ -142,10 +158,10 @@ Message within seven days of acceptance to get the original publication
 ID. Changing any field while reusing the same Topic and ID in that window
 returns `ALREADY_EXISTS`.
 
-## Pull from a worker
+### Pull from a worker
 
-Read `pullToken` from the `mail` Subscription's `pull_token_file` and call
-`sdk.NewClient(nil, endpoint, pullToken)`. Run one loop per lane and
+Use a separate client certificate matching the `mail` Subscription's
+`pull_client_uri` with `sdk.NewClient(httpClient, endpoint)`. Run one loop per lane and
 partition, each with a distinct, stable consumer ID. For this example,
 start two `pullMail` loops on partition `0`. Use `sdk.LaneNormal` for
 new jobs and `sdk.LaneRedrive` for jobs an operator requeues from the
@@ -206,7 +222,7 @@ If Whistle recorded the decision, it returns the saved result while the
 [delivery history](docs/specification.md#pull) is available, even after
 the lease expires. Never switch to `Nack` after an uncertain `Ack`.
 
-## Receive a Push over HTTPS
+### Receive a Push over HTTPS
 
 Set `push.endpoint` on the `audit` Subscription to your receiver URL, such as
 `https://audit.example.com/delivery`. Whistle sends a Protobuf JSON
@@ -260,7 +276,7 @@ The [Cloud Run example](examples/cloudrun/README.md) receives Push in a
 private service and starts a Job. Its HTTP success acknowledges dispatch.
 Monitor Job completion separately.
 
-## Track delivery and recover failures
+### Track delivery and recover failures
 
 Use the publisher client to call
 `event, err := client.GetEvent(ctx, sdk.ByPublicationID(publicationID))`.
@@ -300,7 +316,7 @@ See the [Go lookup example](sdks/go/example_test.go).
   across attempts and redrives, for example by recording a business key or
   the pair of publication ID and Subscription.
 
-## Development
+### Development
 
 Start with a GitHub Issue. Review the [specification](docs/specification.md),
 [wire schema](pb/proto/whistle/v1/whistle.proto) and
@@ -314,7 +330,11 @@ from the repository root.
 scripts/check-modules.sh
 (cd pb && buf lint && buf format --diff --exit-code && buf generate)
 git diff --exit-code -- pb/whistle
-(cd formal && lake build && for m in Publication Dispatch Recovery Transport Whistle Schedule DeliveryPolicy Flow Settlement History Sdk ClientParity; do lake env leanchecker "$m" || exit 1; done)
+(cd formal && lake build && for m in Publication Dispatch Recovery Transport Whistle Schedule DeliveryPolicy Flow Settlement History Sdk ClientParity Configuration ServiceOperations Authentication; do lake env leanchecker "$m" || exit 1; done && lake env lean -DwarningAsError=true Verify.lean)
+scripts/check-client-parity.sh server/integration
+scripts/check-environment.sh
+scripts/check-operations.sh
+scripts/check-authentication.sh
 ```
 
 [Node.js checks](sdks/node/README.md#development) include a clean npm
@@ -324,7 +344,7 @@ Run it on main with the version in `sdks/node/package.json`. Enable
 `publish` to publish the tested tarball and verify a fresh install.
 [CI](.github/workflows/ci.yml) also runs the Server image against Hitch.
 
-### Go releases
+#### Go releases
 
 Each published Go module has its own GitHub Release. Publish changed
 modules in this order so each dependency is available before its
@@ -333,9 +353,9 @@ consumers.
 | Module | GitHub tag | Contents |
 | --- | --- | --- |
 | [`github.com/anaregdesign/whistle/pb`](pb/go.mod) | `pb/v0.5.0` | Protobuf messages and Connect bindings |
-| [`github.com/anaregdesign/whistle/sdks/go`](sdks/go/go.mod) | `sdks/go/v0.6.0` | Go client and Push decoder |
-| [`github.com/anaregdesign/whistle/sdks/go/direct`](sdks/go/direct/go.mod) | `sdks/go/direct/v0.7.0` | Trusted in-process broker, workers and RPC Handler |
-| [`github.com/anaregdesign/whistle/server`](server/go.mod) | `server/v0.7.0` | Server and its container image |
+| [`github.com/anaregdesign/whistle/sdks/go`](sdks/go/go.mod) | `sdks/go/v0.8.0` | Go client and Push decoder |
+| [`github.com/anaregdesign/whistle/sdks/go/direct`](sdks/go/direct/go.mod) | `sdks/go/direct/v0.8.0` | Trusted in-process broker, workers and RPC Handler |
+| [`github.com/anaregdesign/whistle/server`](server/go.mod) | `server/v0.8.0` | Server and its container image |
 
 The [release workflow](.github/workflows/release.yml) checks each tag
 against main and tests the tagged module in a fresh Go consumer. Only a
@@ -343,9 +363,9 @@ Server tag publishes to GHCR. The workflow verifies the Linux amd64 and
 arm64 image index and exercises the published image before creating the
 Server release.
 
-## Monitoring and benchmarks
+### Monitoring and benchmarks
 
-Enable [Prometheus metrics](docs/metrics.md) with a dedicated scrape token.
+Enable [Prometheus metrics](docs/metrics.md) with a dedicated client URI grant.
 For Server or Direct v0.7.0, [migrate admission alerts and dashboard queries](docs/metrics.md#upgrade-to-v070)
 to the [shared RPC metric names](docs/prometheus.md).
 Use the [API benchmarks](docs/benchmarks.md) to compare broker costs and

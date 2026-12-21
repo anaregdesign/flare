@@ -4,15 +4,17 @@ import { readFileSync } from "node:fs";
 import { Code, Lane, Reason, State, WhistleClient } from "anaregdesign-whistle-sdk";
 
 const [topic] = JSON.parse(process.env.WHISTLE_TOPICS);
-const pull = topic.subscriptions.find((s) => s.pull_token_file);
-function client(path) {
+const pull = topic.subscriptions.find((s) => s.pull_client_uri);
+function client(role) {
   return new WhistleClient({
     baseUrl: process.env.WHISTLE_TEST_URL,
-    token: readFileSync(path, "utf8").trim(),
+    ca: readFileSync("/test-tls/server/ca.pem"),
+    cert: readFileSync(`/test-tls/${role}/cert.pem`),
+    key: readFileSync(`/test-tls/${role}/key.pem`),
   });
 }
-const publisher = client(topic.publish_token_file);
-const worker = client(pull.pull_token_file);
+const publisher = client("publisher");
+const worker = client("pull");
 
 const key = { topic: topic.name, id: "node" };
 const message = { ...key, data: Uint8Array.of(0, 128, 255), attributes: { lang: "日本語" } };
@@ -60,7 +62,7 @@ const later = await publisher.publish({
 const canceled = await publisher.cancelScheduled({ publicationId: later.publicationId });
 assert.equal(canceled.state, State.CANCELED);
 
-const operator = client(pull.operators[0].token_file);
+const operator = client("operator");
 const control = await operator.getSubscription({ subscription });
 const pause = { subscription, expectedRevision: control.revision, operationId: "stop", paused: true };
 const stopped = await operator.setPaused(pause);

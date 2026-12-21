@@ -1,4 +1,3 @@
-import { isIPv4 } from "node:net";
 import { type DescMessage, type DescMethodUnary, type Message, type MessageInitShape, protoInt64 } from "@bufbuild/protobuf";
 import { Code, ConnectError, type Transport } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-node";
@@ -7,11 +6,12 @@ import { checkedRequest } from "./request.js";
 import * as pb from "./gen/whistle/v1/whistle_pb.js";
 
 export interface ClientOptions {
+  /** HTTPS endpoint of a Whistle Server. */
   baseUrl: string;
-  /** One role's bearer token, without the Bearer prefix. */
-  token: string;
-  /** Optional PEM bundle for a private server CA. */
-  ca?: string | Uint8Array;
+  /** PEM server trust bundle, client certificate chain and private key. */
+  ca: string | Uint8Array;
+  cert: string | Uint8Array;
+  key: string | Uint8Array;
 }
 
 export interface CallOptions {
@@ -30,21 +30,21 @@ export type PullResult =
   | { delivery: VerifiedDelivery; receipt: pb.Receipt };
 
 function endpoint(input: string): string {
-  const authority = typeof input === "string" && /^https?:\/\/([^/]+)/i.exec(input)?.[1];
+  const authority = typeof input === "string" && /^https:\/\/([^/]+)/i.exec(input)?.[1];
   if (!authority || /[?#\\\s\x00-\x1f\x7f]/.test(input) || authority.includes("@") ||
       authority.endsWith(":") || !URL.canParse(input)) {
     throw new TypeError("invalid Whistle base URL");
   }
   const url = new URL(input);
   if (url.port === "0") throw new TypeError("invalid Whistle port");
-  if (url.protocol === "http:") {
-    // URL canonicalizes e.g. 127.1, hexadecimal and integer hosts. Require a literal IP.
-    const host = authority.replace(/:\d+$/, "");
-    const loopback = (isIPv4(host) && host.startsWith("127.")) ||
-      url.hostname === "[::1]" || /^\[::ffff:7f[\da-f]{2}:[\da-f]{1,4}\]$/.test(url.hostname);
-    if (!loopback) throw new TypeError("Whistle requires HTTPS outside loopback");
-  }
   return url.href;
+}
+
+function pem(value: string | Uint8Array) {
+  if (!(typeof value === "string" || value instanceof Uint8Array) || !value.length) {
+    throw new TypeError("a nonempty PEM credential is required");
+  }
+  return typeof value === "string" ? value : Buffer.from(value);
 }
 
 function requireInput(ok: unknown, detail: string): asserts ok {
@@ -64,21 +64,19 @@ function checkReceipt(receipt?: pb.Receipt) {
     "Pull receipt required");
 }
 
-/** A single role on a Whistle server. No automatic retries or redirects. */
+/** One application identity on a Whistle server. No automatic retries or redirects. */
 export class WhistleClient {
   readonly #transport: Transport;
-  readonly #authorization: string;
 
-  constructor({ baseUrl, token, ca }: ClientOptions) {
+  constructor({ baseUrl, ca, cert, key }: ClientOptions) {
     if (!protoInt64.supported) throw new Error("Whistle requires Protobuf bigint support");
-    if (typeof token !== "string" || token.length > 4096 || !/^[A-Za-z0-9._~+/-]+=*$/.test(token)) {
-      throw new TypeError("invalid Whistle bearer token");
-    }
-    this.#authorization = "Bearer " + token;
     this.#transport = createConnectTransport({
       baseUrl: endpoint(baseUrl),
       httpVersion: "1.1",
-      nodeOptions: ca === undefined ? {} : { ca: Buffer.from(ca) },
+      nodeOptions: {
+        ca: pem(ca), cert: pem(cert), key: pem(key),
+        minVersion: "TLSv1.3", rejectUnauthorized: true,
+      },
       useBinaryFormat: true,
       readMaxBytes: 512 << 10,
       writeMaxBytes: 512 << 10,
@@ -92,8 +90,7 @@ export class WhistleClient {
     requireInput(timeoutMs === undefined || (Number.isInteger(timeoutMs) && timeoutMs > 0 && timeoutMs <= 0x7fffffff),
       "invalid timeoutMs");
     const request = checkedRequest(method.input, input).message as MessageInitShape<I>;
-    const response = await this.#transport.unary(method, signal, timeoutMs,
-      { Authorization: this.#authorization }, request);
+    const response = await this.#transport.unary(method, signal, timeoutMs, undefined, request);
     return response.message;
   }
 

@@ -54,9 +54,9 @@ func enqueue(tx *transaction, topic, key string, envelope *pb.Delivery, buf []by
 	return nil
 }
 
-func (b *Broker) Publish(ctx context.Context, token string, req *pb.PublishRequest) (*pb.PublishResponse, error) {
+func (b *Broker) Publish(ctx context.Context, caller string, req *pb.PublishRequest) (*pb.PublishResponse, error) {
 	m := req.GetMessage()
-	grant := b.auth(token)
+	grant := b.auth(caller).publishers[m.GetTopic()]
 	if grant.reservedTick(m) {
 		return nil, ErrInvalid
 	}
