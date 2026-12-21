@@ -8,6 +8,7 @@ import (
 )
 
 var (
+	ErrUnavailable       = errors.New("assignment route unavailable")
 	ErrAssignmentChanged = errors.New("native Assignment changed")
 	ErrConflict          = errors.New("storage revision changed")
 	ErrUnknown           = errors.New("commit outcome unknown")

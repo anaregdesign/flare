@@ -1,6 +1,13 @@
 package storage
 
-import "context"
+import (
+	"context"
+	"errors"
+)
+
+// All member routes share a fixed credit budget. The SDK resolves
+// physical Store destinations at activation and when routes change.
+var ErrInvalidReceiver = errors.New("invalid Whistle SubscribeMany plan (at most 8192 members and 8 distinct Store destinations)")
 
 // Keyspace is shared by reservation, storage and the receiver membership.
 func Keyspace(namespace string) string { return "whistle." + namespace }

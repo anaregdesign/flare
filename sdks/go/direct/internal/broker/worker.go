@@ -1,6 +1,7 @@
 package broker
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -33,7 +34,7 @@ func (b *Broker) signal(s storage.Scope) { b.wake(b.scopeID("head", s)) }
 
 // Register installs metadata only. Camp owns scheduling and all timers.
 // Each task is serial. Each assignment retains just its stable Consumer
-// and at most one transport identity, never a payload or a waiting goroutine.
+// and at most one head. Only members holding a credit may retain a body.
 func (b *Broker) Register(pool *workerpool.Pool, register func(workerpool.Task) error) error {
 	b.pool.Store(pool)
 	add := func(id, kind string, cost workerpool.Cost, step func(context.Context) workerpool.Result) error {
@@ -87,6 +88,8 @@ type transportHead struct {
 type assignment struct {
 	mu        sync.Mutex
 	resume    func()
+	binding   chan struct{}     // present only while the worker binds a credited frame
+	pending   *storage.Delivery // owns one frame credit until bind or teardown
 	b         *Broker
 	scope     storage.Scope
 	owner     string
@@ -106,10 +109,37 @@ func (a *assignment) retry(err error, d time.Duration) workerpool.Result {
 	return workerpool.Result{More: true, RetryAt: time.Now().Add(d)}
 }
 
+// The per-member lock synchronizes the worker with set teardown. No other
+// member uses this lock. The SDK keeps the frame alive until Park returns.
+func (a *assignment) bindPending(ctx context.Context) workerpool.Result {
+	a.mu.Lock()
+	d := a.pending
+	if d == nil {
+		a.mu.Unlock()
+		return workerpool.Result{}
+	}
+	a.pending = nil
+	a.binding = make(chan struct{})
+	a.mu.Unlock()
+	bound, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	f := *d.Frame
+	done, err := a.b.bind(bound, a.scope, f)
+	h := &transportHead{settled: done, bindErr: err, frame: storage.Frame{ID: bytes.Clone(f.ID), Token: bytes.Clone(f.Token), Offset: f.Offset}}
+	resume := d.Park()
+	a.mu.Lock()
+	a.resume = resume
+	a.head.Store(h)
+	close(a.binding)
+	a.binding = nil
+	a.mu.Unlock()
+	return workerpool.Result{More: true}
+}
+
 func (a *assignment) progress(ctx context.Context) workerpool.Result {
 	h := a.head.Load()
 	if h == nil {
-		return workerpool.Result{}
+		return a.bindPending(ctx)
 	}
 	if h.bindErr != nil {
 		if !h.delaying {

@@ -1,7 +1,6 @@
 package broker
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"log/slog"
@@ -30,7 +29,7 @@ func RegisterReceiver(pool *workerpool.Pool, brokers map[string]*Broker, open st
 		r.assignments = append(r.assignments, brokers[name].assignments...)
 	}
 	if open == nil || !validSet(len(r.assignments)) {
-		return errors.New("invalid Whistle receiver configuration")
+		return storage.ErrInvalidReceiver
 	}
 	return register(workerpool.Task{ID: "whistle/receiver", Path: []string{"whistle", "receiver"}, Cost: workerpool.Cost{Receivers: 1, Bytes: 8 << 20}, Step: r.run})
 }
@@ -56,6 +55,9 @@ func (r *receiver) start(ctx context.Context) (storage.Receiver, error) {
 func (r *receiver) retry(ctx context.Context, err error) workerpool.Result {
 	if ctx.Err() != nil {
 		return workerpool.Result{}
+	}
+	if errors.Is(err, storage.ErrInvalidReceiver) {
+		return workerpool.Result{Err: err}
 	}
 	delay := r.backoff
 	r.backoff = min(4*time.Second, delay*2)
@@ -92,6 +94,18 @@ func (r *receiver) run(ctx context.Context) workerpool.Result {
 	defer func() {
 		cancel()
 		for _, a := range r.assignments {
+			// Detach queued bodies. An admitted bind owns its own body
+			// and must finish before we drop the last resume hook.
+			a.mu.Lock()
+			pending, binding := a.pending, a.binding
+			a.pending = nil
+			a.mu.Unlock()
+			if pending != nil {
+				pending.Park()
+			}
+			if binding != nil {
+				<-binding
+			}
 			a.mu.Lock()
 			a.resume = nil
 			a.mu.Unlock()
@@ -109,7 +123,7 @@ func (r *receiver) run(ctx context.Context) workerpool.Result {
 				obs.ObserveReceive(read, start, d.Err)
 			}
 		}
-		if err := r.handle(ctx, read, stream, d); err != nil {
+		if err := r.handle(read, stream, d); err != nil {
 			if read.Err() != nil {
 				return workerpool.Result{}
 			}
@@ -123,7 +137,7 @@ func (r *receiver) run(ctx context.Context) workerpool.Result {
 	return workerpool.Result{}
 }
 
-func (r *receiver) handle(ctx, read context.Context, stream storage.Receiver, d *storage.Delivery) error {
+func (r *receiver) handle(read context.Context, stream storage.Receiver, d *storage.Delivery) error {
 	if d == nil || d.Index < 0 || d.Index >= len(r.assignments) {
 		if d != nil && d.Release != nil {
 			d.Release()
@@ -154,27 +168,15 @@ func (r *receiver) handle(ctx, read context.Context, stream storage.Receiver, d 
 		a.mu.Unlock()
 		return nil
 	}
-	a.mu.Unlock()
-	admitted := false
-	result := workerpool.WithWorker(ctx, func(worker context.Context) workerpool.Result {
-		admitted = true
-		bound, cancel := context.WithTimeout(worker, 5*time.Second)
-		defer cancel()
-		f := *d.Frame
-		done, err := a.b.bind(bound, a.scope, f)
-		h := &transportHead{settled: done, bindErr: err, frame: storage.Frame{ID: bytes.Clone(f.ID), Token: bytes.Clone(f.Token), Offset: f.Offset}}
-		resume := d.Park()
-		a.mu.Lock()
-		a.resume = resume
-		a.head.Store(h)
+	if a.pending != nil || a.binding != nil {
 		a.mu.Unlock()
-		a.b.signal(a.scope)
-		return workerpool.Result{}
-	})
-	if !admitted {
-		// The set is closing. Return the body even if worker admission
-		// lost a race to Quiesce. No durable cursor was advanced.
 		d.Park()
+		return errMember
 	}
-	return result.Err
+	// Keep credit until the member's own Camp task finishes binding.
+	// A slow storage operation must never stall the shared reader.
+	a.pending = d
+	a.mu.Unlock()
+	a.b.signal(a.scope)
+	return nil
 }

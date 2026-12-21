@@ -127,7 +127,7 @@ HANDOFF_TERMS = {
                  "UTC", "slots"],
 }
 HANDOFF_LITERALS = HOST_LITERALS | {
-    "ExpectedAssignmentEpoch", "WaitForAssignment", "tick_on_assignment", "tick_interval",
+    "ExpectedAssignmentEpoch", "WaitForAssignment", "Unavailable", "tick_on_assignment", "tick_interval",
     "id", "whistle.tick.v1/assignment/7", "data", '{"assignment_epoch":7}',
     "source", "type", "content_type",
 }
@@ -135,7 +135,7 @@ HANDOFF_LITERALS = HOST_LITERALS | {
 HANDOFF_PROSE = set("""
 6 7 8 9 enabling ignore reopening substitute acquires advances allowing allows alters
 avoid behalf builds change clears defaults delayed delays depends empty enable exactly
-examples exclusive failures finishes handles healthy hide increments inside issues just
+examples confirm followed confirms released expired present repeating twice 50 100 changed completes fenced repeat exclusive failures finishes handles healthy hide increments inside issues just
 largest literal next normal nothing now number old older operation option optional ordinary
 pass places preserving prompting receive refreshed rejected remaining remains rest right short
 skipped stays stopped submit take temporary terminate tolerate top triggers unique unset up
@@ -151,7 +151,8 @@ RECEIVER_TERMS = {
     "MR03": ["frame credit", "frame credits", "credit", "byte", "event", "frames"],
     "MR04": ["park", "resume", "bind", "binding", "replay", "ACK", "resumes", "acknowledges",
              "acknowledging", "attempts", "heads", "range", "ranges"],
-    "WH-MANY-01": ["Subscription", "activation", "hosts", "scopes", "index", "indexes"],
+    "WH-MANY-01": ["destinations", "destination", "routes", "plan", "Route", "routing", "Registration",
+                   "Subscription", "activation", "hosts", "scopes", "index", "indexes"],
     "WH-MANY-02": ["Event-driven", "backlog", "deadlines", "maintenance", "pin", "queue",
                    "renewal", "rotation", "sample", "sampling", "scan", "scheduled"],
     "WH-MANY-03": ["MiB", "deliveries", "body", "function", "goroutine", "physical", "streams",
@@ -159,11 +160,14 @@ RECEIVER_TERMS = {
     "WH-MANY-04": ["callback", "reconnect", "refreshing", "fenced", "Reinspect"],
 }
 RECEIVER_PROSE = set("""
-048 100 192 250 256 30 328 576 8192 8193 eight limit reserve validate wait acquire awaiting
+cover resolves these reports visible invalid indefinitely feasibility accepting spare proceed queued bodies 048 100 192 250 256 30 328 576 8192 8193 eight limit reserve validate wait acquire awaiting
 behind blocking closes confers confirm confirmed trigger contributes could discovers drop eligible extra fit former
 four grow held interrupt list long-lived merge ninth none nonempty nor opens permits persistent
 place produces prompt remain remote removed share suspending truncate unrelated using
 """.split())
+
+
+RECEIVER_LITERALS = {"InvalidArgument"}
 
 
 def check(text, inventory=False, doc=DOC):
@@ -239,7 +243,7 @@ def check(text, inventory=False, doc=DOC):
         line = re.sub(refs,
                       lambda m: record(m, "reference"), raw)
         for literal in re.findall(r"`([^`]+)`", raw):
-            if literal not in (HANDOFF_LITERALS if handoff else HOST_LITERALS if host else LITERALS):
+            if literal not in (RECEIVER_LITERALS if receiver else HANDOFF_LITERALS if handoff else HOST_LITERALS if host else LITERALS):
                 raise ValueError(f"{doc}:{n} unknown literal {literal!r}")
         line = re.sub(r"`[^`]+`", lambda m: record(m, "literal"), line)
         line = pattern.sub(lambda m: record(m, labels[m.group()]), line)

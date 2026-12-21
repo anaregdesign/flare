@@ -58,6 +58,15 @@ def move (s : Slot) (e : Event) : Slot :=
   | .parked, .resume => .free
   | s, _ => s
 
+-- While one bind holds its body, another member may independently
+-- receive, bind and park. This is an isolation property, not a scheduler.
+def applyAt (states : Nat → Slot) (i : Nat) (e : Event) : Nat → Slot :=
+  fun k => if k = i then move (states i) e else states k
+
+theorem independent (states : Nat → Slot) (i j : Nat) (e : Event) (h : j ≠ i) :
+    applyAt states i e j = states j ∧ applyAt states i e i = move (states i) e := by
+  simp [applyAt, h]
+
 def credit (s : Slot) : Nat := if s = .body then 1 else 0
 
 theorem returned : credit (move .body .park) = 0 ∧ credit (move .body .release) = 0 ∧
@@ -93,5 +102,13 @@ theorem spare (count : Nat) (slots : List Slot) (h : slots.length < 8) :
     cases x <;> simp [credit] at * <;> omega
 
 theorem bytes (frames : Nat) (h : frames ≤ 8) : frames * 328192 ≤ 4 * 1024 * 1024 := by omega
+
+-- One event, one frame and the largest member must fit per Store
+-- destination. The SDK computes the actual route plan on activation.
+theorem route_limit (routes : Nat) :
+    routes ≤ 8 ∧ routes * 328192 ≤ 4 * 1024 * 1024 ↔ routes ≤ 8 := by
+  constructor
+  · exact And.left
+  · exact fun h => ⟨h, bytes routes h⟩
 
 end Whistle.Receiver

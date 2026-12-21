@@ -30,8 +30,8 @@ diff -u sdks/go/direct/internal/broker/testdata/handoff.tsv "$out/handoff"
 diff -u sdks/go/direct/testdata/namespaces.tsv "$out/namespaces"
 diff -u sdks/go/direct/internal/broker/testdata/history.tsv "$out/history"
 tests=(
-    HandoffVectors FencedTransport HandoffUnconfirmed AcquisitionTick HandoffLifecycle DedicatedTimeout AssignmentConfiguration
-    NamespaceVectors NamespaceHistory NamespaceRestart NamespaceReceiver ReceiverVectors ReceiverReplay BorrowedReady
+    HandoffVectors HandoffRetry FencedTransport HandoffUnconfirmed AcquisitionTick HandoffLifecycle DedicatedTimeout AssignmentConfiguration
+    NamespaceVectors NamespaceHistory NamespaceRestart NamespaceReceiver ReceiverVectors ReceiverReplay ReceiverBlockedBind ReceiverInvalidPlan BorrowedReady
     MaintenanceVectors MaintenanceDeadlines MaintenanceRecovery MaintenanceRollback
     StorageReady HostingLifecycle HostingTrust HostingScope HostingPools
     ReadyAcrossWorkerChanges DrainAndConcurrentClose SharedAdmission

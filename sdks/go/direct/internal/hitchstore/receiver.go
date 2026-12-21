@@ -5,9 +5,21 @@ import (
 	"errors"
 	"math"
 
+	"connectrpc.com/connect"
 	"github.com/anaregdesign/hitch/sdk"
 	"github.com/anaregdesign/whistle/sdks/go/direct/internal/storage"
 )
+
+func receiverError(err error) error {
+	if errors.Is(err, sdk.ErrInvalidArgument) || connect.CodeOf(err) == connect.CodeInvalidArgument {
+		return storage.ErrInvalidReceiver
+	}
+	return transportError(err)
+}
+
+func receiverLimits() sdk.SubscriptionLimits {
+	return sdk.SubscriptionLimits{MaxEvents: 8, MaxInFlight: 8, MaxBytes: 4 << 20}
+}
 
 func subscriptionMember(m storage.Member) sdk.SubscriptionMember {
 	return sdk.SubscriptionMember{Keyspace: m.Keyspace, MaxEvents: 1, MaxBytes: MinimumRetentionBytes,
@@ -23,9 +35,9 @@ func SubscribeMany(client *sdk.Client) storage.OpenReceiver {
 		for i, m := range members {
 			subs[i] = subscriptionMember(m)
 		}
-		set, err := client.SubscribeMany(ctx, subs, sdk.SubscriptionLimits{MaxEvents: 8, MaxInFlight: 8, MaxBytes: 4 << 20})
+		set, err := client.SubscribeMany(ctx, subs, receiverLimits())
 		if err != nil {
-			return nil, transportError(err)
+			return nil, receiverError(err)
 		}
 		return &subscriptionSet{SubscriptionSet: set, members: members}, nil
 	}
@@ -39,7 +51,7 @@ type subscriptionSet struct {
 func (s *subscriptionSet) Receive() (*storage.Delivery, error) {
 	got, err := s.SubscriptionSet.Receive()
 	if err != nil {
-		return nil, transportError(err)
+		return nil, receiverError(err)
 	}
 	if got == nil {
 		return nil, errors.New("missing Hitch member delivery")

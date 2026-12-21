@@ -37,8 +37,16 @@ idle and redrive lanes. Attempt release only for its own Consumer and
 positive observed epoch. Hitch must check the same principal, scope,
 Consumer, epoch, static generation zero and pinned incarnation at commit.
 A competing acquisition after inspection fences a stale release. A lost reply
-may hide a successful commit. Report unconfirmed cleanup and never retry it
-against a refreshed epoch. No release advances the native offset, issues an
+may hide a successful commit. Confirm ownership again before repeating the
+same release. Retry only an `Unavailable` result, at most twice per inspection
+or release with delays of 50 then 100 ms within the original shutdown budget.
+Keep the same Consumer and epoch. A changed owner or epoch completes cleanup
+for this worker. A fenced release followed by a successful inspection of
+the same static Group and pinned incarnation confirms no Assignment can be
+released by the original Consumer at this epoch, even if the expired owner
+is still present. This does not confirm a release commit. Never retry a
+fenced request or repeat a release after a failed inspection. Report unconfirmed cleanup for recovery at expiry.
+No release advances the native offset, issues an
 ACK, changes a Whistle lease or alters the durable settled prefix or history.
 
 **WH-HO-03** On each [receiver](receiver.md) open, set

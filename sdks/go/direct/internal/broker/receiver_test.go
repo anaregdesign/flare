@@ -7,6 +7,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -95,21 +96,13 @@ func TestReceiverVectors(t *testing.T) {
 			default:
 				t.Fatal(line)
 			}
-			pool, err := workerpool.New(workerpool.DefaultLimits())
-			if err != nil {
-				t.Fatal(err)
-			}
-			r := receiver{pool: pool, assignments: []*assignment{a}}
-			var result error
-			if err := pool.Register(workerpool.Task{ID: "test", Cost: workerpool.Cost{Receivers: 1, Bytes: 1}, Step: func(ctx context.Context) workerpool.Result {
-				result = r.handle(ctx, ctx, s, d)
-				pool.Quiesce()
-				return workerpool.Result{}
-			}}); err != nil {
-				t.Fatal(err)
-			}
-			if err := pool.Run(t.Context()); err != nil {
-				t.Fatal(err)
+			r := receiver{assignments: []*assignment{a}}
+			result := r.handle(f.ctx, s, d)
+			if a.pending != nil {
+				if s.parked != 0 || s.released != 0 {
+					t.Fatal("early credit return")
+				}
+				a.progress(f.ctx)
 			}
 			got := ""
 			switch {
@@ -142,17 +135,30 @@ func TestReceiverVectors(t *testing.T) {
 type observedStore struct {
 	*memoryStore
 	inspections int
+	blocked     chan struct{}
+	entered     chan struct{}
 }
 
+func (s *observedStore) Apply(ctx context.Context, change storage.Change) error {
+	if s.blocked != nil {
+		s.entered <- struct{}{}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-s.blocked:
+		}
+	}
+	return s.memoryStore.Apply(ctx, change)
+}
 func (s *observedStore) Inspect(ctx context.Context, scope storage.Scope) (storage.Progress, error) {
 	s.inspections++
 	return s.memoryStore.Inspect(ctx, scope)
 }
 
-func runReceiver(t *testing.T, names ...string) (*receiverFixture, map[string]*fixture, *workerpool.Pool) {
+func runReceiver(t *testing.T, workers int, names ...string) (*receiverFixture, map[string]*fixture, *workerpool.Pool) {
 	t.Helper()
 	limits := workerpool.DefaultLimits()
-	limits.Workers, limits.Controls, limits.Streams, limits.Queue = 1, 1, 1, 1
+	limits.Workers, limits.Controls, limits.Streams, limits.Queue = workers, 1, 1, 1
 	pool, err := workerpool.New(limits)
 	if err != nil {
 		t.Fatal(err)
@@ -196,7 +202,7 @@ func runReceiver(t *testing.T, names ...string) (*receiverFixture, map[string]*f
 }
 func TestNamespaceReceiver(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		s, fixtures, pool := runReceiver(t, "a", "b", "c", "d", "e", "f", "g", "h", "i", "j")
+		s, fixtures, pool := runReceiver(t, 1, "a", "b", "c", "d", "e", "f", "g", "h", "i", "j")
 		if len(s.members) != 40 {
 			t.Fatal(len(s.members))
 		}
@@ -261,7 +267,7 @@ func TestNamespaceReceiver(t *testing.T) {
 // application work continue to occupy one head each until the next decision.
 func TestReceiverReplay(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		s, fixtures, _ := runReceiver(t, "flint")
+		s, fixtures, _ := runReceiver(t, 1, "flint")
 		f := fixtures["whistle.flint"]
 		scope := f.b.routes["mail"].lane(normal, 1)
 		i := -1
@@ -313,4 +319,117 @@ func TestReceiverReplay(t *testing.T) {
 			t.Fatal("latest resume was lost")
 		}
 	})
+}
+
+func TestReceiverBlockedBind(t *testing.T) {
+	for _, workers := range []int{1, 2} {
+		t.Run(fmt.Sprint(workers), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s, fixtures, pool := runReceiver(t, workers, "a", "b")
+				slow, fast := fixtures["whistle.a"], fixtures["whistle.b"]
+				slow.publish("first")
+				fast.publish("second")
+				gate := slow.b.store.(*observedStore)
+				gate.blocked = make(chan struct{})
+				gate.entered = make(chan struct{}, 8)
+				unblock := sync.OnceFunc(func() { close(gate.blocked) })
+				defer unblock()
+				var returned atomic.Int32
+				feed := func(f *fixture) {
+					t.Helper()
+					for i, m := range s.members {
+						if fixtures[m.Keyspace] != f || m.Scope != f.b.routes["mail"].lane(normal, 1) {
+							continue
+						}
+						d := s.delivery(i, &f.db.logs["jobs"][0])
+						d.Park = func() func() { returned.Add(1); return func() {} }
+						select {
+						case s.in <- d:
+						case <-time.After(time.Second):
+							t.Fatal("reader blocked behind slow bind")
+						}
+						return
+					}
+					t.Fatal("missing member")
+				}
+				feed(slow)
+				select {
+				case <-gate.entered:
+				case <-time.After(time.Second):
+					t.Fatal("missing slow bind")
+				}
+				feed(fast)
+				synctest.Wait()
+				scope := fast.b.routes["mail"].lane(normal, 1)
+				c, err := cursorFor(fast.b.transaction(fast.ctx), scope)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if workers == 2 {
+					if c.ID == "" || returned.Load() != 1 {
+						t.Fatal("unrelated bind did not finish")
+					}
+					fast.ack(fast.pull("mail", normal).Receipt)
+					synctest.Wait()
+					if fast.db.next[scope] != 1 {
+						t.Fatal("unrelated ACK blocked")
+					}
+				} else if c.ID != "" || returned.Load() != 0 {
+					t.Fatal("early bind or early credit return")
+				}
+				pool.Quiesce()
+				synctest.Wait()
+				if s.closed != 0 {
+					t.Fatal("closed before admitted bind returned")
+				}
+				unblock()
+				synctest.Wait()
+				if s.closed != 1 || returned.Load() != 2 || slow.db.next[scope] != 0 {
+					t.Fatal("teardown lost credit or ACKed an unfinished head")
+				}
+				if workers == 1 {
+					c, err = cursorFor(fast.b.transaction(fast.ctx), scope)
+					if err != nil || c.ID != "" {
+						t.Fatal("queued bind admitted after seal")
+					}
+				}
+			})
+		})
+	}
+}
+
+type invalidPlan struct{ receiverFixture }
+
+func (s *invalidPlan) Receive() (*storage.Delivery, error) { return nil, storage.ErrInvalidReceiver }
+
+func TestReceiverInvalidPlan(t *testing.T) {
+	for _, onOpen := range []bool{true, false} {
+		t.Run(fmt.Sprint(onOpen), func(t *testing.T) {
+			f := newFixture(t)
+			pool, err := workerpool.New(workerpool.DefaultLimits())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := f.b.Register(pool, pool.Register); err != nil {
+				t.Fatal(err)
+			}
+			calls := 0
+			s := new(invalidPlan)
+			open := func(context.Context, []storage.Member) (storage.Receiver, error) {
+				calls++
+				if onOpen {
+					return nil, storage.ErrInvalidReceiver
+				}
+				return s, nil
+			}
+			if err := RegisterReceiver(pool, map[string]*Broker{"flint": f.b}, open, pool.Register); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			if err := pool.Run(ctx); !errors.Is(err, storage.ErrInvalidReceiver) || calls != 1 || pool.Ready() || (!onOpen && s.closed != 1) {
+				t.Fatalf("err=%v opens=%d closes=%d", err, calls, s.closed)
+			}
+		})
+	}
 }

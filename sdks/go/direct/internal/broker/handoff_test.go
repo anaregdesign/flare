@@ -44,11 +44,33 @@ func TestHandoffVectors(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(v)), "\n")
-	if len(lines) != 48 {
+	if len(lines) != 72 {
 		t.Fatal("incomplete handoff corpus")
 	}
 	for _, line := range lines {
 		fields := strings.Fields(line)
+		if fields[0] == "retry" {
+			if len(fields) != 6 {
+				t.Fatal(line)
+			}
+			attempt, err := strconv.Atoi(fields[1])
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			if fields[2] == "false" {
+				cancel()
+			}
+			failure := storage.ErrUnknown
+			if fields[3] == "true" {
+				failure = storage.ErrUnavailable
+			}
+			if fmt.Sprint(retryHandoff(attempt, ctx, failure, fields[4] == "true")) != fields[5] {
+				t.Error(line)
+			}
+			cancel()
+			continue
+		}
 		if len(fields) != 5 {
 			t.Fatal(line)
 		}
@@ -166,5 +188,77 @@ func TestFencedTransport(t *testing.T) {
 	a.head.Store(&transportHead{settled: true})
 	if r := a.progress(t.Context()); !r.RetryAt.IsZero() || a.head.Load() != nil {
 		t.Fatalf("stale ACK retained a token or delayed progress: %+v", r)
+	}
+}
+
+type unavailableRoute struct {
+	storage.Store
+	inspectFailures, releaseFailures int
+	inspections, releases            int
+	after                            *storage.Progress
+	failure, confirmationErr         error
+	wrongRequest                     bool
+}
+
+func (s *unavailableRoute) Inspect(context.Context, storage.Scope) (storage.Progress, error) {
+	s.inspections++
+	if s.inspections <= s.inspectFailures {
+		return storage.Progress{}, storage.ErrUnavailable
+	}
+	if s.releases != 0 {
+		if s.confirmationErr != nil {
+			return storage.Progress{}, s.confirmationErr
+		}
+		if s.after != nil {
+			return *s.after, nil
+		}
+	}
+	return storage.Progress{Owner: "mine", Epoch: 7, Incarnation: []byte("original")}, nil
+}
+func (s *unavailableRoute) Release(_ context.Context, scope storage.Scope, owner string, epoch uint64) error {
+	s.releases++
+	if owner != "mine" || epoch != 7 || scope != (storage.Scope{Topic: "jobs", Group: "mail", Partition: 1}) {
+		s.wrongRequest = true
+	}
+	if s.releases <= s.releaseFailures {
+		return storage.ErrUnavailable
+	}
+	return s.failure
+}
+func TestHandoffRetry(t *testing.T) {
+	changed := &storage.Progress{Owner: "peer", Epoch: 9, Incarnation: []byte("original")}
+	moved := &storage.Progress{Owner: "mine", Epoch: 8, Incarnation: []byte("original")}
+	replaced := &storage.Progress{Owner: "mine", Epoch: 7, Incarnation: []byte("other")}
+	for _, tc := range []struct {
+		name            string
+		store           unavailableRoute
+		budget, elapsed time.Duration
+		releases        int
+		want            error
+	}{
+		{"inspect and release recover", unavailableRoute{inspectFailures: 1, releaseFailures: 1}, time.Second, 100 * time.Millisecond, 2, nil},
+		{"bounded inspection", unavailableRoute{inspectFailures: 5}, time.Second, 150 * time.Millisecond, 0, storage.ErrUnavailable},
+		{"bounded release", unavailableRoute{releaseFailures: 5}, time.Second, 150 * time.Millisecond, 3, storage.ErrUnavailable},
+		{"deadline", unavailableRoute{releaseFailures: 1}, time.Millisecond, time.Millisecond, 1, context.DeadlineExceeded},
+		{"lost reply then takeover", unavailableRoute{releaseFailures: 1, after: changed}, time.Second, 0, 1, nil},
+		{"same owner new epoch", unavailableRoute{releaseFailures: 1, after: moved}, time.Second, 0, 1, nil},
+		{"static lease expired", unavailableRoute{failure: storage.ErrAssignmentChanged}, time.Second, 0, 1, nil},
+		{"new cluster", unavailableRoute{failure: storage.ErrAssignmentChanged, after: replaced}, time.Second, 0, 1, storage.ErrAssignmentChanged},
+		{"unconfirmed fence", unavailableRoute{failure: storage.ErrAssignmentChanged, confirmationErr: storage.ErrUnknown}, time.Second, 0, 1, storage.ErrUnknown},
+		{"unconfirmed failure", unavailableRoute{releaseFailures: 1, confirmationErr: storage.ErrUnknown}, time.Second, 0, 1, storage.ErrUnknown},
+		{"permanent", unavailableRoute{failure: storage.ErrFull}, time.Second, 0, 1, storage.ErrFull},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s := &tc.store
+				a := assignment{b: &Broker{store: s}, owner: "mine", scope: storage.Scope{Topic: "jobs", Group: "mail", Partition: 1}}
+				ctx, cancel := context.WithTimeout(t.Context(), tc.budget)
+				defer cancel()
+				start := time.Now()
+				if err := a.release(ctx); !errors.Is(err, tc.want) || s.releases != tc.releases || s.wrongRequest || time.Since(start) != tc.elapsed {
+					t.Fatalf("release=%v elapsed=%v route=%+v", err, time.Since(start), s)
+				}
+			})
+		})
 	}
 }

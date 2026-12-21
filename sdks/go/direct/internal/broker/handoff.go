@@ -1,9 +1,14 @@
 package broker
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"sync"
 	"sync/atomic"
+	"time"
+
+	"github.com/anaregdesign/whistle/sdks/go/direct/internal/storage"
 )
 
 // ReleaseAssignments runs once after the worker run has joined, before
@@ -42,28 +47,76 @@ func ReleaseAssignments(ctx context.Context, brokers map[string]*Broker) error {
 	return ctx.Err()
 }
 
-func (a *assignment) release(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
-		return err
+// Attempts are one-based. Only an explicit Unavailable status can
+// consume another attempt. The host's deadline bounds the whole sweep.
+func retryHandoff(attempt int, ctx context.Context, err error, same bool) bool {
+	return attempt < 3 && ctx.Err() == nil && errors.Is(err, storage.ErrUnavailable) && same
+}
+
+func handoffDelay(ctx context.Context, attempt int) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(time.Duration(attempt) * 50 * time.Millisecond):
+		return ctx.Err()
 	}
-	p, err := a.b.store.Inspect(ctx, a.scope)
+}
+
+func (a *assignment) inspectForRelease(ctx context.Context) (storage.Progress, error) {
+	for attempt := 1; ; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return storage.Progress{}, err
+		}
+		p, err := a.b.store.Inspect(ctx, a.scope)
+		if !retryHandoff(attempt, ctx, err, true) {
+			return p, err
+		}
+		if err := handoffDelay(ctx, attempt); err != nil {
+			return storage.Progress{}, err
+		}
+	}
+}
+
+func (a *assignment) release(ctx context.Context) error {
+	p, err := a.inspectForRelease(ctx)
 	if err != nil {
 		return err
 	}
 	if p.Owner != a.owner || p.Epoch == 0 {
 		return nil
 	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	// The owner can change between inspection and release. Never refresh
-	// the epoch after an uncertain reply. Expiry remains a safe fallback.
-	err = a.b.store.Release(ctx, a.scope, a.owner, p.Epoch)
-	if err != nil && ctx.Err() == nil {
-		// A lost reply or stale rejection may follow a successful handoff.
-		if after, check := a.b.store.Inspect(ctx, a.scope); check == nil && (after.Owner != p.Owner || after.Epoch != p.Epoch) {
+	for attempt := 1; ; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		// Never replace the first observed epoch. Store serialization
+		// fences a race after confirmation or a late duplicate request.
+		err = a.b.store.Release(ctx, a.scope, a.owner, p.Epoch)
+		if err == nil {
 			return nil
 		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		after, check := a.inspectForRelease(ctx)
+		if check != nil {
+			return check
+		}
+		if !bytes.Equal(after.Incarnation, p.Incarnation) {
+			return err
+		}
+		same := after.Owner == p.Owner && after.Epoch == p.Epoch
+		// A pinned static Group can keep the old Owner in Inspect after
+		// expiry. A fenced release followed by a valid inspection leaves
+		// no releasable lease for this worker. It does not prove a commit.
+		if !same || errors.Is(err, storage.ErrAssignmentChanged) {
+			return nil
+		}
+		if !retryHandoff(attempt, ctx, err, same) {
+			return err
+		}
+		if err := handoffDelay(ctx, attempt); err != nil {
+			return err
+		}
 	}
-	return err
 }

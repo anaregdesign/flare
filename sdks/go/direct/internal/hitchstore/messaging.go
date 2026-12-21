@@ -42,7 +42,7 @@ func protectedBootstrap(info *sdk.ClusterInspectResponse) bool {
 func (s *Store) Inspect(ctx context.Context, scope storage.Scope) (storage.Progress, error) {
 	info, err := s.space.Inspect(ctx, s.subscription(scope, ""))
 	if err != nil {
-		return storage.Progress{}, storageError(err)
+		return storage.Progress{}, assignmentError(err)
 	}
 	if !protectedBootstrap(info) {
 		return storage.Progress{}, fmt.Errorf("expected protected bootstrap Group %q on Topic %q partition %d", scope.Group, scope.Topic, scope.Partition)
@@ -71,6 +71,17 @@ func (s *Store) Inspect(ctx context.Context, scope storage.Scope) (storage.Progr
 	}, nil
 }
 
+func assignmentError(err error) error {
+	switch connect.CodeOf(err) {
+	case connect.CodeUnavailable:
+		return errors.Join(storage.ErrUnavailable, err)
+	case connect.CodeAborted:
+		return errors.Join(storage.ErrAssignmentChanged, err)
+	default:
+		return storageError(err)
+	}
+}
+
 func transportError(err error) error {
 	if connect.CodeOf(err) == connect.CodeAborted {
 		return storage.ErrAssignmentChanged
@@ -85,7 +96,7 @@ func (s *Store) Release(ctx context.Context, scope storage.Scope, owner string, 
 	if len(sub.ClusterIncarnation) == 0 || owner == "" || epoch == 0 {
 		return errors.New("missing Assignment identity")
 	}
-	return storageError(s.space.ReleaseAssignment(ctx, sub, epoch))
+	return assignmentError(s.space.ReleaseAssignment(ctx, sub, epoch))
 }
 
 // Ack performs physical cleanup. Call only after confirming a settled prefix

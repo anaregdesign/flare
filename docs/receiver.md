@@ -29,6 +29,14 @@ limits of 32 Namespaces and 256 delivery scopes per Namespace. Accept a
 nonempty list of up to 8192 members. Reject overflow before activation.
 Never truncate, merge scopes or start an extra pool to fit a configuration.
 
+One set can cover at most eight distinct Store destinations across all
+members. Each destination needs at least one event, one frame credit and
+328,192 bytes. The SDK resolves these routes when opening the set and
+after routing changes. If the SDK reports `InvalidArgument` on open or
+receive, stop the pool with a visible configuration error. Do not retry
+an invalid plan indefinitely. Registration checks the member count before
+activation. Route feasibility depends on the live cluster.
+
 **WH-MANY-02** The receiver opens one logical SubscribeMany set with one
 event and one native range per member. Use a fresh inspection at open to
 pin each epoch and verify the incarnation. Wait for startup backlog and
@@ -43,8 +51,11 @@ a remote ACK and allow native progress. It cannot trigger a new bind.
 **WH-MANY-03** Reserve one receiver slot and 8 MiB in Camp. Limit the
 set to eight events, eight outstanding frames and 4 MiB of body credit.
 One MiB is 1,048,576 bytes. Allow 328,192 bytes per member. Keep
-frame credit through a bounded bind under one borrowed worker. On successful
-bind, park the member and keep only the transport identity and resume
+frame credit through a bounded bind under one worker. Pass each body to
+its member task. A blocked bind cannot stop the receiver from accepting
+data for other members with spare frame credit. When a worker is available,
+their binds can proceed independently. On successful bind, park the member
+and keep only the transport identity and resume
 function while awaiting settlement. A failed bind must also drop its body
 and delay replay without blocking unrelated members. No persistent worker,
 goroutine, physical stream or timer per scope. Scope metadata and Camp
@@ -59,7 +70,8 @@ the durable [settled prefix](specification.md#5-durable-history-and-physical-ack
 before native ACK. Neither park nor resume acknowledges work. A stale token
 requires a fresh delivery. On shutdown interrupt the receiver, join admitted
 work and follow [Assignment handoff](handoff.md). Release no Assignment
-while a receive callback could still acquire it.
+while a receive callback could still acquire it. When closing the set, drop
+queued bodies and join active binds before opening a replacement.
 
 ## Accepted and rejected examples
 

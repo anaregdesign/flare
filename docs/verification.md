@@ -61,24 +61,25 @@ and active work. CI compares the 23 vectors with the production Go decisions.
 
 | ID | Proven in Lean | Tested in Go | Assumed | Unverified by the model |
 | --- | --- | --- | --- | --- |
-| WH-MANY-01 | `exact` and `capacity` characterize membership and the product limit. | `TestReceiverVectors` checks the limits. `TestNamespaceReceiver` runs 40 scopes across ten Namespaces on one receiver and one worker. | Complete scope registration | Memory cost of the largest configuration |
+| WH-MANY-01 | `exact`, `capacity` and `route_limit` characterize membership and the route budget. | `TestReceiverVectors` checks the limits. `TestReceiverInvalidPlan` injects errors on open and receive. `TestNamespaceReceiver` runs 40 scopes across ten Namespaces on one receiver and one worker. | Complete scope registration | Memory cost of the largest configuration |
 | WH-MANY-02 | `bind_iff` requires a data frame for an idle member. | `TestNamespaceReceiver` checks 30 idle seconds without another set open or Inspect, then injects data. `TestHitch` and `TestDirectHitch` exercise live delivery. | Hitch publishes committed data and wakes eligible members. | Network latency and Store fairness |
-| WH-MANY-03 | `returned`, `parked_until_resume`, `parked_free`, `spare` and `bytes` bound the modeled credits. | `TestNamespaceReceiver` holds ten Pull heads, verifies payload removal and resumes each after physical ACK. | The SDK enforces aggregate credit and drops payloads after park. | Process memory, wire encoding and runtime scheduling |
+| WH-MANY-03 | `returned`, `parked_until_resume`, `parked_free`, `spare` and `bytes` bound the modeled credits. `independent` preserves unrelated member states. | `TestNamespaceReceiver` holds ten Pull heads, verifies payload removal and resumes each after physical ACK. `TestReceiverBlockedBind` stalls storage for one member and checks another can finish with a spare worker or wait and drop its queued body on shutdown. | The SDK enforces aggregate credit and drops payloads after park. | Process memory, wire encoding and runtime scheduling |
 | WH-MANY-04 | `blocked` yields park, release or refresh for an occupied member. | `TestReceiverReplay` injects a bind failure and disconnect. `TestSubscriptionMember` checks the opening identity. `TestReceiveDoesNotExposeMalformedFrames` rejects invalid events. | The SDK joins readers on Close and resumes at durable Group progress. | Storage durability and crash timing |
 
 ### Assignment handoff
 
 [WH-HO-01 through WH-HO-04](handoff.md) use the [Handoff
-model](../formal/Handoff.lean) and [48 vectors](../scripts/verify-handoff.lean).
+model](../formal/Handoff.lean) and [72 vectors](../scripts/verify-handoff.lean).
 The generator enumerates the release request guard after join for all
 budget and owner combinations at epochs 0, 1, 2 and the unsigned 64-bit
 maximum. It also compares the acquisition hint with every pair of those
-epochs, enabled and disabled.
+epochs, enabled and disabled. Another 24 vectors cover all combinations
+of retry number, remaining budget, transient failure and matching ownership.
 
 | ID | Proven in Lean | Tested in Go | Assumed | Unverified by the model |
 | --- | --- | --- | --- | --- |
 | WH-HO-01 | `drained` requires sealed admission and zero active Steps after any release request in the modeled run. | `TestHandoffLifecycle` and `TestDedicatedTimeout` check early rejection, cancellation, join, bounded cleanup and repeated calls. | Camp joins admitted Steps. | Uncooperative I/O |
-| WH-HO-02 | `exact`, `stale` and `unchanged` characterize requests and preserve the modeled native offset, settled prefix and attempt. | `TestHandoffVectors`, `TestHandoffUnconfirmed` and `TestTransportUsesOneHeadAndPreservesOwner` check identity, ambiguity and the SDK call. | Hitch serializes conditional release within one scope, generation, principal and incarnation. | Storage durability and network partitions |
+| WH-HO-02 | `exact`, `stale`, `retry_exact`, `retry_committed` and `unchanged` characterize requests and preserve the modeled native offset, settled prefix and attempt. | `TestHandoffVectors`, `TestHandoffUnconfirmed`, `TestHandoffRetry` and `TestTransportUsesOneHeadAndPreservesOwner` check identity, ambiguity and the SDK call. | Hitch serializes conditional release within one scope, generation, principal and incarnation. | Storage durability and network partitions |
 | WH-HO-03 | `fencedOpen` rules out a matching old epoch after release. `takeover` characterizes lease availability after commit or expiry. | `TestFencedTransport` checks recovery without a hard retry delay. `TestHitch` and `TestDirectHitch` require a new acquisition Tick within 12 seconds of restart readiness while preserving a pending Pull until expiry. A competing worker also starts before shutdown in the Direct test. | Store availability, scheduling fairness and remaining epoch capacity | End-to-end latency and infinite executions |
 | WH-HO-04 | `trigger` and `coalesce` characterize monotone hint selection. | `TestAcquisitionTick`, `TestAssignmentConfiguration`, `TestReceiveSkipsEmptyFrames` and live Push check inputs, bytes and recovery. | An admitted publication follows the ordinary delivery rules. | Application reconciliation and external effects |
 

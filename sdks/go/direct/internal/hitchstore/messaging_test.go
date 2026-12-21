@@ -195,3 +195,35 @@ func TestRetentionFitsLargestPublication(t *testing.T) {
 		t.Fatal("insufficient retention or stream credit")
 	}
 }
+
+func TestAssignmentError(t *testing.T) {
+	for code, want := range map[connect.Code]error{
+		connect.CodeUnavailable:      storage.ErrUnavailable,
+		connect.CodeAborted:          storage.ErrAssignmentChanged,
+		connect.CodePermissionDenied: nil,
+		connect.CodeDeadlineExceeded: nil,
+	} {
+		source := connect.NewError(code, errors.New("assignment"))
+		got := assignmentError(source)
+		if !errors.Is(got, source) || connect.CodeOf(got) != code ||
+			errors.Is(got, storage.ErrUnavailable) != (want == storage.ErrUnavailable) ||
+			errors.Is(got, storage.ErrAssignmentChanged) != (want == storage.ErrAssignmentChanged) {
+			t.Fatalf("status %s returned %v", code, got)
+		}
+	}
+}
+
+func TestReceiverLimits(t *testing.T) {
+	limits := receiverLimits()
+	if limits.MaxInFlight != 8 || limits.MaxEvents != 8 || limits.MaxBytes != 4<<20 || limits.MaxInFlight*MinimumRetentionBytes > limits.MaxBytes {
+		t.Fatal(limits)
+	}
+	for _, err := range []error{sdk.ErrInvalidArgument, connect.NewError(connect.CodeInvalidArgument, errors.New("plan"))} {
+		if !errors.Is(receiverError(err), storage.ErrInvalidReceiver) {
+			t.Fatal("retryable invalid plan", err)
+		}
+	}
+	if errors.Is(receiverError(sdk.ErrUnavailable), storage.ErrInvalidReceiver) {
+		t.Fatal("unavailable classified as invalid plan")
+	}
+}
