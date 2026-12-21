@@ -6,6 +6,9 @@ Whistle delivers messages from a Topic to its Subscriptions by Pull or Push. The
 
 [Issue #41](https://github.com/anaregdesign/whistle/issues/41) tracks the authentication change and documentation checks.
 
+The [Namespace proposal](namespace.md) tracks WH-NS-01 through WH-NS-05
+separately from this released contract.
+
 ## Common glossary
 
 The [Go SDK glossary](../sdks/go/contract.md#glossary) defines Client,
@@ -128,8 +131,9 @@ manifest against the provisioned policy and verify available live Group
 fields using Inspect. Match the full bootstrap PolicyDigest because
 Inspect alone cannot enumerate publisher grants, other Groups or CDC.
 Pin the deployment history. A restore or topology migration requires a
-coordinated stop, a new history namespace for new IDs, fencing of old
-receipts and reconciliation of outstanding obligations and external effects.
+coordinated stop, a new history ID (`manifest.Namespace`) for new publications,
+fencing of old Receipts and reconciliation of outstanding obligations and
+external effects.
 
 [Hitch policy limits](https://github.com/anaregdesign/hitch/blob/v0.19.0/store/internal/messaging/policy.go)
 apply to the whole cluster. Count other workloads, original Topics and
@@ -187,7 +191,7 @@ limit also applies to pages. Choose the largest positive page prefix that
 fits. Do not split a single record.
 
 - The server allocates a unique opaque `publication_id` for each accepted
-  publication. Encode history namespace, bucket and serial injectively.
+  publication. Encode the history ID, bucket and serial injectively.
   The 32-byte Hitch Event ID becomes known asynchronously. Store both
   references. The Whistle decision clock supplies admitted_at, Hitch
   SourceUnixMillis supplies published_at and AcceptedUnixMillis supplies

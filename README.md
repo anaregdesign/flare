@@ -54,6 +54,8 @@ Use the [Prometheus contract](docs/prometheus.md) to compare RPC latency, traffi
 
 The [service specification](docs/specification.md) covers publication, delivery, settlement and recovery. The [verification record](docs/verification.md) maps these requirements to Lean proofs and executable tests.
 
+The [Namespace proposal](docs/namespace.md) describes a future API for grouping Topics and initializing an empty Keyspace for each Namespace. Current releases still use one configured Keyspace per Runtime.
+
 ## Migration
 
 Server v0.10.0 adds [RPC-only replicas](docs/hosting.md#separate-replicas) with `StorageReady`. Keep at least one separately supervised worker replica for delivery. Direct v0.9.0 schedules maintenance from the next durable deadline and local notifications, with a bounded recovery scan.
