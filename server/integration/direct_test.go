@@ -8,10 +8,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect"
-	"github.com/anaregdesign/whistle/sdks/go"
+	"github.com/anaregdesign/camp/workerpool"
+	sdk "github.com/anaregdesign/whistle/sdks/go"
 	"github.com/anaregdesign/whistle/server/hosting"
 	"google.golang.org/protobuf/proto"
 )
@@ -23,6 +25,7 @@ type embeddedHost struct {
 	worker  *hosting.Runtime
 	server  *httptest.Server
 	done    chan error
+	pool    *workerpool.Pool
 }
 
 func (f *fixture) startEmbedded() {
@@ -45,16 +48,35 @@ func (f *fixture) startEmbedded() {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
-	var rt *hosting.Runtime
+	if names := cfg.Keyspaces(); len(names) != 2 || names[0] != "whistle.flint" || names[1] != "whistle.preview" {
+		t.Fatalf("invalid reservations %v", names)
+	}
+	// Start two replicas concurrently on both fresh Keyspaces. If Store
+	// election is still in progress, close every successful sibling and retry.
+	var opened [2]*hosting.Runtime
 	for {
-		rt, err = hosting.Open(ctx, cfg)
-		if err == nil {
+		var group sync.WaitGroup
+		var results [2]error
+		for i := range opened {
+			group.Go(func() { opened[i], results[i] = hosting.Open(ctx, cfg) })
+		}
+		group.Wait()
+		if results[0] == nil && results[1] == nil {
 			break
 		}
+		for _, s := range opened {
+			if s != nil {
+				_ = s.Close()
+			}
+		}
 		if ctx.Err() != nil {
-			t.Fatalf("opening Direct after Hitch startup: %v", err)
+			t.Fatalf("opening replicas after Hitch startup: %v", results)
 		}
 		time.Sleep(250 * time.Millisecond)
+	}
+	rt := opened[0]
+	if err := opened[1].Close(); err != nil {
+		t.Fatal(err)
 	}
 	// A sibling can fail after the broker initializes its manifest, before
 	// any handler or worker starts. Cleanup and reopen must be safe.
@@ -99,13 +121,13 @@ func (f *fixture) startEmbedded() {
 	}
 	client := func(role string) *sdk.Client {
 		if f.split && (role == "pull" || role == "publisher") {
-			c, err := sdk.NewClient(applicationClient(t, role), server.URL)
+			c, err := sdk.NewClient(applicationClient(t, role), server.URL, "flint")
 			if err != nil {
 				t.Fatal(err)
 			}
 			return c
 		}
-		c, err := rt.NewClient("spiffe://whistle.test/" + role)
+		c, err := rt.NewClient("spiffe://whistle.test/"+role, "flint")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -115,7 +137,20 @@ func (f *fixture) startEmbedded() {
 	f.restricted, f.operator = client("restricted"), client("operator")
 	done := make(chan error, 1)
 	f.direct.done = done
-	go func() { done <- worker.RunWorkers(t.Context()) }()
+	limits := workerpool.DefaultLimits()
+	limits.Workers, limits.Streams, limits.Queue = 1, 1, 1
+	pool, err := workerpool.New(limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = worker.RegisterWorkers(pool); err != nil {
+		t.Fatal(err)
+	}
+	if worker.Ready(ctx) {
+		t.Fatal("ready before pool activation")
+	}
+	f.direct.pool = pool
+	go func() { done <- pool.Run(t.Context()) }()
 	for !worker.Ready(ctx) {
 		if ctx.Err() != nil {
 			t.Fatal("Whistle workers never became ready")
@@ -150,6 +185,7 @@ func (f *fixture) stopEmbedded() {
 		}
 	}
 	if h.done != nil {
+		h.pool.Drain()
 		select {
 		case err := <-h.done:
 			if err != nil {
@@ -159,7 +195,7 @@ func (f *fixture) stopEmbedded() {
 			t.Fatal("worker shutdown timed out")
 		}
 	}
-	if _, err := h.runtime.NewClient("spiffe://whistle.test/publisher"); err == nil {
+	if _, err := h.runtime.NewClient("spiffe://whistle.test/publisher", "flint"); err == nil {
 		t.Error("opened client on closed runtime")
 	}
 	if _, err := f.reader.LookupPublish(context.Background(), "jobs", "first"); connect.CodeOf(err) != connect.CodeUnavailable {
@@ -172,7 +208,7 @@ func (f *fixture) stopEmbedded() {
 
 func (f *fixture) checkParity() {
 	t, ctx := f.t, f.t.Context()
-	remote, err := sdk.NewClient(applicationClient(t, "publisher"), f.direct.server.URL)
+	remote, err := sdk.NewClient(applicationClient(t, "publisher"), f.direct.server.URL, "flint")
 	if err != nil {
 		t.Fatal(err)
 	}

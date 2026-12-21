@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { Code, Lane, Reason, State, WhistleClient } from "anaregdesign-whistle-sdk";
 
-const [topic] = JSON.parse(process.env.WHISTLE_TOPICS);
+const [{ name: namespace, topics: [topic] }] = JSON.parse(process.env.WHISTLE_NAMESPACES);
 const pull = topic.subscriptions.find((s) => s.pull_client_uri);
 function client(role) {
   return new WhistleClient({
+    namespace,
     baseUrl: process.env.WHISTLE_TEST_URL,
     ca: readFileSync("/test-tls/server/ca.pem"),
     cert: readFileSync(`/test-tls/${role}/cert.pem`),

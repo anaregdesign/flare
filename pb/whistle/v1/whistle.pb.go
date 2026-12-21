@@ -416,6 +416,7 @@ func (x *Message) GetExpiresAt() int64 {
 
 type PublishRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	Namespace     string                 `protobuf:"bytes,31,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	Message       *Message               `protobuf:"bytes,1,opt,name=message,proto3" json:"message,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -449,6 +450,13 @@ func (x *PublishRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use PublishRequest.ProtoReflect.Descriptor instead.
 func (*PublishRequest) Descriptor() ([]byte, []int) {
 	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *PublishRequest) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
 }
 
 func (x *PublishRequest) GetMessage() *Message {
@@ -545,6 +553,7 @@ func (x *PublishResponse) GetDedupExpiresAt() int64 {
 
 type LookupPublishRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	Namespace     string                 `protobuf:"bytes,31,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	Topic         string                 `protobuf:"bytes,1,opt,name=topic,proto3" json:"topic,omitempty"`
 	Id            string                 `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -581,6 +590,13 @@ func (*LookupPublishRequest) Descriptor() ([]byte, []int) {
 	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{3}
 }
 
+func (x *LookupPublishRequest) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
+}
+
 func (x *LookupPublishRequest) GetTopic() string {
 	if x != nil {
 		return x.Topic
@@ -597,6 +613,7 @@ func (x *LookupPublishRequest) GetId() string {
 
 type CancelScheduledRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	Namespace     string                 `protobuf:"bytes,31,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	PublicationId string                 `protobuf:"bytes,1,opt,name=publication_id,json=publicationId,proto3" json:"publication_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -630,6 +647,13 @@ func (x *CancelScheduledRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use CancelScheduledRequest.ProtoReflect.Descriptor instead.
 func (*CancelScheduledRequest) Descriptor() ([]byte, []int) {
 	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *CancelScheduledRequest) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
 }
 
 func (x *CancelScheduledRequest) GetPublicationId() string {
@@ -786,6 +810,7 @@ func (x *Origin) GetAppendedAt() int64 {
 // This envelope is the entire HTTP Push body. It carries no ACK authority.
 type Delivery struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
+	Namespace        string                 `protobuf:"bytes,31,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	Message          *Message               `protobuf:"bytes,1,opt,name=message,proto3" json:"message,omitempty"`
 	PublicationId    string                 `protobuf:"bytes,2,opt,name=publication_id,json=publicationId,proto3" json:"publication_id,omitempty"`
 	Origin           *Origin                `protobuf:"bytes,3,opt,name=origin,proto3" json:"origin,omitempty"`
@@ -832,6 +857,13 @@ func (x *Delivery) ProtoReflect() protoreflect.Message {
 // Deprecated: Use Delivery.ProtoReflect.Descriptor instead.
 func (*Delivery) Descriptor() ([]byte, []int) {
 	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *Delivery) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
 }
 
 func (x *Delivery) GetMessage() *Message {
@@ -927,6 +959,7 @@ func (x *Delivery) GetPushDeadline() int64 {
 
 type PullRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	Namespace     string                 `protobuf:"bytes,31,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	Subscription  string                 `protobuf:"bytes,1,opt,name=subscription,proto3" json:"subscription,omitempty"`
 	Lane          Lane                   `protobuf:"varint,2,opt,name=lane,proto3,enum=whistle.v1.Lane" json:"lane,omitempty"`
 	Partition     uint32                 `protobuf:"varint,3,opt,name=partition,proto3" json:"partition,omitempty"`
@@ -963,6 +996,13 @@ func (x *PullRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use PullRequest.ProtoReflect.Descriptor instead.
 func (*PullRequest) Descriptor() ([]byte, []int) {
 	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *PullRequest) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
 }
 
 func (x *PullRequest) GetSubscription() string {
@@ -1047,6 +1087,7 @@ func (x *PullResponse) GetReceipt() *Receipt {
 
 type Receipt struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	Namespace     string                 `protobuf:"bytes,31,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	Subscription  string                 `protobuf:"bytes,1,opt,name=subscription,proto3" json:"subscription,omitempty"`
 	Lane          Lane                   `protobuf:"varint,2,opt,name=lane,proto3,enum=whistle.v1.Lane" json:"lane,omitempty"`
 	Partition     uint32                 `protobuf:"varint,3,opt,name=partition,proto3" json:"partition,omitempty"`
@@ -1087,6 +1128,13 @@ func (x *Receipt) ProtoReflect() protoreflect.Message {
 // Deprecated: Use Receipt.ProtoReflect.Descriptor instead.
 func (*Receipt) Descriptor() ([]byte, []int) {
 	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *Receipt) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
 }
 
 func (x *Receipt) GetSubscription() string {
@@ -1147,6 +1195,7 @@ func (x *Receipt) GetAckToken() []byte {
 
 type AckRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	Namespace     string                 `protobuf:"bytes,31,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	Receipt       *Receipt               `protobuf:"bytes,1,opt,name=receipt,proto3" json:"receipt,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1180,6 +1229,13 @@ func (x *AckRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use AckRequest.ProtoReflect.Descriptor instead.
 func (*AckRequest) Descriptor() ([]byte, []int) {
 	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *AckRequest) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
 }
 
 func (x *AckRequest) GetReceipt() *Receipt {
@@ -1243,6 +1299,7 @@ func (x *AckResponse) GetSettledNext() uint64 {
 
 type NackRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	Namespace     string                 `protobuf:"bytes,31,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	Receipt       *Receipt               `protobuf:"bytes,1,opt,name=receipt,proto3" json:"receipt,omitempty"`
 	ReasonCode    Reason                 `protobuf:"varint,2,opt,name=reason_code,json=reasonCode,proto3,enum=whistle.v1.Reason" json:"reason_code,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -1277,6 +1334,13 @@ func (x *NackRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use NackRequest.ProtoReflect.Descriptor instead.
 func (*NackRequest) Descriptor() ([]byte, []int) {
 	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *NackRequest) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
 }
 
 func (x *NackRequest) GetReceipt() *Receipt {
@@ -1363,6 +1427,7 @@ func (x *NackResponse) GetDeadLetterId() string {
 
 type ExtendLeaseRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	Namespace     string                 `protobuf:"bytes,31,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	Receipt       *Receipt               `protobuf:"bytes,1,opt,name=receipt,proto3" json:"receipt,omitempty"`
 	Deadline      int64                  `protobuf:"varint,2,opt,name=deadline,proto3" json:"deadline,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -1397,6 +1462,13 @@ func (x *ExtendLeaseRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ExtendLeaseRequest.ProtoReflect.Descriptor instead.
 func (*ExtendLeaseRequest) Descriptor() ([]byte, []int) {
 	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *ExtendLeaseRequest) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
 }
 
 func (x *ExtendLeaseRequest) GetReceipt() *Receipt {
@@ -1459,6 +1531,7 @@ func (x *ExtendLeaseResponse) GetDeadline() int64 {
 
 type GetSubscriptionRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	Namespace     string                 `protobuf:"bytes,31,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	Subscription  string                 `protobuf:"bytes,1,opt,name=subscription,proto3" json:"subscription,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1492,6 +1565,13 @@ func (x *GetSubscriptionRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use GetSubscriptionRequest.ProtoReflect.Descriptor instead.
 func (*GetSubscriptionRequest) Descriptor() ([]byte, []int) {
 	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *GetSubscriptionRequest) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
 }
 
 func (x *GetSubscriptionRequest) GetSubscription() string {
@@ -1595,6 +1675,7 @@ func (x *GetSubscriptionResponse) GetNextAllowedAt() int64 {
 
 type SetPausedRequest struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
+	Namespace        string                 `protobuf:"bytes,31,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	Subscription     string                 `protobuf:"bytes,1,opt,name=subscription,proto3" json:"subscription,omitempty"`
 	Paused           bool                   `protobuf:"varint,2,opt,name=paused,proto3" json:"paused,omitempty"`
 	ExpectedRevision uint64                 `protobuf:"varint,3,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`
@@ -1631,6 +1712,13 @@ func (x *SetPausedRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use SetPausedRequest.ProtoReflect.Descriptor instead.
 func (*SetPausedRequest) Descriptor() ([]byte, []int) {
 	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *SetPausedRequest) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
 }
 
 func (x *SetPausedRequest) GetSubscription() string {
@@ -1747,6 +1835,7 @@ func (x *SetPausedResponse) GetRecordedAt() int64 {
 
 type GetProgressRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	Namespace     string                 `protobuf:"bytes,31,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	Subscription  string                 `protobuf:"bytes,1,opt,name=subscription,proto3" json:"subscription,omitempty"`
 	Lane          Lane                   `protobuf:"varint,2,opt,name=lane,proto3,enum=whistle.v1.Lane" json:"lane,omitempty"`
 	Partition     uint32                 `protobuf:"varint,3,opt,name=partition,proto3" json:"partition,omitempty"`
@@ -1782,6 +1871,13 @@ func (x *GetProgressRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use GetProgressRequest.ProtoReflect.Descriptor instead.
 func (*GetProgressRequest) Descriptor() ([]byte, []int) {
 	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *GetProgressRequest) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
 }
 
 func (x *GetProgressRequest) GetSubscription() string {
@@ -1946,7 +2042,8 @@ func (x *GetProgressResponse) GetBacklog() uint64 {
 }
 
 type GetEventRequest struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Namespace string                 `protobuf:"bytes,31,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	// Types that are valid to be assigned to Lookup:
 	//
 	//	*GetEventRequest_PublicationId
@@ -1984,6 +2081,13 @@ func (x *GetEventRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use GetEventRequest.ProtoReflect.Descriptor instead.
 func (*GetEventRequest) Descriptor() ([]byte, []int) {
 	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *GetEventRequest) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
 }
 
 func (x *GetEventRequest) GetLookup() isGetEventRequest_Lookup {
@@ -2489,6 +2593,7 @@ func (x *HistoryRecord) GetLeaseExtended() bool {
 
 type ListDeliveryHistoryRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	Namespace     string                 `protobuf:"bytes,31,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	PublicationId string                 `protobuf:"bytes,1,opt,name=publication_id,json=publicationId,proto3" json:"publication_id,omitempty"`
 	Subscription  string                 `protobuf:"bytes,2,opt,name=subscription,proto3" json:"subscription,omitempty"`
 	PageSize      uint32                 `protobuf:"varint,3,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
@@ -2525,6 +2630,13 @@ func (x *ListDeliveryHistoryRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ListDeliveryHistoryRequest.ProtoReflect.Descriptor instead.
 func (*ListDeliveryHistoryRequest) Descriptor() ([]byte, []int) {
 	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *ListDeliveryHistoryRequest) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
 }
 
 func (x *ListDeliveryHistoryRequest) GetPublicationId() string {
@@ -2725,6 +2837,7 @@ func (x *DeadLetter) GetState() State {
 
 type ListDeadLettersRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	Namespace     string                 `protobuf:"bytes,31,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	Subscription  string                 `protobuf:"bytes,1,opt,name=subscription,proto3" json:"subscription,omitempty"`
 	PageSize      uint32                 `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
 	PageToken     string                 `protobuf:"bytes,3,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
@@ -2760,6 +2873,13 @@ func (x *ListDeadLettersRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ListDeadLettersRequest.ProtoReflect.Descriptor instead.
 func (*ListDeadLettersRequest) Descriptor() ([]byte, []int) {
 	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *ListDeadLettersRequest) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
 }
 
 func (x *ListDeadLettersRequest) GetSubscription() string {
@@ -2837,6 +2957,7 @@ func (x *ListDeadLettersResponse) GetNextPageToken() string {
 
 type GetDeadLetterRequest struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
+	Namespace      string                 `protobuf:"bytes,31,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	DeadLetterId   string                 `protobuf:"bytes,1,opt,name=dead_letter_id,json=deadLetterId,proto3" json:"dead_letter_id,omitempty"`
 	IncludePayload bool                   `protobuf:"varint,2,opt,name=include_payload,json=includePayload,proto3" json:"include_payload,omitempty"`
 	unknownFields  protoimpl.UnknownFields
@@ -2871,6 +2992,13 @@ func (x *GetDeadLetterRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use GetDeadLetterRequest.ProtoReflect.Descriptor instead.
 func (*GetDeadLetterRequest) Descriptor() ([]byte, []int) {
 	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *GetDeadLetterRequest) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
 }
 
 func (x *GetDeadLetterRequest) GetDeadLetterId() string {
@@ -2941,6 +3069,7 @@ func (x *GetDeadLetterResponse) GetMessage() *Message {
 
 type RedriveRequest struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
+	Namespace        string                 `protobuf:"bytes,31,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	DeadLetterId     string                 `protobuf:"bytes,1,opt,name=dead_letter_id,json=deadLetterId,proto3" json:"dead_letter_id,omitempty"`
 	ExpectedRevision uint64                 `protobuf:"varint,2,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`
 	OperationId      string                 `protobuf:"bytes,3,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
@@ -2977,6 +3106,13 @@ func (x *RedriveRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use RedriveRequest.ProtoReflect.Descriptor instead.
 func (*RedriveRequest) Descriptor() ([]byte, []int) {
 	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *RedriveRequest) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
 }
 
 func (x *RedriveRequest) GetDeadLetterId() string {
@@ -3061,6 +3197,7 @@ func (x *RedriveResponse) GetCycle() uint64 {
 
 type DiscardRequest struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
+	Namespace        string                 `protobuf:"bytes,31,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	DeadLetterId     string                 `protobuf:"bytes,1,opt,name=dead_letter_id,json=deadLetterId,proto3" json:"dead_letter_id,omitempty"`
 	ExpectedRevision uint64                 `protobuf:"varint,2,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`
 	OperationId      string                 `protobuf:"bytes,3,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
@@ -3097,6 +3234,13 @@ func (x *DiscardRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use DiscardRequest.ProtoReflect.Descriptor instead.
 func (*DiscardRequest) Descriptor() ([]byte, []int) {
 	return file_whistle_v1_whistle_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *DiscardRequest) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
 }
 
 func (x *DiscardRequest) GetDeadLetterId() string {
@@ -3205,8 +3349,9 @@ const file_whistle_v1_whistle_proto_rawDesc = "" +
 	"expires_at\x18\f \x01(\x03R\texpiresAt\x1a=\n" +
 	"\x0fAttributesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"?\n" +
-	"\x0ePublishRequest\x12-\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"]\n" +
+	"\x0ePublishRequest\x12\x1c\n" +
+	"\tnamespace\x18\x1f \x01(\tR\tnamespace\x12-\n" +
 	"\amessage\x18\x01 \x01(\v2\x13.whistle.v1.MessageR\amessage\"\xc7\x01\n" +
 	"\x0fPublishResponse\x12\x1c\n" +
 	"\tduplicate\x18\x01 \x01(\bR\tduplicate\x12\x14\n" +
@@ -3215,11 +3360,13 @@ const file_whistle_v1_whistle_proto_rawDesc = "" +
 	"\x0epublication_id\x18\x04 \x01(\tR\rpublicationId\x12\x1f\n" +
 	"\vadmitted_at\x18\x05 \x01(\x03R\n" +
 	"admittedAt\x12(\n" +
-	"\x10dedup_expires_at\x18\x06 \x01(\x03R\x0ededupExpiresAt\"<\n" +
-	"\x14LookupPublishRequest\x12\x14\n" +
+	"\x10dedup_expires_at\x18\x06 \x01(\x03R\x0ededupExpiresAt\"Z\n" +
+	"\x14LookupPublishRequest\x12\x1c\n" +
+	"\tnamespace\x18\x1f \x01(\tR\tnamespace\x12\x14\n" +
 	"\x05topic\x18\x01 \x01(\tR\x05topic\x12\x0e\n" +
-	"\x02id\x18\x02 \x01(\tR\x02id\"?\n" +
-	"\x16CancelScheduledRequest\x12%\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\"]\n" +
+	"\x16CancelScheduledRequest\x12\x1c\n" +
+	"\tnamespace\x18\x1f \x01(\tR\tnamespace\x12%\n" +
 	"\x0epublication_id\x18\x01 \x01(\tR\rpublicationId\"\xa0\x01\n" +
 	"\x17CancelScheduledResponse\x12%\n" +
 	"\x0epublication_id\x18\x01 \x01(\tR\rpublicationId\x12'\n" +
@@ -3233,8 +3380,9 @@ const file_whistle_v1_whistle_proto_rawDesc = "" +
 	"\x06offset\x18\x03 \x01(\x04R\x06offset\x12!\n" +
 	"\fpublished_at\x18\x04 \x01(\x03R\vpublishedAt\x12\x1f\n" +
 	"\vappended_at\x18\x05 \x01(\x03R\n" +
-	"appendedAt\"\xcc\x03\n" +
-	"\bDelivery\x12-\n" +
+	"appendedAt\"\xea\x03\n" +
+	"\bDelivery\x12\x1c\n" +
+	"\tnamespace\x18\x1f \x01(\tR\tnamespace\x12-\n" +
 	"\amessage\x18\x01 \x01(\v2\x13.whistle.v1.MessageR\amessage\x12%\n" +
 	"\x0epublication_id\x18\x02 \x01(\tR\rpublicationId\x12*\n" +
 	"\x06origin\x18\x03 \x01(\v2\x12.whistle.v1.OriginR\x06origin\x12\"\n" +
@@ -3249,16 +3397,18 @@ const file_whistle_v1_whistle_proto_rawDesc = "" +
 	"\vdelivery_id\x18\v \x01(\tR\n" +
 	"deliveryId\x12\x1a\n" +
 	"\bdeadline\x18\f \x01(\x03R\bdeadline\x12#\n" +
-	"\rpush_deadline\x18\r \x01(\x03R\fpushDeadline\"\x91\x01\n" +
-	"\vPullRequest\x12\"\n" +
+	"\rpush_deadline\x18\r \x01(\x03R\fpushDeadline\"\xaf\x01\n" +
+	"\vPullRequest\x12\x1c\n" +
+	"\tnamespace\x18\x1f \x01(\tR\tnamespace\x12\"\n" +
 	"\fsubscription\x18\x01 \x01(\tR\fsubscription\x12$\n" +
 	"\x04lane\x18\x02 \x01(\x0e2\x10.whistle.v1.LaneR\x04lane\x12\x1c\n" +
 	"\tpartition\x18\x03 \x01(\rR\tpartition\x12\x1a\n" +
 	"\bconsumer\x18\x04 \x01(\tR\bconsumer\"o\n" +
 	"\fPullResponse\x120\n" +
 	"\bdelivery\x18\x01 \x01(\v2\x14.whistle.v1.DeliveryR\bdelivery\x12-\n" +
-	"\areceipt\x18\x02 \x01(\v2\x13.whistle.v1.ReceiptR\areceipt\"\x88\x02\n" +
-	"\aReceipt\x12\"\n" +
+	"\areceipt\x18\x02 \x01(\v2\x13.whistle.v1.ReceiptR\areceipt\"\xa6\x02\n" +
+	"\aReceipt\x12\x1c\n" +
+	"\tnamespace\x18\x1f \x01(\tR\tnamespace\x12\"\n" +
 	"\fsubscription\x18\x01 \x01(\tR\fsubscription\x12$\n" +
 	"\x04lane\x18\x02 \x01(\x0e2\x10.whistle.v1.LaneR\x04lane\x12\x1c\n" +
 	"\tpartition\x18\x03 \x01(\rR\tpartition\x12\x1a\n" +
@@ -3267,14 +3417,16 @@ const file_whistle_v1_whistle_proto_rawDesc = "" +
 	"\x05cycle\x18\x06 \x01(\x04R\x05cycle\x12\x1f\n" +
 	"\vdelivery_id\x18\a \x01(\tR\n" +
 	"deliveryId\x12\x1b\n" +
-	"\tack_token\x18\b \x01(\fR\backToken\";\n" +
+	"\tack_token\x18\b \x01(\fR\backToken\"Y\n" +
 	"\n" +
-	"AckRequest\x12-\n" +
+	"AckRequest\x12\x1c\n" +
+	"\tnamespace\x18\x1f \x01(\tR\tnamespace\x12-\n" +
 	"\areceipt\x18\x01 \x01(\v2\x13.whistle.v1.ReceiptR\areceipt\"e\n" +
 	"\vAckResponse\x123\n" +
 	"\vdisposition\x18\x01 \x01(\x0e2\x11.whistle.v1.StateR\vdisposition\x12!\n" +
-	"\fsettled_next\x18\x02 \x01(\x04R\vsettledNext\"q\n" +
-	"\vNackRequest\x12-\n" +
+	"\fsettled_next\x18\x02 \x01(\x04R\vsettledNext\"\x8f\x01\n" +
+	"\vNackRequest\x12\x1c\n" +
+	"\tnamespace\x18\x1f \x01(\tR\tnamespace\x12-\n" +
 	"\areceipt\x18\x01 \x01(\v2\x13.whistle.v1.ReceiptR\areceipt\x123\n" +
 	"\vreason_code\x18\x02 \x01(\x0e2\x12.whistle.v1.ReasonR\n" +
 	"reasonCode\"\xa7\x01\n" +
@@ -3282,13 +3434,15 @@ const file_whistle_v1_whistle_proto_rawDesc = "" +
 	"\vdisposition\x18\x01 \x01(\x0e2\x11.whistle.v1.StateR\vdisposition\x12!\n" +
 	"\fsettled_next\x18\x02 \x01(\x04R\vsettledNext\x12\x19\n" +
 	"\bretry_at\x18\x03 \x01(\x03R\aretryAt\x12$\n" +
-	"\x0edead_letter_id\x18\x04 \x01(\tR\fdeadLetterId\"_\n" +
-	"\x12ExtendLeaseRequest\x12-\n" +
+	"\x0edead_letter_id\x18\x04 \x01(\tR\fdeadLetterId\"}\n" +
+	"\x12ExtendLeaseRequest\x12\x1c\n" +
+	"\tnamespace\x18\x1f \x01(\tR\tnamespace\x12-\n" +
 	"\areceipt\x18\x01 \x01(\v2\x13.whistle.v1.ReceiptR\areceipt\x12\x1a\n" +
 	"\bdeadline\x18\x02 \x01(\x03R\bdeadline\"1\n" +
 	"\x13ExtendLeaseResponse\x12\x1a\n" +
-	"\bdeadline\x18\x01 \x01(\x03R\bdeadline\"<\n" +
-	"\x16GetSubscriptionRequest\x12\"\n" +
+	"\bdeadline\x18\x01 \x01(\x03R\bdeadline\"Z\n" +
+	"\x16GetSubscriptionRequest\x12\x1c\n" +
+	"\tnamespace\x18\x1f \x01(\tR\tnamespace\x12\"\n" +
 	"\fsubscription\x18\x01 \x01(\tR\fsubscription\"\x8a\x02\n" +
 	"\x17GetSubscriptionResponse\x12\"\n" +
 	"\fsubscription\x18\x01 \x01(\tR\fsubscription\x12\x16\n" +
@@ -3297,8 +3451,9 @@ const file_whistle_v1_whistle_proto_rawDesc = "" +
 	"\rmax_in_flight\x18\x04 \x01(\rR\vmaxInFlight\x12.\n" +
 	"\x13min_interval_millis\x18\x05 \x01(\x03R\x11minIntervalMillis\x12\x1b\n" +
 	"\tin_flight\x18\x06 \x01(\rR\binFlight\x12&\n" +
-	"\x0fnext_allowed_at\x18\a \x01(\x03R\rnextAllowedAt\"\x9e\x01\n" +
-	"\x10SetPausedRequest\x12\"\n" +
+	"\x0fnext_allowed_at\x18\a \x01(\x03R\rnextAllowedAt\"\xbc\x01\n" +
+	"\x10SetPausedRequest\x12\x1c\n" +
+	"\tnamespace\x18\x1f \x01(\tR\tnamespace\x12\"\n" +
 	"\fsubscription\x18\x01 \x01(\tR\fsubscription\x12\x16\n" +
 	"\x06paused\x18\x02 \x01(\bR\x06paused\x12+\n" +
 	"\x11expected_revision\x18\x03 \x01(\x04R\x10expectedRevision\x12!\n" +
@@ -3310,8 +3465,9 @@ const file_whistle_v1_whistle_proto_rawDesc = "" +
 	"\x05actor\x18\x04 \x01(\tR\x05actor\x12!\n" +
 	"\foperation_id\x18\x05 \x01(\tR\voperationId\x12\x1f\n" +
 	"\vrecorded_at\x18\x06 \x01(\x03R\n" +
-	"recordedAt\"|\n" +
-	"\x12GetProgressRequest\x12\"\n" +
+	"recordedAt\"\x9a\x01\n" +
+	"\x12GetProgressRequest\x12\x1c\n" +
+	"\tnamespace\x18\x1f \x01(\tR\tnamespace\x12\"\n" +
 	"\fsubscription\x18\x01 \x01(\tR\fsubscription\x12$\n" +
 	"\x04lane\x18\x02 \x01(\x0e2\x10.whistle.v1.LaneR\x04lane\x12\x1c\n" +
 	"\tpartition\x18\x03 \x01(\rR\tpartition\"\xbd\x03\n" +
@@ -3334,8 +3490,9 @@ const file_whistle_v1_whistle_proto_rawDesc = "" +
 	"\x11oldest_age_millis\x18\v \x01(\x03R\x0foldestAgeMillis\x12\x1f\n" +
 	"\vcleanup_lag\x18\f \x01(\x04R\n" +
 	"cleanupLag\x12\x18\n" +
-	"\abacklog\x18\r \x01(\x04R\abacklog\"r\n" +
-	"\x0fGetEventRequest\x12'\n" +
+	"\abacklog\x18\r \x01(\x04R\abacklog\"\x90\x01\n" +
+	"\x0fGetEventRequest\x12\x1c\n" +
+	"\tnamespace\x18\x1f \x01(\tR\tnamespace\x12'\n" +
 	"\x0epublication_id\x18\x01 \x01(\tH\x00R\rpublicationId\x12,\n" +
 	"\x11original_event_id\x18\x02 \x01(\fH\x00R\x0foriginalEventIdB\b\n" +
 	"\x06lookup\"\x9c\x02\n" +
@@ -3398,8 +3555,9 @@ const file_whistle_v1_whistle_proto_rawDesc = "" +
 	"\vrecorded_at\x18\x17 \x01(\x03R\n" +
 	"recordedAt\x12!\n" +
 	"\fsettled_next\x18\x18 \x01(\x04R\vsettledNext\x12%\n" +
-	"\x0elease_extended\x18\x19 \x01(\bR\rleaseExtended\"\xa3\x01\n" +
-	"\x1aListDeliveryHistoryRequest\x12%\n" +
+	"\x0elease_extended\x18\x19 \x01(\bR\rleaseExtended\"\xc1\x01\n" +
+	"\x1aListDeliveryHistoryRequest\x12\x1c\n" +
+	"\tnamespace\x18\x1f \x01(\tR\tnamespace\x12%\n" +
 	"\x0epublication_id\x18\x01 \x01(\tR\rpublicationId\x12\"\n" +
 	"\fsubscription\x18\x02 \x01(\tR\fsubscription\x12\x1b\n" +
 	"\tpage_size\x18\x03 \x01(\rR\bpageSize\x12\x1d\n" +
@@ -3422,23 +3580,26 @@ const file_whistle_v1_whistle_proto_rawDesc = "" +
 	"reasonCode\x12\x1a\n" +
 	"\brevision\x18\t \x01(\x04R\brevision\x12'\n" +
 	"\x05state\x18\n" +
-	" \x01(\x0e2\x11.whistle.v1.StateR\x05state\"x\n" +
-	"\x16ListDeadLettersRequest\x12\"\n" +
+	" \x01(\x0e2\x11.whistle.v1.StateR\x05state\"\x96\x01\n" +
+	"\x16ListDeadLettersRequest\x12\x1c\n" +
+	"\tnamespace\x18\x1f \x01(\tR\tnamespace\x12\"\n" +
 	"\fsubscription\x18\x01 \x01(\tR\fsubscription\x12\x1b\n" +
 	"\tpage_size\x18\x02 \x01(\rR\bpageSize\x12\x1d\n" +
 	"\n" +
 	"page_token\x18\x03 \x01(\tR\tpageToken\"|\n" +
 	"\x17ListDeadLettersResponse\x129\n" +
 	"\fdead_letters\x18\x01 \x03(\v2\x16.whistle.v1.DeadLetterR\vdeadLetters\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"e\n" +
-	"\x14GetDeadLetterRequest\x12$\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\x83\x01\n" +
+	"\x14GetDeadLetterRequest\x12\x1c\n" +
+	"\tnamespace\x18\x1f \x01(\tR\tnamespace\x12$\n" +
 	"\x0edead_letter_id\x18\x01 \x01(\tR\fdeadLetterId\x12'\n" +
 	"\x0finclude_payload\x18\x02 \x01(\bR\x0eincludePayload\"\x7f\n" +
 	"\x15GetDeadLetterResponse\x127\n" +
 	"\vdead_letter\x18\x01 \x01(\v2\x16.whistle.v1.DeadLetterR\n" +
 	"deadLetter\x12-\n" +
-	"\amessage\x18\x02 \x01(\v2\x13.whistle.v1.MessageR\amessage\"\xbb\x01\n" +
-	"\x0eRedriveRequest\x12$\n" +
+	"\amessage\x18\x02 \x01(\v2\x13.whistle.v1.MessageR\amessage\"\xd9\x01\n" +
+	"\x0eRedriveRequest\x12\x1c\n" +
+	"\tnamespace\x18\x1f \x01(\tR\tnamespace\x12$\n" +
 	"\x0edead_letter_id\x18\x01 \x01(\tR\fdeadLetterId\x12+\n" +
 	"\x11expected_revision\x18\x02 \x01(\x04R\x10expectedRevision\x12!\n" +
 	"\foperation_id\x18\x03 \x01(\tR\voperationId\x123\n" +
@@ -3446,8 +3607,9 @@ const file_whistle_v1_whistle_proto_rawDesc = "" +
 	"reasonCode\"Z\n" +
 	"\x0fRedriveResponse\x121\n" +
 	"\x06action\x18\x01 \x01(\v2\x19.whistle.v1.HistoryRecordR\x06action\x12\x14\n" +
-	"\x05cycle\x18\x02 \x01(\x04R\x05cycle\"\xbb\x01\n" +
-	"\x0eDiscardRequest\x12$\n" +
+	"\x05cycle\x18\x02 \x01(\x04R\x05cycle\"\xd9\x01\n" +
+	"\x0eDiscardRequest\x12\x1c\n" +
+	"\tnamespace\x18\x1f \x01(\tR\tnamespace\x12$\n" +
 	"\x0edead_letter_id\x18\x01 \x01(\tR\fdeadLetterId\x12+\n" +
 	"\x11expected_revision\x18\x02 \x01(\x04R\x10expectedRevision\x12!\n" +
 	"\foperation_id\x18\x03 \x01(\tR\voperationId\x123\n" +

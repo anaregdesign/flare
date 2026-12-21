@@ -171,7 +171,7 @@ func newFixture(t testing.TB, groups ...string) *fixture {
 
 func (f *fixture) restart() {
 	f.t.Helper()
-	b, err := New(f.ctx, f.db, f.topics)
+	b, err := New(f.ctx, f.db, "flint", f.topics)
 	if err != nil {
 		f.t.Fatal(err)
 	}

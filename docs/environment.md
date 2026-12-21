@@ -4,7 +4,7 @@
 [Searchlight #10](https://github.com/anaregdesign/searchlight/issues/10) and
 [Whistle #37](https://github.com/anaregdesign/whistle/issues/37) share these rules.
 The [reference](configuration.md) gives command scopes, formats, defaults,
-migration steps and product constraints. Its table comes from
+provisioning steps and product constraints. Its table comes from
 [schema.go](../server/internal/config/schema.go). Command loaders select the
 applicable declarations. Cross-field checks also run before serving.
 Only the host reads the process environment. The [Go SDK](../sdks/go/contract.md)
@@ -31,7 +31,7 @@ access independently of the application's Direct or Remote SDK route.
 | ENV06 | `HITCH_MODE` | Hitch route selector. The wire values are `direct` and `gateway`. | CFG-02, CFG-05 |
 | ENV07 | `HITCH_SEEDS` | Three Hitch Direct Catalog voters with explicit Store IDs and HTTPS origins. | CFG-02 |
 | ENV08 | `HITCH_ENDPOINT` | One Hitch Gateway HTTPS origin. | CFG-02 |
-| ENV09 | `HITCH_KEYSPACE` | Single Hitch Keyspace where applicable. Searchlight assigns a Keyspace per index. | CFG-01 |
+| ENV09 | `NAMESPACES` | Explicit [Namespace](namespace.md) registrations. Whistle derives `whistle.<namespace>`. | CFG-01 |
 | ENV10 | `HITCH_CA_FILE` | Trust roots for Hitch servers. | CFG-01 |
 | ENV11 | `HITCH_CERT_FILE` | Data client certificate chain path for Hitch. | CFG-01 |
 | ENV12 | `HITCH_KEY_FILE` | Data client private key path for Hitch. | CFG-01 |

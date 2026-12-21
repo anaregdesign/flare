@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/anaregdesign/whistle/sdks/go"
+	sdk "github.com/anaregdesign/whistle/sdks/go"
 )
 
 func TestNode(t *testing.T) {
@@ -16,7 +16,7 @@ func TestNode(t *testing.T) {
 	f := newFixture(t)
 	// Reach both DLQ cycles without wall-clock retry sleeps.
 	for i, env := range f.env {
-		if strings.HasPrefix(env, "WHISTLE_TOPICS=") {
+		if strings.HasPrefix(env, "WHISTLE_NAMESPACES=") {
 			f.env[i] = strings.Replace(env, `"name":"pull"`, `"name":"pull","retry":{"max_attempts":1}`, 1)
 		}
 	}

@@ -42,15 +42,19 @@ shutdown single six-step start started starting starts state stop storage stored
 successfully supply supports switches tag takes task term test tests text that the their
 then this those through to transport treat trip turn two untrusted unused use used uses
 valid validation verify versioned via waits when whenever whose with without work write
-writer writes package trust together closing
+writer writes package trust together closing binds
 """.split())
 
 
 # Technical vocabulary shared with the authentication, configuration,
 # delivery and operations references linked from docs/specification.md.
 HOST_NAMES = set("""CA TLS HTTP HTTPS JSON URI RPCs Topic Topics Push Pull Ack Publish
-Gateway Keyspace Issue 1 2 3 4 16 32 503""".split())
+Gateway Keyspace Issue 1 2 3 4 16 32 503 Camp 350 ms 30-second""".split())
 HOST_TERMS = {
+    "WN03": ["histories"], "WN04": ["scopes"],
+    "WH-NS-04": ["activation", "pool", "registrations", "registration", "tasks", "Worker",
+                 "callbacks", "stream", "assignment", "Step", "Steps", "frame", "dispatch", "attempts",
+                 "acknowledge", "prefixes", "inspection", "takeover", "backoff"],
     "AT01": ["TLS", "certificate", "certificates", "certificate-free", "client", "CA"],
     "AT02": ["verified client leaf", "leaf", "chain"], "AT03": ["URI"],
     "AT04": ["identity"], "AT05": ["grants"],
@@ -64,13 +68,14 @@ HOST_TERMS = {
     "WH10": ["rows", "Scan", "due", "index", "indexes", "scan", "passes", "maintenance passes"],
     "WH11": ["confirmed", "transaction", "earliest", "hint", "hints", "wake", "deadlines"],
     "WH12": ["Wait", "wait", "five seconds", "one second"],
-    "WH08": ["workers", "replica", "replicas"],
+    "WH08": ["RPC-only", "workers", "replica", "replicas"],
     "WH-EVT-01": ["scheduled", "retention"], "WH-EVT-03": ["settlement", "Keyspaces"],
     "WH-HOST-06": ["producer ID", "deduplication", "window", "restart"],
 }
 HOST_LITERALS = {
     "RunWorkers", "Load", "LoadServer", "Drain", "Close", "LookupPublish",
-    "github.com/anaregdesign/whistle/server/hosting@v0.10.0", "StorageReady", "ClientCAFile", "Keyspaces",
+    "github.com/anaregdesign/whistle/server/hosting@v0.11.0", "StorageReady", "ClientCAFile", "Keyspaces",
+    "Run", "RegisterWorkers(pool)", "pool.Run(ctx)", "RunWorkers(ctx)", "NewClient(callerURI, namespace)",
     "Open", "Handler", "/whistle.v1.WhistleService/", "Metrics", "Ready", "NewClient",
 }
 HOST_PROSE = set("""
@@ -85,6 +90,8 @@ rechecks record register releases reopen repeated report require requirements re
 responsible restore retry return returned review roll roots run serve serving shows shut signals
 simultaneous stable standalone startup still stops succeed successful supervise survive than three
 time under unexpected verification versions which within writers
+registered set derived discard unstarted authenticating ownership drains products leaving
+control rotates opportunities while waiting consumes outlive so
 about applications bounds checking deliver different early establish excluding extend failure future
 least maximum missed open per progress recover release requests shorten skip there unauthorized updates written
 """.split())
@@ -125,6 +132,9 @@ def check(text, inventory=False, doc=DOC):
             if row.startswith("| GT"):
                 key, term, *_ = (s.strip() for s in row.strip("|").split("|"))
                 labels[term] = key
+    # Namespace and delivery vocabulary are defined in linked product contracts.
+    labels.update({"Namespace": "WN01", "Namespaces": "WN01", "settlement": "WH-NS-03",
+                   "pagination": "WH-NS-03"})
     labels["statuses"] = labels["status"]
     labels.update({t + "s": labels[t] for t in ("route", "caller", "trace", "submission", "grant")})
     pattern = re.compile(r"(?<!\w)(?:" + "|".join(

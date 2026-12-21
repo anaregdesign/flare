@@ -1,6 +1,9 @@
 package config
 
-import hitch "github.com/anaregdesign/hitch/sdk"
+import (
+	hitch "github.com/anaregdesign/hitch/sdk"
+	"github.com/anaregdesign/whistle/sdks/go/direct"
+)
 
 const productPrefix = "WHISTLE_"
 
@@ -44,11 +47,6 @@ var (
 		name: "WHISTLE_HITCH_ENDPOINT", meaning: "Hitch Gateway is unsupported, omit this variable",
 		format: "HTTPS origin", scope: "whistle, hosting", rule: forbidden, parse: gatewayOrigin,
 	})
-	hitchKeyspace = declare(variable[string]{
-		name: "WHISTLE_HITCH_KEYSPACE", meaning: "Dedicated Hitch Keyspace in the bootstrap policy",
-		format: "canonical Keyspace name", example: "whistle", scope: "whistle, hosting", rule: optional,
-		parse: parseKeyspace, fallback: ptr("whistle"),
-	})
 	hitchCA = declare(variable[string]{
 		name: "WHISTLE_HITCH_CA_FILE", meaning: "Store CA bundle, up to 1 MiB",
 		format: "PEM file path", example: "/run/whistle/hitch-ca.pem", scope: "whistle, hosting", rule: required, parse: nonempty,
@@ -65,9 +63,9 @@ var (
 		name: "WHISTLE_HITCH_POLICY_FILE", meaning: "Complete HITCH_STORE_MESSAGING bootstrap array across all Keyspaces, up to 1 MiB",
 		format: "JSON file path", example: "/run/whistle/messaging.json", scope: "whistle, hosting", rule: required, parse: nonempty,
 	})
-	topics = declare(variable[string]{
-		name: "WHISTLE_TOPICS", meaning: "Source Topics and Subscriptions with client URI grants and outbound Push destinations",
+	namespaces = declare(variable[[]direct.Namespace]{
+		name: "WHISTLE_NAMESPACES", meaning: "Explicit Namespace names and their Topics, Subscriptions, URI grants and Push destinations",
 		format: "nonempty JSON array",
-		scope:  "whistle, hosting", rule: required, parse: parseTopics, sensitive: true,
+		scope:  "whistle, hosting", rule: required, parse: direct.ParseNamespaces, sensitive: true,
 	})
 )

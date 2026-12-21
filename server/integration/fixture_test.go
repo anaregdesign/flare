@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anaregdesign/whistle/sdks/go"
+	sdk "github.com/anaregdesign/whistle/sdks/go"
 )
 
 const address = "https://127.0.0.1:8080"
@@ -45,7 +45,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	client := func(role string) *sdk.Client {
-		c, err := sdk.NewClient(applicationClient(t, role), address)
+		c, err := sdk.NewClient(applicationClient(t, role), address, "flint")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -62,7 +62,7 @@ func newFixture(t *testing.T) *fixture {
 			return
 		}
 		d, err := sdk.DecodePush(r.Body)
-		if err != nil || d.Subscription != "push" || d.Message.Topic != "jobs" {
+		if err != nil || d.Namespace != "flint" || d.Subscription != "push" || d.Message.Topic != "jobs" {
 			t.Errorf("invalid Push delivery: %v", err)
 			w.WriteHeader(http.StatusBadRequest)
 			return
@@ -86,7 +86,11 @@ func newFixture(t *testing.T) *fixture {
 			              {"name":"limited","client_uri":"spiffe://whistle.test/restricted"}]},
 			{"name":"push","redrive_topic":"retry-push","operators":[{"name":"push-admin","client_uri":"spiffe://whistle.test/push-operator"}],"push":{"endpoint":"%[2]s","token_file":"%[1]s/push"}}
 		]}]`, dir, sub.URL)
-	f.env = append(os.Environ(), "WHISTLE_TOPICS="+config)
+	registration := `[{"name":"flint","topics":` + config + `},
+ {"name":"preview","topics":[{"name":"jobs","publish_client_uri":"spiffe://whistle.test/publisher","subscriptions":[
+ {"name":"pull","redrive_topic":"retry-pull","pull_client_uri":"spiffe://whistle.test/pull",
+ "operators":[{"name":"admin","client_uri":"spiffe://whistle.test/operator"}]}]}]}]`
+	f.env = append(os.Environ(), "WHISTLE_NAMESPACES="+registration)
 	t.Cleanup(f.stop)
 	return f
 }

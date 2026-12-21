@@ -36,7 +36,7 @@ func TestManifestAndGrants(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)
 			mutate(f)
-			if _, err := New(f.ctx, f.db, f.topics); err == nil {
+			if _, err := New(f.ctx, f.db, "flint", f.topics); err == nil {
 				t.Fatal("invalid deployment accepted")
 			}
 		})

@@ -12,36 +12,15 @@ opens a broker in the host and returns the same `*sdk.Client` through
 ## Install
 
 ```sh
-go get github.com/anaregdesign/whistle/sdks/go@v0.8.0
+go get github.com/anaregdesign/whistle/sdks/go@v0.9.0
 ```
 
 GitHub tags use the module directory as a prefix, for example
-`sdks/go/v0.8.0`. Use the version alone after `@` in Go commands.
-
-## Upgrade from the root Go module
-
-Whistle v0.4.0 shipped `github.com/anaregdesign/whistle/sdks/go` as part
-of the root module. The import path and package name `sdk` stay the same.
-For earlier releases, first change the final `/sdk` in imports to `/sdks/go`.
-
-Remove the old requirement before adding the independent SDK to prevent
-ambiguous imports. Run these commands in your application module.
-
-```sh
-go mod edit -droprequire=github.com/anaregdesign/whistle
-go get github.com/anaregdesign/whistle/sdks/go@v0.8.0
-go mod tidy
-go test ./...
-```
-
-If Go still reports an ambiguous import, use
-`go mod graph | grep ' github.com/anaregdesign/whistle@'` to identify
-dependencies that still select the old root module. Upgrade those
-dependencies to versions using the new modules and repeat the steps.
+`sdks/go/v0.9.0`. Use the version alone after `@` in Go commands.
 
 ## Connect and publish
 
-Starting with v0.8.0, remove the token argument from `sdk.NewClient`. Use
+Bind each client to an explicit [Namespace](../../docs/namespace.md). Use
 HTTPS everywhere, including loopback. Configure the HTTP transport with a
 client certificate trusted by the Server. Its single absolute URI SAN must
 match [the Topic's publish_client_uri](../../docs/configuration.md#topics-and-credentials)
@@ -70,7 +49,7 @@ func publisherClient(endpoint, certFile, keyFile string) (*sdk.Client, error) {
     transport := &http.Transport{TLSClientConfig: &tls.Config{
         MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert},
     }}
-    return sdk.NewClient(&http.Client{Transport: transport}, endpoint)
+    return sdk.NewClient(&http.Client{Transport: transport}, endpoint, "flint")
 }
 
 func publish(ctx context.Context, client *sdk.Client, jobID string) (*sdk.PublishResponse, error) {

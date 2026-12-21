@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anaregdesign/whistle/sdks/go"
+	sdk "github.com/anaregdesign/whistle/sdks/go"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -165,7 +165,7 @@ func TestCheckDrainAcrossPartitions(t *testing.T) {
 	}
 	// The first partition finishes last. A third partition has no traffic.
 	sample := func(i int, elapsed time.Duration) []drainSample {
-		d := &sdk.Delivery{Message: jobs[i].msg, PublicationId: jobs[i].pub.PublicationId, Origin: &sdk.Origin{Partition: uint32(1 - i)}}
+		d := &sdk.Delivery{Namespace: "flint", Message: jobs[i].msg, PublicationId: jobs[i].pub.PublicationId, Origin: &sdk.Origin{Partition: uint32(1 - i)}}
 		return []drainSample{{delivery: d, finished: start.Add(elapsed)}}
 	}
 	last := p.checkDrain(jobs, sample(1, 2*time.Second), sample(0, time.Second), nil)

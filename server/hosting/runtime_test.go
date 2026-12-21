@@ -12,6 +12,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/anaregdesign/camp/workerpool"
 	pbconnect "github.com/anaregdesign/whistle/pb/whistle/v1/whistlev1connect"
 )
 
@@ -29,7 +30,8 @@ type testService struct {
 	closed  int
 }
 
-func (s *testService) Close() error { s.closed++; return nil }
+func (s *testService) WorkersReady() bool { return true }
+func (s *testService) Close() error       { s.closed++; return nil }
 func (s *testService) Handler() (string, http.Handler) {
 	return "/whistle.v1.WhistleService/", s.handler
 }
@@ -266,4 +268,50 @@ func TestStorageReady(t *testing.T) {
 			t.Fatal("drain did not invalidate the probe immediately")
 		}
 	})
+}
+
+func (s *testService) RegisterWorkers(p *workerpool.Pool) error {
+	return p.Register(workerpool.Task{ID: "whistle", Step: func(context.Context) workerpool.Result { return workerpool.Result{} }})
+}
+
+func TestBorrowedReady(t *testing.T) {
+	for _, stopDuringPing := range []bool{false, true} {
+		p, err := workerpool.New(workerpool.DefaultLimits())
+		if err != nil {
+			t.Fatal(err)
+		}
+		service := &testService{ping: func(context.Context) error {
+			if stopDuringPing {
+				p.Drain()
+			}
+			return nil
+		}}
+		r := newRuntime(service, nil)
+		if err = r.RegisterWorkers(p); err != nil {
+			t.Fatal(err)
+		}
+		if r.Ready(t.Context()) || r.RegisterWorkers(p) == nil || r.RunWorkers(t.Context()) == nil {
+			t.Fatal("unstarted or duplicate pool")
+		}
+		done := make(chan error, 1)
+		go func() { done <- p.Run(t.Context()) }()
+		<-p.Started()
+		if r.Ready(t.Context()) == stopDuringPing {
+			t.Fatal("stale pool readiness")
+		}
+		r.Drain()
+		if r.Ready(t.Context()) || r.StorageReady(t.Context()) {
+			t.Fatal("drained runtime ready")
+		}
+		if err = r.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if !stopDuringPing && !p.Ready() {
+			t.Fatal("borrower closed pool")
+		}
+		p.Drain()
+		if err = <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
 }

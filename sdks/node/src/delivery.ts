@@ -6,6 +6,10 @@ const name = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$/;
 const maxPushBytes = 512 << 10;
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
+export function validNamespace(value: string): boolean {
+  return typeof value === "string" && /^[a-z][a-z0-9-]{0,55}$/.test(value);
+}
+
 export function validOpaqueId(id: string): boolean {
   return typeof id === "string" && /^[!-~]{1,256}$/.test(id);
 }
@@ -18,7 +22,7 @@ export type VerifiedDelivery = Delivery & { message: Message; origin: Origin };
 export function validDelivery(d: Delivery | undefined): d is VerifiedDelivery {
   const m = d?.message;
   const o = d?.origin;
-  if (!d || !m || !o || !name.test(m.topic) || !name.test(m.id) || !name.test(d.subscription) ||
+  if (!d || !validNamespace(d.namespace) || !m || !o || !name.test(m.topic) || !name.test(m.id) || !name.test(d.subscription) ||
       m.data.length === 0 || m.data.length > (256 << 10) ||
       toBinary(MessageSchema, m).length - m.data.length > (16 << 10) ||
       d.partition >= 256 || o.partition >= 256 || d.transportEventId.length !== 32 || o.eventId.length !== 32 ||

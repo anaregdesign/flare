@@ -9,7 +9,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/anaregdesign/whistle/sdks/go"
+	sdk "github.com/anaregdesign/whistle/sdks/go"
 )
 
 func applicationClient(certFile, keyFile string) (*sdk.Client, error) {
@@ -20,7 +20,7 @@ func applicationClient(certFile, keyFile string) (*sdk.Client, error) {
 	transport := &http.Transport{TLSClientConfig: &tls.Config{
 		MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert},
 	}}
-	return sdk.NewClient(&http.Client{Transport: transport}, "https://whistle.example")
+	return sdk.NewClient(&http.Client{Transport: transport}, "https://whistle.example", "flint")
 }
 
 func ExampleClient_Publish() {

@@ -9,8 +9,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/anaregdesign/camp/workerpool"
+
 	pbconnect "github.com/anaregdesign/whistle/pb/whistle/v1/whistlev1connect"
-	"github.com/anaregdesign/whistle/sdks/go"
+	sdk "github.com/anaregdesign/whistle/sdks/go"
 	"github.com/anaregdesign/whistle/sdks/go/direct"
 )
 
@@ -19,11 +21,13 @@ type service interface {
 	Metrics() http.Handler
 	Ping(context.Context) error
 	RunWorkers(context.Context) error
-	NewClient(string) (*sdk.Client, error)
+	WorkersReady() bool
+	RegisterWorkers(*workerpool.Pool) error
+	NewClient(string, string) (*sdk.Client, error)
 	Close() error
 }
 
-// Runtime owns one Direct broker and its Hitch client. Do not copy a Runtime.
+// Runtime owns the Direct brokers and its Hitch client. Do not copy a Runtime.
 type Runtime struct {
 	service   service
 	roots     *x509.CertPool
@@ -31,6 +35,7 @@ type Runtime struct {
 	stop      context.CancelFunc
 	mu        sync.Mutex
 	run       *workerRun
+	borrowed  *workerpool.Pool
 	active    sync.WaitGroup
 	closeOnce sync.Once
 	closeErr  error
@@ -63,11 +68,11 @@ func newRuntime(s service, roots *x509.CertPool) *Runtime {
 
 // NewClient binds a trusted in-process caller to the same broker and pools.
 // The host authenticates and stops its local callers before draining.
-func (r *Runtime) NewClient(caller string) (*sdk.Client, error) {
+func (r *Runtime) NewClient(caller, namespace string) (*sdk.Client, error) {
 	if r.drain.Err() != nil {
 		return nil, errDraining
 	}
-	return r.service.NewClient(caller)
+	return r.service.NewClient(caller, namespace)
 }
 
 // Handler returns only the RPC prefix and Handler. The host must verify
@@ -131,6 +136,24 @@ func (r *Runtime) protect(next http.Handler, rpc bool) http.Handler {
 	})
 }
 
+// RegisterWorkers installs this Runtime in a host-owned pool before Run.
+// A failed registration requires discarding the unstarted pool.
+func (r *Runtime) RegisterWorkers(pool *workerpool.Pool) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.drain.Err() != nil {
+		return errDraining
+	}
+	if pool == nil || r.run != nil || r.borrowed != nil {
+		return errors.New("invalid or duplicate Whistle pool")
+	}
+	if err := r.service.RegisterWorkers(pool); err != nil {
+		return err
+	}
+	r.borrowed = pool
+	return nil
+}
+
 // RunWorkers blocks until the workers exit. Monitor the result, including
 // an unexpected nil return. Only one run may be active at a time.
 func (r *Runtime) RunWorkers(ctx context.Context) error {
@@ -139,7 +162,7 @@ func (r *Runtime) RunWorkers(ctx context.Context) error {
 		r.mu.Unlock()
 		return errDraining
 	}
-	if r.run != nil {
+	if r.run != nil || r.borrowed != nil {
 		r.mu.Unlock()
 		return errors.New("Whistle workers already running")
 	}
@@ -176,8 +199,14 @@ func (r *Runtime) StorageReady(ctx context.Context) bool {
 
 func (r *Runtime) probe(ctx context.Context, requireWorkers bool) bool {
 	r.mu.Lock()
-	run := r.run
-	if r.drain.Err() != nil || ctx.Err() != nil || requireWorkers && (run == nil || run.ctx.Err() != nil) {
+	run, borrowed := r.run, r.borrowed
+	live := func() bool {
+		if borrowed != nil {
+			return r.borrowed == borrowed && borrowed.Ready()
+		}
+		return run != nil && r.run == run && run.ctx.Err() == nil && r.service.WorkersReady()
+	}
+	if r.drain.Err() != nil || ctx.Err() != nil || requireWorkers && !live() {
 		r.mu.Unlock()
 		return false
 	}
@@ -188,7 +217,7 @@ func (r *Runtime) probe(ctx context.Context, requireWorkers bool) bool {
 	probe, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	lifetime := r.drain
-	if requireWorkers {
+	if requireWorkers && run != nil {
 		lifetime = run.ctx
 	}
 	stop := context.AfterFunc(lifetime, cancel)
@@ -197,7 +226,7 @@ func (r *Runtime) probe(ctx context.Context, requireWorkers bool) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return err == nil && probe.Err() == nil && r.drain.Err() == nil &&
-		(!requireWorkers || r.run == run && run.ctx.Err() == nil)
+		(!requireWorkers || live())
 }
 
 // Drain stops new RPCs, interrupts long polls and cancels the worker run.

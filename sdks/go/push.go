@@ -17,7 +17,7 @@ var opaqueID = regexp.MustCompile(`^[!-~]{1,256}$`)
 func validDelivery(d *Delivery) bool {
 	m := d.GetMessage()
 	o := d.GetOrigin()
-	if m == nil || !name.MatchString(m.Topic) || !name.MatchString(m.Id) ||
+	if m == nil || !ValidNamespace(d.Namespace) || !name.MatchString(m.Topic) || !name.MatchString(m.Id) ||
 		len(m.Data) == 0 || len(m.Data) > 256<<10 || proto.Size(m)-len(m.Data) > 16<<10 ||
 		!name.MatchString(d.Subscription) || d.Partition >= 256 || len(d.TransportEventId) != 32 ||
 		o == nil || o.Partition >= 256 || len(o.EventId) != 32 || d.Attempt < 1 || d.Attempt > 32 ||
@@ -33,7 +33,7 @@ func validDelivery(d *Delivery) bool {
 
 // DecodePush reads one Protobuf JSON Delivery from a Push request body of up
 // to 512 KiB. Authenticate the request before decoding and check the expected
-// subscription and Topic before processing. Allow time for the HTTP response
+// Namespace, Subscription and Topic before processing. Allow time for the HTTP response
 // before PushDeadline. Return HTTP 2xx only on success.
 func DecodePush(r io.Reader) (*Delivery, error) {
 	const maxBytes = 512 << 10

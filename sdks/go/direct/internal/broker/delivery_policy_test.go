@@ -36,7 +36,7 @@ func TestPolicyManifest(t *testing.T) {
 	} {
 		saved := f.topics[0].Subscriptions[0]
 		change(&f.topics[0].Subscriptions[0])
-		if _, err := New(f.ctx, f.db, f.topics); err == nil {
+		if _, err := New(f.ctx, f.db, "flint", f.topics); err == nil {
 			t.Fatal("accepted a second policy on the same history")
 		}
 		f.topics[0].Subscriptions[0] = saved

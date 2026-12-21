@@ -2,7 +2,7 @@
 
 This example runs against a Whistle server and a local SMTP test sink such as
 Mailpit. It uses a single-partition Topic named `jobs` and a Subscription named
-`mail`. Set `WHISTLE_TOPIC` and `WHISTLE_SUBSCRIPTION` to use different names.
+`mail`. Set `WHISTLE_NAMESPACE=flint` for the registered Namespace. Set `WHISTLE_TOPIC` and `WHISTLE_SUBSCRIPTION` to use different names.
 Use fictional addresses and test messages. The SMTP client and Push listener
 only accept literal loopback addresses. The default Whistle URL is
 `https://127.0.0.1:8080`. Set `WHISTLE_URL` to the HTTPS origin matching the Server certificate.

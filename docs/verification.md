@@ -9,6 +9,7 @@ with the evidence at the same revision.
 
 | Requirements | Lean or structural check | Executable evidence |
 | --- | --- | --- |
+| WH-NS-01 to WH-NS-05 | [Namespace](../formal/Namespace.lean) models exact names, injectivity, routing, origin checks and guarded initialization. | [Go vectors](../scripts/check-hosting.sh), [Node.js vectors](../sdks/node/test/lean.mjs), [Hitch isolation](../server/integration/namespace_test.go) |
 | WH-EVT-01 to WH-EVT-03 | [Hosting](../formal/Hosting.lean) models deadline selection, recovery and storage readiness. | [Worker and replica checks](#hosting-whistle) |
 | WH-HOST-01 to WH-HOST-06 | [Hosting](../formal/Hosting.lean) models configuration, trust, admission and worker transitions. | [Hosting checks](../scripts/check-hosting.sh) and [live integration](#hosting-whistle) |
 | GO-01 to GO-06 | [ClientParity](../formal/ClientParity.lean) models selected traces. | [Client checks](../scripts/check-client-parity.sh) and live calls |
@@ -49,7 +50,24 @@ WHISTLE_TEST_DIRECT=1 scripts/check-hitch.sh
 
 ## Product evidence
 
-The [contract](specification.md) is modeled by sixteen Lean 4.36.0 modules.
+### Namespace
+
+[WH-NS-01 through WH-NS-05](namespace.md) have eight Lean theorems for
+ASCII syntax, mapping, origin checks and guarded creation or restart.
+[The generator](../scripts/verify-namespace.lean) emits 17 name decisions,
+32 manifest cases and eight settlement outcomes. The Go tests compare all
+57 cases. Node.js checks the 17 name decisions. The [broker tests](../sdks/go/direct/internal/broker/namespace_test.go)
+force a lost manifest reply during concurrent startup, exercise token
+isolation and rotate ten Namespaces with one stream, control and worker.
+The [three-Store tests](../server/integration/namespace_test.go) reject
+cross-Namespace ACKs while two matching producer IDs are active. The
+hosted run limits the queue, worker and stream capacities to one. These
+tests assume exclusive coordinator writes, linearizable guards and eventual
+storage progress. They do not prove the Go scheduler, wire mapping, randomness
+or any finite latency under failures.
+
+
+The [contract](specification.md) is modeled by seventeen Lean 4.36.0 modules.
 Run from the repository root with the pinned Lean toolchain.
 
 ```sh
@@ -127,15 +145,15 @@ Push, Pull, Ack, restart and scrapes. With `WHISTLE_TEST_DIRECT=1` the
 a temporary external Go module using the checkout and `GOWORK=off`.
 The [release job](../.github/workflows/release.yml) runs the separate
 published-module check without replacements. After publishing, run
-`WHISTLE_SERVER_VERSION=v0.10.0 scripts/check-hosting-consumer.sh` and
-`WHISTLE_SERVER_VERSION=v0.10.0 WHISTLE_TEST_DIRECT=1 scripts/check-hitch.sh`.
+`WHISTLE_SERVER_VERSION=v0.11.0 scripts/check-hosting-consumer.sh` and
+`WHISTLE_SERVER_VERSION=v0.11.0 WHISTLE_TEST_DIRECT=1 scripts/check-hitch.sh`.
 Pre-release runs cannot establish that the tag or image is available.
 
 ## Server environment
 
 [Issue #37](https://github.com/anaregdesign/whistle/issues/37) starts at
 `332f202`. That Server accepted an implicit Store port and applied defaults
-to empty settings. The [generated reference and migration guide](configuration.md#environment)
+to empty settings. The [generated reference and provisioning guide](configuration.md#environment)
 cover the new rules. The [Lean audit](../scripts/verify-configuration.lean)
 checks the statements and emits the expected decisions. The proof assumes
 that the host classifies values correctly and supplies a fixed snapshot.
@@ -163,8 +181,7 @@ result and drain flag. The Go tests exercise the actual HTTP responses.
 compare an authenticated scrape to the Lean vocabulary in `TestMetricContract`,
 pause a decoded handler in `TestHandlerInFlight` and check Direct rejection
 with a full HTTP pool in `TestSharedAdmission`. The live fixtures parse all
-six families after publishing. The [migration guide](metrics.md#upgrade-to-v070)
-explains the changes to alert rules. Timing and sampled values depend on
+six families after publishing. The [metrics guide](metrics.md) distinguishes bounded Namespace labels from shared RPC labels. Timing and sampled values depend on
 the running process.
 
 [TestProbeContract](../server/cmd/whistle/probes_test.go) checks GET and HEAD
@@ -175,7 +192,7 @@ access and cancellation before or during the readiness ping.
 
 [Issue #35](https://github.com/anaregdesign/whistle/issues/35) tracks the
 [shared contract](../sdks/go/contract.md). The base revision is `8b939fb`.
-Both routes preserve the v0.5.0 bindings and the existing persisted decisions.
+Both routes require `namespace` on all 16 RPCs using pb v0.6.0.
 
 | Requirement | Verification |
 | --- | --- |

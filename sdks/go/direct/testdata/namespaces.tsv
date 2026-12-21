@@ -1,0 +1,17 @@
+name		false	false
+name	flint	true	true
+name	preview	true	true
+name	a-b	true	false
+name	a0	true	false
+name	a-	true	false
+name	A	false	false
+name	a.b	false	false
+name	a_b	false	false
+name	 	false	false
+name	a 	false	false
+name	0	false	false
+name	é	false	false
+name	-a	false	false
+name	whistle.test	false	false
+name	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	true	false
+name	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	false	false

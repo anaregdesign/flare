@@ -1,0 +1,40 @@
+open	false	false	false	0	0	false
+open	false	false	false	0	1	false
+open	false	false	false	1	0	false
+open	false	false	false	1	1	false
+open	false	false	true	0	0	false
+open	false	false	true	0	1	false
+open	false	false	true	1	0	false
+open	false	false	true	1	1	false
+open	false	true	false	0	0	true
+open	false	true	false	0	1	false
+open	false	true	false	1	0	false
+open	false	true	false	1	1	false
+open	false	true	true	0	0	true
+open	false	true	true	0	1	false
+open	false	true	true	1	0	false
+open	false	true	true	1	1	false
+open	true	false	false	0	0	false
+open	true	false	false	0	1	false
+open	true	false	false	1	0	false
+open	true	false	false	1	1	false
+open	true	false	true	0	0	true
+open	true	false	true	0	1	true
+open	true	false	true	1	0	false
+open	true	false	true	1	1	true
+open	true	true	false	0	0	false
+open	true	true	false	0	1	false
+open	true	true	false	1	0	false
+open	true	true	false	1	1	false
+open	true	true	true	0	0	true
+open	true	true	true	0	1	true
+open	true	true	true	1	0	false
+open	true	true	true	1	1	true
+settle	false	false	false	false
+settle	false	false	true	false
+settle	false	true	false	false
+settle	false	true	true	false
+settle	true	false	false	false
+settle	true	false	true	false
+settle	true	true	false	false
+settle	true	true	true	true

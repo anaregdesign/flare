@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/anaregdesign/camp/workerpool"
+
 	pb "github.com/anaregdesign/whistle/pb/whistle/v1"
 )
 
@@ -34,10 +36,10 @@ func (a access) tickMessage(startMS int64) *pb.Message {
 
 // Only the current slot is useful for reconciliation. Never queue a backlog
 // of missed timer firings or retry an uncertain decision under a new ID.
-func (b *Broker) runTicks(ctx context.Context, grant access) {
+func (b *Broker) tickStep(grant access) func(context.Context) workerpool.Result {
 	step := grant.tickInterval.Milliseconds()
 	last := int64(-1)
-	for ctx.Err() == nil {
+	return func(ctx context.Context) workerpool.Result {
 		now := b.now()
 		start := now - now%step
 		if now > 0 && start > last {
@@ -51,12 +53,8 @@ func (b *Broker) runTicks(ctx context.Context, grant access) {
 				}
 				slog.Warn("periodic publication unconfirmed", "topic", grant.publisher)
 			}
-			continue // Recompute the current slot after a slow Publish.
+			return workerpool.Result{More: true} // Recompute the current slot after a slow Publish.
 		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(time.Duration(step-now%step) * time.Millisecond):
-		}
+		return after(time.Duration(step-now%step) * time.Millisecond)
 	}
 }

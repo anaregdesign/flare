@@ -1,13 +1,14 @@
 import { type DescMessage, type DescMethodUnary, type Message, type MessageInitShape, protoInt64 } from "@bufbuild/protobuf";
 import { Code, ConnectError, type Transport } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-node";
-import { validDelivery, validOpaqueId, type VerifiedDelivery } from "./delivery.js";
+import { validDelivery, validNamespace, validOpaqueId, type VerifiedDelivery } from "./delivery.js";
 import { checkedRequest } from "./request.js";
 import * as pb from "./gen/whistle/v1/whistle_pb.js";
 
 export interface ClientOptions {
   /** HTTPS endpoint of a Whistle Server. */
   baseUrl: string;
+  namespace: string;
   /** PEM server trust bundle, client certificate chain and private key. */
   ca: string | Uint8Array;
   cert: string | Uint8Array;
@@ -22,7 +23,7 @@ export interface CallOptions {
 
 // Accept plain objects while keeping operationally significant fields required.
 type Fields<T extends Message, Optional extends keyof T = never> =
-  Omit<T, keyof Message | Optional> & Partial<Pick<T, Optional>>;
+  Omit<T, keyof Message | Optional | "namespace"> & Partial<Pick<T, Optional>>;
 
 export type PublishMessage = Pick<pb.Message, "topic" | "id" | "data"> & Partial<Fields<pb.Message>>;
 export type PullResult =
@@ -67,8 +68,11 @@ function checkReceipt(receipt?: pb.Receipt) {
 /** One application identity on a Whistle server. No automatic retries or redirects. */
 export class WhistleClient {
   readonly #transport: Transport;
+  readonly #namespace: string;
 
-  constructor({ baseUrl, ca, cert, key }: ClientOptions) {
+  constructor({ baseUrl, ca, cert, key, namespace }: ClientOptions) {
+    if (!validNamespace(namespace)) throw new TypeError("invalid Whistle Namespace");
+    this.#namespace = namespace;
     if (!protoInt64.supported) throw new Error("Whistle requires Protobuf bigint support");
     this.#transport = createConnectTransport({
       baseUrl: endpoint(baseUrl),
@@ -90,6 +94,10 @@ export class WhistleClient {
     requireInput(timeoutMs === undefined || (Number.isInteger(timeoutMs) && timeoutMs > 0 && timeoutMs <= 0x7fffffff),
       "invalid timeoutMs");
     const request = checkedRequest(method.input, input).message as MessageInitShape<I>;
+    const scoped = request as { namespace?: string; receipt?: pb.Receipt };
+    requireInput(!scoped.namespace || scoped.namespace === this.#namespace, "different Whistle Namespace");
+    requireInput(!scoped.receipt || scoped.receipt.namespace === this.#namespace, "different receipt Namespace");
+    scoped.namespace = this.#namespace;
     const response = await this.#transport.unary(method, signal, timeoutMs, undefined, request);
     return response.message;
   }
@@ -129,8 +137,8 @@ export class WhistleClient {
     const { subscription, lane, partition, consumer } = request;
     const { delivery: d, receipt: r } = await this.#call(pb.WhistleService.method.pull, request, options);
     if (!d && !r) return {};
-    checkResponse(validDelivery(d) && d.pushDeadline === 0n && d.subscription === subscription &&
-      d.lane === lane && d.partition === partition && r && r.subscription === subscription &&
+    checkResponse(validDelivery(d) && d.namespace === this.#namespace && d.pushDeadline === 0n && d.subscription === subscription &&
+      d.lane === lane && d.partition === partition && r && r.namespace === this.#namespace && r.subscription === subscription &&
       r.lane === lane && r.partition === partition && r.consumer === consumer &&
       r.publicationId === d.publicationId && r.cycle === d.cycle && r.deliveryId === d.deliveryId &&
       r.ackToken.length === 32, "Pull");

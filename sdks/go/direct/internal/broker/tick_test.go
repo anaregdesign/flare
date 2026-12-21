@@ -21,7 +21,7 @@ func TestTickPublisherScope(t *testing.T) {
 	}
 	f.publish(tickPrefix + "ordinary") // No reserved IDs when disabled.
 	f.topics[0].TickInterval = time.Millisecond
-	if _, err := New(f.ctx, f.db, f.topics); err == nil {
+	if _, err := New(f.ctx, f.db, "flint", f.topics); err == nil {
 		t.Fatal("invalid internal interval was accepted")
 	}
 	f.topics[0].TickInterval = time.Minute

@@ -109,7 +109,7 @@ jobs:
       - name: Check specifications and client identities
         run: ../scripts/check-authentication.sh
 
-      - name: Compare maintenance deadlines and both readiness probes with Lean
+      - name: Compare Namespace, manifest, settlement, deadlines and readiness decisions with Lean
         run: ../scripts/check-hosting.sh
 
       - name: Compare Lean traces with the Go Broker

@@ -65,14 +65,12 @@ keep their position. The [audit](../scripts/verify-authentication.lean)
 checks signatures and axiom dependencies. The [verification record](verification.md)
 separates the proof from parser, transport and live tests.
 
-## Migration
+## Provisioning
 
 Use the product prefix on `TLS_CERT_FILE`, `TLS_KEY_FILE` and
 `TLS_CLIENT_CA_FILE`. Issue a separate certificate to the scraper and put
 its URI in `TLS_METRICS_CLIENT_URIS` as a JSON array. See the
 [configuration reference](configuration.md) for command scope and required
 grants. Exercise a permitted call, a rejected call and a scrape before
-routing traffic. Keep previous binaries, credentials and configuration
-together for rollback. The [product contract](specification.md#migration)
-describes probe access and changes to each SDK. Outgoing Hitch and Push
+routing traffic. Outgoing Hitch and Push
 authentication are separate.

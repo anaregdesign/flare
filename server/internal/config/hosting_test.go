@@ -13,7 +13,7 @@ func TestHostingScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := serverFixture(t)
-	base["WHISTLE_TOPICS"] = `[ {"name":"x", "name":"y"} ]`
+
 	base["WHISTLE_TLS_METRICS_CLIENT_URIS"] = `["spiffe://test/scraper"]`
 	base["FLASHLIGHT_HITCH_MODE"] = "invalid"
 	base["SEARCHLIGHT_TLS_CLIENT_CA_FILE"] = "/absent"
@@ -60,8 +60,8 @@ func TestHostingScope(t *testing.T) {
 		if (err == nil) != (v[4] == "true") {
 			t.Fatalf("%s: %v", line, err)
 		}
-		if err == nil && (p.ClientCAFile != base["WHISTLE_TLS_CLIENT_CA_FILE"] || p.ClientCAs == nil || p.Topics != base["WHISTLE_TOPICS"] ||
-			len(p.MetricsClientURIs) != 1 || p.MetricsClientURIs[0] != "spiffe://test/scraper" || p.Keyspace != "whistle") {
+		if err == nil && (p.ClientCAFile != base["WHISTLE_TLS_CLIENT_CA_FILE"] || p.ClientCAs == nil || string(p.Namespaces[0].Topics) != "[{}]" ||
+			len(p.MetricsClientURIs) != 1 || p.MetricsClientURIs[0] != "spiffe://test/scraper" || p.Keyspaces()[0] != "whistle.flint") {
 			t.Fatalf("product settings lost: %s", line)
 		}
 	}
@@ -73,7 +73,7 @@ func TestHostingScope(t *testing.T) {
 	}
 	for key, bad := range map[string]string{
 		"WHISTLE_HITCH_MODE": "gateway", "WHISTLE_HITCH_ENDPOINT": "", "WHISTLE_HITCH_SEEDS": "1=https://a:80,2=https://a:80,3=https://c:80",
-		"WHISTLE_TOPICS": "[]", "WHISTLE_TLS_METRICS_CLIENT_URIS": `["spiffe://test/r","spiffe://test/r"]`,
+		"WHISTLE_NAMESPACES": "[]", "WHISTLE_TLS_METRICS_CLIENT_URIS": `["spiffe://test/r","spiffe://test/r"]`,
 	} {
 		env := maps.Clone(base)
 		env[key] = bad

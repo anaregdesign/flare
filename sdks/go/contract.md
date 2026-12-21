@@ -31,6 +31,8 @@ Shared by [Flashlight #133](https://github.com/anaregdesign/flashlight/issues/13
 
 ## GO-01 Select the route once
 
+Whistle binds one explicit [Namespace](../../docs/namespace.md) on the Client. Use the same Namespace for reconciliation, settlement and pagination.
+
 The common module `sdks/go` supports Remote via the existing Client constructors. It has no dependency on Hitch, the Server or the Direct module. The separate module `sdks/go/direct` uses the common module and Hitch SDK. Neither module imports the Server. A failed call never switches route. This choice is independent of the connection to Hitch.
 
 ## GO-02 Bind the caller

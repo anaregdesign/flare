@@ -10,7 +10,7 @@ import (
 	"connectrpc.com/connect"
 	pb "github.com/anaregdesign/whistle/pb/whistle/v1"
 	pbconnect "github.com/anaregdesign/whistle/pb/whistle/v1/whistlev1connect"
-	"github.com/anaregdesign/whistle/sdks/go"
+	sdk "github.com/anaregdesign/whistle/sdks/go"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -36,7 +36,7 @@ func (s *mailService) Pull(ctx context.Context, r *connect.Request[pb.PullReques
 	if s.invalid {
 		d.Message.Type = "unknown"
 	}
-	s.receipt = &sdk.Receipt{
+	s.receipt = &sdk.Receipt{Namespace: "flint",
 		Subscription: d.Subscription, Lane: d.Lane, Consumer: r.Msg.Consumer, PublicationId: d.PublicationId,
 		DeliveryId: d.DeliveryId, Cycle: d.Cycle, AckToken: make([]byte, 32),
 	}
@@ -70,7 +70,7 @@ func TestPullDisposition(t *testing.T) {
 			_, handler := pbconnect.NewWhistleServiceHandler(s)
 			server := httptest.NewTLSServer(handler)
 			defer server.Close()
-			c, err := sdk.NewClient(server.Client(), server.URL)
+			c, err := sdk.NewClient(server.Client(), server.URL, "flint")
 			if err != nil {
 				t.Fatal(err)
 			}
