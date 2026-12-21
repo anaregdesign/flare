@@ -3,7 +3,6 @@ package broker
 import (
 	"context"
 	"encoding/base64"
-	"errors"
 	"math"
 	"strconv"
 	"strings"
@@ -117,7 +116,7 @@ func (b *Broker) operate(ctx context.Context, token string, req operation) (*pb.
 		}
 		now := max(x.Clock, b.now())
 		if x.Expires != 0 && x.Expires <= now {
-			return errExpired
+			return historyExpired(now)
 		}
 		opKey := historyPrefix(e.id, e.group) + "op/" + serial(e.cycle)
 		saved, err := read[pb.HistoryRecord](tx, opKey)
@@ -181,8 +180,8 @@ func (b *Broker) operate(ctx context.Context, token string, req operation) (*pb.
 		tx.put(rowKey(x.ID, x.Group), x)
 		return nil
 	})
-	if errors.Is(err, errExpired) {
-		return nil, b.expire(ctx, e.id, e.group)
+	if observed, expired := err.(historyExpired); expired {
+		return nil, b.expire(ctx, e.id, e.group, int64(observed))
 	}
 	if err == nil && result == nil {
 		return nil, ErrStale

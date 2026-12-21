@@ -3,7 +3,6 @@ package broker
 import (
 	"context"
 	"crypto/subtle"
-	"errors"
 	"time"
 
 	pb "github.com/anaregdesign/whistle/pb/whistle/v1"
@@ -36,7 +35,7 @@ func (b *Broker) ExtendLease(ctx context.Context, token string, req *pb.ExtendLe
 		}
 		now := max(x.Clock, b.now())
 		if x.Expires != 0 && now >= x.Expires {
-			return errExpired
+			return historyExpired(now)
 		}
 		if x.State != active || x.Cycle != rec.Cycle || x.Delivery != rec.DeliveryId || subtle.ConstantTimeCompare(x.Verifier, proof) != 1 {
 			return ErrStale
@@ -65,8 +64,8 @@ func (b *Broker) ExtendLease(ctx context.Context, token string, req *pb.ExtendLe
 		tx.put(key, x)
 		return nil
 	})
-	if errors.Is(err, errExpired) {
-		return nil, b.expire(ctx, rec.PublicationId, r.group)
+	if observed, expired := err.(historyExpired); expired {
+		return nil, b.expire(ctx, rec.PublicationId, r.group, int64(observed))
 	}
 	if err != nil {
 		return nil, err

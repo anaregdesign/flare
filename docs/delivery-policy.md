@@ -1,6 +1,7 @@
 # Delivery policy
 
 These rules extend the [publication and delivery contract](specification.md).
+Use the [contract glossary](specification.md#glossary).
 All deadlines are exclusive UTC Unix milliseconds. Use the guarded decision
 clock for admission and lifecycle changes. Check arithmetic for overflow.
 
@@ -22,7 +23,7 @@ For failure 1 the base delay is `initial_backoff`. For each later failure
 multiply the previous **base** by `multiplier` and cap at `max_backoff`.
 With jitter enabled, sample an integer millisecond delay from
 `[ceil(base / 2), base]`. Otherwise use the base. Persist the resulting
-due time with the closing decision. A restart, duplicate response or
+retry due time with the closing decision. A restart, duplicate response or
 another replica must use that saved time. On the last failure, enter the
 DLQ atomically. With the defaults, retries follow 1, 2, 4 and 8 seconds
 after each of the first four failures.
@@ -40,12 +41,13 @@ success, failure or further reservation. At or after expiry, resolve an
 unsettled head as `STATE_TTL_EXPIRED` even if the attempt budget would
 otherwise be exhausted. Record the outcome, release the payload reference
 and settle the offset atomically before native ACK. Apply this rule to
-both lanes, including a head first observed after expiry. A retry due at
-or beyond expiry waits until expiry for this transition. It cannot issue
-another attempt.
+both lanes, including a head first observed after message expiry. Cap the
+retry due time at message expiry. When checking a reservation, the shared
+reservation clock can establish message expiry even while the lifecycle
+clock is behind. A live retry still waits for its retry due time on the
+lifecycle clock. See the [decision order](flow-control.md#limits).
 
-Keep resolved history for the usual 30 days. `STATE_EXPIRED` refers to
-history retention. An already open dead letter keeps its payload after
+Keep resolved history for 30 days. `STATE_EXPIRED` refers to history expiry. An already open dead letter keeps its payload after
 message expiry. Reject a new Redrive at or after expiry, allow authorized
 Discard and preserve recorded operator decisions. A redrive authorized
 before expiry retains the original deadline.

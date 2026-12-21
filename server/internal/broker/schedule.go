@@ -76,7 +76,7 @@ func (b *Broker) CancelScheduled(ctx context.Context, token string, req *pb.Canc
 	if !validID(id) {
 		return nil, ErrInvalid
 	}
-	d, err := b.publication(ctx, id, a, cancelSchedule)
+	d, err := b.publication(ctx, id, a, cancelSchedule, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +88,7 @@ func (b *Broker) CancelScheduled(ctx context.Context, token string, req *pb.Canc
 
 // All pre-release decisions serialize on the same descriptor. A pending
 // expiry observed during a read must become durable before returning it.
-func (b *Broker) publication(ctx context.Context, id string, a access, op scheduleAction) (*descriptor, error) {
+func (b *Broker) publication(ctx context.Context, id string, a access, op scheduleAction, now int64) (*descriptor, error) {
 	var result *descriptor
 	err := b.update(ctx, func(tx *transaction) error {
 		d, err := read[descriptor](tx, pk(id))
@@ -102,10 +102,11 @@ func (b *Broker) publication(ctx context.Context, id string, a access, op schedu
 		if op != sweepSchedule && a.publisher != d.Topic && (op == cancelSchedule || !slices.Contains(d.Groups, a.group)) {
 			return ErrDenied
 		}
-		now := max(d.Admitted, b.now())
+		if d.Schedule == pb.State_STATE_AWAITING_RELAY {
+			return nil // Per-Subscription lifecycles own retention after release.
+		}
+		now = max(now, d.Admitted, b.now())
 		switch d.Schedule {
-		case pb.State_STATE_AWAITING_RELAY: // Released. Per-Subscription lifecycles now own retention.
-			return nil
 		case pb.State_STATE_CANCELED, ttlExpired:
 			if now >= d.HistoryEnd {
 				tx.remove(pk(id))
@@ -117,7 +118,7 @@ func (b *Broker) publication(ctx context.Context, id string, a access, op schedu
 			expire := d.TTL != 0 && now >= d.TTL
 			release := op == sweepSchedule && now >= d.NotBefore
 			if expire || release || op == cancelSchedule {
-				return b.resolveSchedule(tx, id, d, op, now)
+				return b.resolveSchedule(tx, id, d, op, &now)
 			}
 			return nil
 		default:
@@ -133,7 +134,7 @@ func (b *Broker) publication(ctx context.Context, id string, a access, op schedu
 	return result, nil
 }
 
-func (b *Broker) resolveSchedule(tx *transaction, id string, d *descriptor, op scheduleAction, observed int64) error {
+func (b *Broker) resolveSchedule(tx *transaction, id string, d *descriptor, op scheduleAction, observed *int64) error {
 	key := dueKey("schedule", d.NotBefore, id)
 	due, err := read[string](tx, key)
 	if err != nil {
@@ -152,7 +153,8 @@ func (b *Broker) resolveSchedule(tx *transaction, id string, d *descriptor, op s
 	}
 	// Re-evaluate the cutoff after reading the body. A clock rollback
 	// cannot reverse expiry already observed by this decision.
-	now := max(observed, b.now())
+	now := max(*observed, b.now())
+	*observed = now
 	switch {
 	case d.TTL != 0 && now >= d.TTL:
 		d.Schedule = ttlExpired

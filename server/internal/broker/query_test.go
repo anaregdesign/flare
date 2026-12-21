@@ -181,7 +181,7 @@ func TestGetEventRechecksConcurrentGC(t *testing.T) {
 			f.ack(f.pull("mail", normal).Receipt)
 			f.db.now += retention
 			f.b.store = &afterRead{Store: f.db, key: pk(id), run: func() {
-				if err := f.b.expire(f.ctx, id, "mail"); !errors.Is(err, ErrMissing) {
+				if err := f.b.expire(f.ctx, id, "mail", f.db.now); !errors.Is(err, ErrMissing) {
 					t.Fatalf("expire: %v", err)
 				}
 			}}

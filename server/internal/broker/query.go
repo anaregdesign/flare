@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
+	"strings"
 
 	pb "github.com/anaregdesign/whistle/pb/whistle/v1"
 	"github.com/anaregdesign/whistle/server/internal/storage"
@@ -94,7 +96,7 @@ func (b *Broker) GetEvent(ctx context.Context, token string, req *pb.GetEventReq
 	if !validID(id) {
 		return nil, ErrInvalid
 	}
-	d, err := b.publication(ctx, id, a, inspectSchedule)
+	d, err := b.publication(ctx, id, a, inspectSchedule, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -125,8 +127,8 @@ func (b *Broker) GetEvent(ctx context.Context, token string, req *pb.GetEventReq
 			pending = true
 			continue
 		}
-		if x.Expires != 0 && x.Expires <= max(x.Clock, b.now()) {
-			if err = b.expire(ctx, id, group); !errors.Is(err, ErrMissing) {
+		if now := max(x.Clock, b.now()); x.Expires != 0 && x.Expires <= now {
+			if err = b.expire(ctx, id, group, now); !errors.Is(err, ErrMissing) {
 				return nil, err
 			}
 			st.State = expired
@@ -256,7 +258,7 @@ func (b *Broker) ListDeliveryHistory(ctx context.Context, token string, req *pb.
 		}
 		// A publication is queryable even before a relay binds the first
 		// native frame. No attempt records exist yet for that subscription.
-		d, readErr := b.publication(ctx, req.PublicationId, b.auth(token), inspectSchedule)
+		d, readErr := b.publication(ctx, req.PublicationId, b.auth(token), inspectSchedule, 0)
 		if readErr != nil {
 			return nil, readErr
 		}
@@ -267,12 +269,41 @@ func (b *Broker) ListDeliveryHistory(ctx context.Context, token string, req *pb.
 	if err != nil {
 		return nil, err
 	}
+	var after uint64
 	if req.PageToken == "" {
 		p.High = x.Revision
+	} else {
+		after, err = strconv.ParseUint(strings.TrimPrefix(p.After, prefix), 10, 64)
+		if err != nil || after == 0 || p.After != prefix+serial(after) || after >= p.High || p.High > x.Revision {
+			return nil, ErrStale
+		}
 	}
 	rows, err := b.page(ctx, prefix, p.After, req.PageSize, prefix+serial(p.High))
 	if err != nil {
 		return nil, err
+	}
+
+	// Revisions are contiguous and immutable until GC. Include the lookahead
+	// row so a short scan cannot silently turn into a successful final page.
+	expected := min(p.High-after, uint64(pageSize(req.PageSize)+1))
+	complete := uint64(len(rows)) == expected
+	for i, row := range rows {
+		if row.Key != prefix+serial(after+uint64(i)+1) {
+			complete = false
+			break
+		}
+	}
+	if !complete {
+		// Logical removal precedes physical purge. A complete prefix can
+		// be served at the original visibility check, even during appends.
+		_, err := b.visible(ctx, req.PublicationId, r.group)
+		if errors.Is(err, ErrMissing) && req.PageToken != "" {
+			return nil, ErrStale
+		}
+		if err != nil {
+			return nil, err
+		}
+		return nil, errInvariant
 	}
 
 	// Field 1 is a repeated length-delimited HistoryRecord. Keep each
@@ -283,7 +314,7 @@ func (b *Broker) ListDeliveryHistory(ctx context.Context, token string, req *pb.
 	result := &pb.ListDeliveryHistoryResponse{Records: make([]*pb.HistoryRecord, 0, limit)}
 	for i, row := range rows[:limit] {
 		h := new(pb.HistoryRecord)
-		if json.Unmarshal(row.Value, h) != nil {
+		if json.Unmarshal(row.Value, h) != nil || h.Revision != after+uint64(i)+1 {
 			return nil, errInvariant
 		}
 		sizes[i+1] = sizes[i] + protowire.SizeTag(1) + protowire.SizeBytes(proto.Size(h))

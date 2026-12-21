@@ -110,6 +110,10 @@ type reservation struct {
 // Caller-specific evidence is deliberately separate from delivery_id. Two
 // contenders observing the same attempt number cannot both dispatch it.
 func (b *Broker) reserve(ctx context.Context, r route, l pb.Lane, p uint32, consumer string, head *storage.Frame) (*reservation, time.Duration, error) {
+	return b.reserveBefore(ctx, r, l, p, consumer, head, time.Time{})
+}
+
+func (b *Broker) reserveBefore(ctx context.Context, r route, l pb.Lane, p uint32, consumer string, head *storage.Frame, until time.Time) (*reservation, time.Duration, error) {
 	scope := r.lane(l, p)
 	nonce := randomBytes()
 	proof := hash(nonce)
@@ -118,7 +122,7 @@ func (b *Broker) reserve(ctx context.Context, r route, l pb.Lane, p uint32, cons
 	var claim *reservation
 	var elapsed bool
 	var retryWait time.Duration
-	err := b.update(ctx, func(tx *transaction) error {
+	err := b.updateBefore(ctx, until, func(tx *transaction) error {
 		claim, retryWait, elapsed = nil, 0, false
 		c, err := cursorFor(tx, scope)
 		if err != nil || c.ID == "" {
@@ -144,6 +148,19 @@ func (b *Broker) reserve(ctx context.Context, r route, l pb.Lane, p uint32, cons
 		}
 		if x.Due > now {
 			if x.State == waiting {
+				// A later reservation in another lane can establish expiry
+				// even while the lifecycle clock is behind the retry time.
+				// It cannot make a live retry eligible early.
+				if x.TTL != 0 {
+					s, err := flowFor(tx, r)
+					if err != nil {
+						return err
+					}
+					if x.elapsed(s.Clock) {
+						elapsed = true
+						return x.expireIdle(tx, r, c, s.Clock)
+					}
+				}
 				// Recheck long delays in case clocks move or a different
 				// replica advances the cursor. Bound before conversion.
 				const maxRecheck = 2 * time.Second
@@ -245,7 +262,10 @@ func (b *Broker) Pull(ctx context.Context, token string, req *pb.PullRequest) (*
 		case <-notify:
 		default:
 		}
-		claim, delay, err := b.reserve(ctx, r, req.Lane, req.Partition, req.Consumer, nil)
+		claim, delay, err := b.reserveBefore(ctx, r, req.Lane, req.Partition, req.Consumer, nil, until)
+		if errors.Is(err, errPollElapsed) {
+			continue // The loop checks caller cancellation before returning empty.
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -347,7 +367,7 @@ func (b *Broker) settle(ctx context.Context, r route, o outcome) (*pb.HistoryRec
 		}
 		now := max(x.Clock, b.now(), o.observed)
 		if x.Expires != 0 && x.Expires <= now {
-			return errExpired
+			return historyExpired(now)
 		}
 		current := x.State == active && x.Delivery == rec.DeliveryId && x.Cycle == rec.Cycle
 		// An active attempt and its saved result cannot coexist. On first
@@ -442,8 +462,8 @@ func (b *Broker) settle(ctx context.Context, r route, o outcome) (*pb.HistoryRec
 		result, replay = h, false
 		return nil
 	})
-	if errors.Is(err, errExpired) {
-		return nil, b.expire(ctx, id, r.group)
+	if observed, expired := err.(historyExpired); expired {
+		return nil, b.expire(ctx, id, r.group, int64(observed))
 	}
 	if err != nil {
 		return nil, err

@@ -3,9 +3,10 @@ namespace Whistle.Flow
 /-!
 Projection of successful guarded transactions for one Subscription, including
 both lanes and all partitions. Times are Unix milliseconds. Attempt IDs stand
-for complete delivery identities. A candidate has passed the lane and due
-checks. Only the matching active lifecycle can commit a close. A failed guard
-requires a fresh decision. The observed clock may go backwards.
+for complete delivery identities. A reservation candidate has passed the
+lane and retry due time checks. Settlement.checkIdle also models expiry of
+a waiting head before its retry due time on the lifecycle clock. Only the
+matching active lifecycle can commit a close. A failed guard requires a fresh decision. The observed clock may go backwards.
 
 The active list names the lifecycle rows counted by the shared counter. The
 list of starts is proof history. Neither list is stored in the flow row.
