@@ -24,7 +24,7 @@ func TestLeanSettlement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	widths := map[string]int{"settle": 5, "gate": 3, "page": 2, "poll": 2}
+	widths := map[string]int{"settle": 5, "gate": 3, "page": 2, "poll": 2, "push": 7}
 	counts := map[string]int{}
 	seen := map[string]bool{}
 	for i, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
@@ -48,6 +48,8 @@ func TestLeanSettlement(t *testing.T) {
 			got = gateTrace(t, input)
 		case "page":
 			got = historyTrace(t, input)
+		case "push":
+			got = pushTrace(t, input)
 		case "poll":
 			got = pollTrace(t, input)
 		}
@@ -55,7 +57,7 @@ func TestLeanSettlement(t *testing.T) {
 			t.Fatalf("%s: Go %q, Lean %q", key, got, want)
 		}
 	}
-	for kind, want := range map[string]int{"settle": 3360, "gate": 48, "page": 12, "poll": 8} {
+	for kind, want := range map[string]int{"settle": 3360, "gate": 48, "page": 12, "poll": 8, "push": 276} {
 		if counts[kind] != want {
 			t.Fatalf("%s: checked %d, expected %d", kind, counts[kind], want)
 		}

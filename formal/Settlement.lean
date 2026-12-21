@@ -154,4 +154,162 @@ theorem retry_reaches_ack :
       (false, .check true), (false, .close true true), (false, .close true false)]
     run 5 ⟨.idle,0,0⟩ trace = ⟨.acked,2,2⟩ := by decide
 
+/- A Push has already produced one HTTP observation. The retry loop can
+   only submit guarded KV changes. The receipt identifies the delivery and
+   cycle. The owner identifies the private nonce. Both stay fixed together
+   with the HTTP response and its observation time. -/
+structure PushObservation where
+  lease : DeliveryPolicy.Lease
+  owner : Nat
+  sent : Nat
+  sentTick : Nat
+  timeout : Nat
+  observed : Nat
+  observedTick : Nat
+  status : Nat
+  deriving DecidableEq
+
+inductive PushReply
+  | conflict | committed | unknown (didCommit : Bool) | full
+  deriving DecidableEq
+
+structure PushRead where
+  receipt : Nat
+  owner : Nat
+  active : Bool
+  cancelled : Bool
+  clock : Nat  -- maximum of the lifecycle floor and current service time
+  elapsed : Nat  -- monotonic time since selection of the reservation
+  limit : Nat  -- any tighter cutoff accumulated at intermediate clock samples
+  reply : PushReply
+  deriving DecidableEq
+
+-- Service time may regress. Each additional sample can shorten the
+-- monotonic budget but cannot reset it to the duration of a fresh lease.
+def PushObservation.cutoff (o : PushObservation) : Nat :=
+  let d := o.lease.deadline
+  min (d - o.lease.reserved)
+    (min (o.sentTick + (d - o.sent)) (o.observedTick + (d - o.observed)))
+
+inductive PushReason | accepted | transport | rejected deriving DecidableEq
+
+-- HTTP observation with no separate sender error. Status zero represents
+-- a transport failure. Timeout equality makes the result uncertain.
+def PushObservation.reason (o : PushObservation) : PushReason :=
+  if o.status = 0 ∨ o.observed ≥ DeliveryPolicy.pushDeadline o.lease o.sent o.timeout ∨
+     o.observedTick ≥ o.sentTick + o.timeout then .transport
+  else if 200 ≤ o.status ∧ o.status < 300 then .accepted else .rejected
+
+def PushObservation.accepted (o : PushObservation) : Bool :=
+  decide (o.reason = .accepted)
+
+def PushObservation.current (o : PushObservation) (r : PushRead) : Prop :=
+  o.lease.push = true ∧ o.lease.reserved ≤ o.sent ∧ o.sent ≤ o.observed ∧
+    o.sentTick ≤ o.observedTick ∧ o.observedTick ≤ r.elapsed ∧
+    r.active = true ∧ r.receipt = o.lease.receipt ∧ r.owner = o.owner ∧
+    DeliveryPolicy.decisionTime r.clock o.sent o.observed r.clock < o.lease.deadline ∧
+    r.elapsed < min o.cutoff r.limit
+
+instance (o : PushObservation) (r : PushRead) : Decidable (o.current r) := by
+  unfold PushObservation.current
+  infer_instance
+
+theorem push_success_window (o : PushObservation) (r : PushRead)
+    (current : o.current r) (accepted : o.accepted = true) :
+    DeliveryPolicy.pushSuccess o.lease o.sent o.timeout o.observed
+      (DeliveryPolicy.decisionTime r.clock o.sent o.observed r.clock) o.status := by
+  obtain ⟨push, start, obs, _, _, _, _, _, live, _⟩ := current
+  refine ⟨push, start, obs, ?_, ?_⟩
+  · simp [DeliveryPolicy.decisionTime, DeliveryPolicy.responseTime]
+    omega
+  · simp [PushObservation.accepted, PushObservation.reason] at accepted
+    split at accepted <;> simp_all
+
+inductive PushStop
+  | pending | cancelled | stale | committed | unknown (didCommit : Bool) | full
+  deriving DecidableEq
+
+structure PushTrace where
+  submissions : List (PushObservation × PushRead)
+  stop : PushStop
+  deriving DecidableEq
+
+-- The finite input may end while a retry is still pending. An unknown
+-- outcome has two possible durable states and the same caller-visible error.
+def pushTrace (o : PushObservation) : List PushRead → PushTrace
+  | [] => ⟨[], .pending⟩
+  | r :: rest =>
+    if r.cancelled then ⟨[], .cancelled⟩
+    else if o.current r then
+      let next := match r.reply with
+        | .conflict => pushTrace o rest
+        | .committed => ⟨[], .committed⟩
+        | .unknown applied => ⟨[], .unknown applied⟩
+        | .full => ⟨[], .full⟩
+      ⟨(o,r) :: next.submissions, next.stop⟩
+    else ⟨[], .stale⟩
+
+theorem push_rechecked (o : PushObservation) (reads : List PushRead) :
+    ∀ p ∈ (pushTrace o reads).submissions,
+      p.1 = o ∧ p.2.cancelled = false ∧ o.current p.2 := by
+  induction reads with
+  | nil => simp [pushTrace]
+  | cons r rs ih =>
+    by_cases cancel : r.cancelled = true
+    · simp [pushTrace, cancel]
+    by_cases ok : o.current r
+    · cases h : r.reply <;> simp [pushTrace, cancel, ok, h]
+      exact fun a b => ih (a,b)
+    · simp [pushTrace, cancel, ok]
+
+theorem push_only_conflict_retries (o : PushObservation) (r : PushRead) (rest : List PushRead)
+    (other : r.reply ≠ .conflict) :
+    pushTrace o (r :: rest) = pushTrace o [r] := by
+  cases h : r.reply <;> simp_all [pushTrace]
+
+theorem push_unknown_stops (o : PushObservation) (r : PushRead) (rest : List PushRead)
+    (ok : o.current r) (live : r.cancelled = false) (b : Bool) (reply : r.reply = .unknown b) :
+    pushTrace o (r :: rest) = ⟨[(o,r)], .unknown b⟩ := by
+  simp [pushTrace, live, ok, reply]
+
+theorem push_cutoff (o : PushObservation) (r : PushRead) (rest : List PushRead)
+    (stop : r.cancelled = true ∨ ¬o.current r) :
+    (pushTrace o (r :: rest)).submissions = [] := by
+  rcases stop with h | h
+  · simp [pushTrace, h]
+  · cases c : r.cancelled <;> simp [pushTrace, h, c]
+
+-- A finite sequence of rejections can change the guard reads and
+-- consume time. It cannot discard or replace the observed result.
+theorem push_conflicts_preserve (o : PushObservation) (rejected rest : List PushRead)
+    (ok : ∀ r ∈ rejected, o.current r ∧ r.cancelled = false ∧ r.reply = .conflict) :
+    pushTrace o (rejected ++ rest) =
+      ⟨rejected.map (fun r => (o,r)) ++ (pushTrace o rest).submissions,
+       (pushTrace o rest).stop⟩ := by
+  induction rejected with
+  | nil => simp
+  | cons r rs ih =>
+    obtain ⟨eligible, live, conflict⟩ := ok r (by simp)
+    have tail := ih (fun a h => ok a (by simp [h]))
+    simp [pushTrace, live, eligible, conflict, tail]
+
+-- didCommit is evidence supplied by the fault model. It is never a reason
+-- to retry and is unavailable to the caller after a lost reply.
+def pushHead (budget : Nat) (s : Head) (o : PushObservation) (stop : PushStop) : Head :=
+  match stop with
+  | .committed | .unknown true => step budget false s (.close true o.accepted)
+  | _ => s
+
+theorem push_safe (budget : Nat) (s : Head) (o : PushObservation) (stop : PushStop)
+    (ok : Safe budget s) : Safe budget (pushHead budget s o stop) := by
+  unfold pushHead
+  split <;> first | exact ok | exact preserves _ _ _ _ ok
+
+theorem push_ninth_submission :
+    let o : PushObservation := ⟨DeliveryPolicy.reserve 0 0 7 true, 42, 0, 0, 10000, 0, 0, 204⟩
+    let r : PushRead := ⟨7, 42, true, false, 0, 0, 30000, .conflict⟩
+    let t := pushTrace o (List.replicate 8 r ++ [{ r with elapsed := 255, reply := .committed }])
+    t.submissions.length = 9 ∧ t.stop = .committed ∧
+      pushHead 5 ⟨.active,1,0⟩ o t.stop = ⟨.acked,1,1⟩ := by decide
+
 end Whistle.Settlement

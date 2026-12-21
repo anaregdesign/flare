@@ -214,7 +214,12 @@ func (p *phase) checkPushes(jobs []publication) time.Time {
 		if job.msg.Id == "first" {
 			p.checkPushRetry(job, pushes)
 		} else if len(pushes) != 1 || pushes[0].Attempt != 1 {
-			p.t.Fatal("missing or repeated Push")
+			var attempts []uint32
+			for _, d := range pushes[:min(len(pushes), 8)] {
+				attempts = append(attempts, d.Attempt)
+			}
+			p.t.Fatalf("missing or repeated Push on partition %d offset %d: count=%d first attempts=%v",
+				job.origin.GetPartition(), job.origin.GetOffset(), len(pushes), attempts)
 		}
 		d := pushes[len(pushes)-1]
 		if d.Lane != sdk.LaneNormal || d.PublicationId != job.pub.PublicationId || !proto.Equal(d.Message, job.msg) ||

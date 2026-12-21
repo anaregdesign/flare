@@ -101,10 +101,10 @@ func (x *lifecycle) finish(tx *transaction) error {
 type workRef struct{ ID, Group string }
 
 type reservation struct {
-	delivery *pb.Delivery
-	receipt  *pb.Receipt
-	nonce    []byte
-	reserved int64
+	delivery  *pb.Delivery
+	receipt   *pb.Receipt
+	nonce     []byte
+	pushLease *pushLease
 }
 
 // Caller-specific evidence is deliberately separate from delivery_id. Two
@@ -137,6 +137,10 @@ func (b *Broker) reserveBefore(ctx context.Context, r route, l pb.Lane, p uint32
 		}
 		if x == nil || x.Offset != c.Next || x.ID != c.ID || x.Group != r.group || !bytes.Equal(x.Transport, c.Transport) || x.Lane != l || x.Partition != p {
 			return storage.ErrConflict
+		}
+		var selected time.Time
+		if r.push != nil {
+			selected = time.Now()
 		}
 		now := max(b.now(), x.Clock)
 		if x.State == active {
@@ -204,7 +208,20 @@ func (b *Broker) reserveBefore(ctx context.Context, r route, l pb.Lane, p uint32
 		x.append(tx, x.record(r))
 		tx.put(rowKey(x.ID, x.Group), x)
 		tx.put(dueKey("lease", end, key), workRef{x.ID, x.Group})
-		claim = &reservation{&pb.Delivery{Message: msg, PublicationId: x.ID, Origin: x.Origin, Subscription: x.Group, Lane: l, Partition: p, TransportEventId: x.Transport, Offset: x.Offset, Cycle: x.Cycle, Attempt: x.Attempt, DeliveryId: x.Delivery, Deadline: end}, rec, nonce, now}
+		claim = &reservation{
+			delivery: &pb.Delivery{
+				Message: msg, PublicationId: x.ID, Origin: x.Origin, Subscription: x.Group,
+				Lane: l, Partition: p, TransportEventId: x.Transport, Offset: x.Offset,
+				Cycle: x.Cycle, Attempt: x.Attempt, DeliveryId: x.Delivery, Deadline: end,
+			},
+			receipt: rec, nonce: nonce,
+		}
+		if r.push != nil {
+			claim.pushLease = &pushLease{
+				deadline: end, floor: now,
+				until: selected.Add(time.Duration(end-now) * time.Millisecond),
+			}
+		}
 		return nil
 	})
 	if elapsed && err == nil {
@@ -218,7 +235,14 @@ func (b *Broker) reserveBefore(ctx context.Context, r route, l pb.Lane, p uint32
 	if checkErr != nil {
 		return nil, 0, checkErr
 	}
-	if x == nil || x.State != active || x.Delivery != deliveryID || subtle.ConstantTimeCompare(x.Owner, proof) != 1 || b.now() >= x.Deadline {
+	if x == nil || x.State != active || x.Delivery != deliveryID || subtle.ConstantTimeCompare(x.Owner, proof) != 1 {
+		return nil, 0, err
+	}
+	checked := b.now()
+	if checked >= x.Deadline {
+		return nil, 0, err
+	}
+	if l := claim.pushLease; l != nil && (l.deadline != x.Deadline || !l.live(max(checked, x.Clock))) {
 		return nil, 0, err
 	}
 	if b.metrics != nil {
@@ -296,12 +320,13 @@ func (b *Broker) waitPull(ctx context.Context, notify <-chan struct{}, delay tim
 }
 
 type outcome struct {
-	receipt  *pb.Receipt
-	nonce    []byte
-	reason   pb.Reason
-	status   uint32
-	expiry   int64 // Indexed deadline, zero for a client outcome.
-	observed int64 // Lower bound from the sender or expiry check.
+	receipt   *pb.Receipt
+	nonce     []byte
+	reason    pb.Reason
+	status    uint32
+	expiry    int64      // Indexed deadline, zero for a client outcome.
+	observed  int64      // Lower bound from the sender or expiry check.
+	pushLease *pushLease // Local to the invocation that observed the HTTP result.
 }
 
 type savedDecision struct {
@@ -356,7 +381,7 @@ func (b *Broker) settle(ctx context.Context, r route, o outcome) (*pb.HistoryRec
 	proof := receiptHash(rec)
 	var result *pb.HistoryRecord
 	var replay bool
-	err := b.update(ctx, func(tx *transaction) error {
+	err := b.updateSettlement(ctx, o.pushLease, func(tx *transaction) error {
 		result = nil
 		x, err := read[lifecycle](tx, key)
 		if err != nil {
@@ -366,6 +391,19 @@ func (b *Broker) settle(ctx context.Context, r route, o outcome) (*pb.HistoryRec
 			return ErrMissing
 		}
 		now := max(x.Clock, b.now(), o.observed)
+		if l := o.pushLease; l != nil {
+			if x.Deadline != l.deadline || !l.live(now) || x.elapsed(l.floor) {
+				return ErrStale
+			}
+			now = l.floor
+			// A forward jump during the lifecycle read may reduce the
+			// budget for the remaining guards in this transaction.
+			if end, ok := tx.ctx.Deadline(); ok && l.until.Before(end) {
+				var cancel context.CancelFunc
+				tx.ctx, cancel = context.WithDeadline(tx.ctx, l.until)
+				defer cancel()
+			}
+		}
 		if x.Expires != 0 && x.Expires <= now {
 			return historyExpired(now)
 		}

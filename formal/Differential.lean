@@ -63,6 +63,53 @@ def continuation (observed count : Nat) : String :=
   | none => "stale"
   | some rows => s!"{rows.length} {rows.getLast!} {decide (rows.length < scanned.length)}"
 
+-- The driver supplies the virtual ticks of successive guard decisions.
+-- Uncontended reads are immediate. Rejected guards back off up to 128 ms.
+def retryTick (n : Nat) : Nat :=
+  ((List.range n).map (fun i => 2 ^ min i 7)).sum
+
+-- One HTTP result, then guarded settlement.
+open Settlement in
+def pushCase (ttl status observed conflicts : Nat) (mode : String)
+    (before tick : Nat) : String :=
+  let lease := DeliveryPolicy.reserve ttl 0 7 true
+  let o : PushObservation := ⟨lease, 42, 0, before, 10000, observed, before, status⟩
+  let initial : PushRead := ⟨7, 42, true, false, observed, before, lease.deadline, .conflict⟩
+  let reply : PushReply := match mode with
+    | "lost" => .unknown true
+    | "unknown" => .unknown false
+    | "full" => .full
+    | _ => .committed
+  let last := { initial with
+    reply := reply
+    owner := if mode == "owner" then 43 else 42
+    cancelled := mode == "cancel"
+    clock := if mode == "deadline" then lease.deadline else observed
+    elapsed := tick }
+  let attempts := (List.range conflicts).map fun i =>
+    { initial with elapsed := before + retryTick i }
+  let run := pushTrace o (attempts ++ [last])
+  let verdict := match run.stop with
+    | .committed => "confirmed"
+    | .unknown _ => "unknown"
+    | .cancelled => "cancelled"
+    | .stale => "stale"
+    | .full => "full"
+    | .pending => "pending"
+  let h := pushHead 5 (step 5 false start (.check true)) o run.stop
+  let phase := match h.phase with
+    | .active => "active"
+    | .idle => "waiting"
+    | .acked => "acked"
+    | _ => "unexpected"
+  let cause := if h.closed = 0 then "none" else match o.reason with
+    | .accepted => "ok"
+    | .transport => "transport"
+    | .rejected => "rejected"
+  let input := s!"push {ttl} {status} {observed} {conflicts} {mode} {before} {tick}"
+  let outcome := s!"{run.submissions.length} {verdict} {phase} {h.opened + h.closed}"
+  s!"{input} {outcome} {watermark 0 h} {h.opened - h.closed} {cause}"
+
 def main : IO Unit := do
   for ttl in [0,1,500,29999,30000,30001,60000] do
     for age in [0,1,499,500,29999,30000,30001,60000] do
@@ -82,3 +129,18 @@ def main : IO Unit := do
       let first := if conflict then Settlement.ApplyResult.conflict else .committed
       let sent := Settlement.pullSubmissions [(elapsed, first), (elapsed+1, .committed)]
       IO.println s!"poll {elapsed} {conflict} {sent.length} {decide (sent.length > conflict.toNat)}"
+  for (ttl,status,observed) in [(0,204,0),(0,204,9999),(0,204,10000),(0,503,1),
+      (0,0,1),(1500,204,0)] do
+    for conflicts in [0,1,7,8,9,16] do
+      for mode in ["commit","unknown","lost","full","delayed"] do
+        IO.println (pushCase ttl status observed conflicts mode 0 (retryTick conflicts))
+      if conflicts > 0 then
+        for mode in ["cancel","owner","deadline"] do
+          IO.println (pushCase ttl status observed conflicts mode 0 (retryTick conflicts))
+  -- Elapsed time includes reservation confirmation. A response at service
+  -- time +9999 after 2000 monotonic ms brings the cutoff to tick 22001.
+  for (before,observed,tick) in [(29000,0,29999),(29000,0,30000),
+      (2000,9999,22000),(2000,9999,22001)] do
+    IO.println (pushCase 0 204 observed 1 "rollback" before tick)
+  for (ttl,observed) in [(0,30000),(1500,1500)] do
+    IO.println (pushCase ttl 204 observed 0 "commit" 0 0)
