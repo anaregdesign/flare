@@ -68,7 +68,7 @@ Pin the deployment history. A restore or topology migration requires a
 coordinated stop, a new history namespace for new IDs, fencing of old
 receipts and reconciliation of outstanding obligations and external effects.
 
-[Hitch policy limits](https://github.com/anaregdesign/hitch/blob/v0.18.0/store/internal/messaging/policy.go)
+[Hitch policy limits](https://github.com/anaregdesign/hitch/blob/v0.19.0/store/internal/messaging/policy.go)
 apply to the whole cluster. Count other workloads, original Topics and
 private Topics together against 64 Topics. A Topic supports at most 128
 bootstrap Groups and 256 partitions. Each partition has at most 1,572,864
@@ -356,7 +356,7 @@ or in a redrive cycle. Treating all retired offsets as successes would be wrong.
 | Redrive committed before relay | The protected publication obligation and queued row survive. Recover by operation ID. |
 | GC races with an old worker | Require observed state and prefix. Reject stale writes. A removed row never reopens from an old transport replay. |
 
-Hitch's [native quarantine](https://github.com/anaregdesign/hitch/blob/v0.18.0/docs/design/subscriptions.md)
+Hitch's [native quarantine](https://github.com/anaregdesign/hitch/blob/v0.19.0/docs/design/subscriptions.md)
 holds a single failure per Group partition. A second poison event can block
 the head. AckWithEffects requires anchor-shard locality and forbids a new
 Publication. Whistle uses multiple durable DLQ records, guarded ordinary Apply
