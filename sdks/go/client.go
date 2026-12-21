@@ -1,6 +1,6 @@
-// Package sdk publishes and receives Whistle messages over Connect and decodes
-// HTTP Push deliveries. RPCs use the caller's context and are never retried by
-// the SDK.
+// Package sdk publishes and receives Whistle messages through Remote or
+// Direct clients and decodes HTTP Push deliveries. Calls use the caller's
+// context and are never retried by the SDK.
 package sdk
 
 import (
@@ -18,7 +18,7 @@ import (
 	pbconnect "github.com/anaregdesign/whistle/pb/whistle/v1/whistlev1connect"
 )
 
-// Client shares a transport and one role credential.
+// Client shares one service and one role credential.
 type Client struct {
 	service pbconnect.WhistleServiceClient
 	token   string
@@ -30,9 +30,6 @@ var bearerToken = regexp.MustCompile(`^[A-Za-z0-9._~+/-]+=*$`)
 // A nil httpClient selects http.DefaultClient. Redirects are disabled on a
 // private copy of the client so credentials cannot be forwarded.
 func NewClient(httpClient *http.Client, baseURL, token string) (*Client, error) {
-	if len(token) > 4096 || !bearerToken.MatchString(token) {
-		return nil, errors.New("invalid Whistle bearer token")
-	}
 	u, err := url.Parse(baseURL)
 	if err != nil || u.Hostname() == "" || u.User != nil || strings.ContainsAny(baseURL, "?#\\ \t\n\r") || strings.HasSuffix(u.Host, ":") {
 		return nil, errors.New("invalid Whistle base URL")
@@ -55,6 +52,16 @@ func NewClient(httpClient *http.Client, baseURL, token string) (*Client, error) 
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	service := pbconnect.NewWhistleServiceClient(&client, baseURL,
 		connect.WithReadMaxBytes(512<<10), connect.WithSendMaxBytes(512<<10))
+	return NewServiceClient(service, token)
+}
+
+// NewServiceClient binds a trusted implementation to a role credential.
+// The service receives the credential on every call. Applications usually
+// use NewClient for Remote or direct.Runtime.NewClient for Direct.
+func NewServiceClient(service pbconnect.WhistleServiceClient, token string) (*Client, error) {
+	if service == nil || len(token) > 4096 || !bearerToken.MatchString(token) {
+		return nil, errors.New("invalid Whistle service or bearer token")
+	}
 	return &Client{service: service, token: token}, nil
 }
 

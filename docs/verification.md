@@ -1,21 +1,22 @@
 # Verification of the Whistle design
 
-The [contract](specification.md) is modeled by eleven Lean 4.36.0 modules.
+The [contract](specification.md) is modeled by twelve Lean 4.36.0 modules.
 Run from the repository root with the pinned Lean toolchain.
 
 ```sh
 cd formal
 lake build
-for module in Publication Dispatch Recovery Transport Whistle Schedule DeliveryPolicy Flow Settlement History Sdk; do
+for module in Publication Dispatch Recovery Transport Whistle Schedule DeliveryPolicy Flow Settlement History Sdk ClientParity; do
   lake env leanchecker "$module" || exit 1
 done
 lake env lean -DwarningAsError=true Verify.lean
 cd ..
+scripts/check-client-parity.sh server/integration
 scripts/check-differential.sh
 ```
 
 [Verify.lean](../formal/Verify.lean) checks transitive dependencies of
-theorems in all eleven modules, including private and generated declarations.
+theorems in all twelve modules, including private and generated declarations.
 Only Lean's standard `propext`, `Quot.sound` and `Classical.choice` are
 allowed. The declaration count includes generated helper proofs. An explicit
 inventory also requires the eight Push settlement results in Settlement.
@@ -34,6 +35,25 @@ inventory also requires the eight Push settlement results in Settlement.
 | [Settlement, Push](../formal/Settlement.lean) | `push_rechecked`, `push_only_conflict_retries`, `push_cutoff`, `push_unknown_stops`, `push_conflicts_preserve`, `push_success_window`, `push_safe`, `push_ninth_submission` | Every submission retains the observed Push outcome. A finite sequence of confirmed conflicts permits another guarded decision while eligible. Cancellation and expiry prevent new submissions. Both possible durable outcomes of an uncertain Apply preserve the attempt invariant. |
 | [History](../formal/History.lean) | `visible_before_expiry`, `expiry_survives_rollback`, `collected_stays_missing`, `consecutive_revisions`, `complete_page`, `purge_cannot_end_continuation` | A guarded removal carries the first observation of history expiry across conflict retries. The scan through the pinned revision must be complete up to the lookahead before byte fitting. |
 | [Sdk](../formal/Sdk.lean) | `pull_iff`, `unique_binding`, `push_iff`, `disjoint`, `policy_push` | NODE-2 and NODE-3. A nonempty Pull reply binds a receipt to one route, consumer and attempt identity. Pull and Push deadline windows are disjoint. A bounded lease with dispatch at or after reservation, release by reservation and a positive timeout yields a valid Push window. |
+| [ClientParity](../formal/ClientParity.lean) | `parity`, `rejection`, `accepted`, `submissions`, `reconcile`, `knowledge` | See the [scope and assumptions](../sdks/go/contract.md#go-05-check-behavior). |
+
+## Direct and Remote Go SDK
+
+[Issue #35](https://github.com/anaregdesign/whistle/issues/35) tracks the
+[shared contract](../sdks/go/contract.md). The base revision is `8b939fb`.
+Both routes preserve the v0.5.0 bindings and the existing persisted decisions.
+
+| Requirement | Verification |
+| --- | --- |
+| GO-01, GO-06 | The [module checks](../scripts/check-modules.sh) stage unpublished modules in dependency order and enforce client isolation. The [release workflow](../.github/workflows/release.yml) verifies released tags from a fresh module. |
+| GO-02, GO-05 | [TestHitch and TestDirectHitch](../server/integration/hitch_test.go) exercise all methods, authenticated Push and recovery after a process or Runtime restart. Run `scripts/check-hitch.sh` and `WHISTLE_TEST_DIRECT=1 scripts/check-hitch.sh` separately. The latter [compares cross-route calls](../server/integration/direct_test.go) with two generated six-step traces on fresh scheduled producer IDs and checks a denied write. `TestNoFallbackAfterUnknown` counts submissions for injected unknown outcomes on both routes. [TestTypedNilLookup](../sdks/go/direct/runtime_test.go) reproduces an in-process GetEvent panic found during development and verifies that both typed nil lookup variants return invalid argument through Direct and Remote. |
+| GO-03 | [TestSharedAdmission](../sdks/go/direct/internal/connectapi/api_test.go) fills the Pull pool over HTTP and verifies Direct cannot bypass it while ACK has reserved capacity. [TestNoFallbackAfterUnknown](../sdks/go/direct/runtime_test.go) checks that the Handler leaves probes and metrics to the host. |
+| GO-04 | [TestWorkerLifecycle](../sdks/go/direct/runtime_test.go) checks explicit start, concurrent start rejection, cancellation, restart, shutdown during Pull and closed Runtime rejection. |
+
+The [Lean audit](../scripts/verify-client-parity.lean) checks the seven
+required claims, emits the trace expectations and rejects additional
+assumptions. Go scheduling, Hitch durability, authorized deployment and
+third-party Push effects remain outside the parity proof.
 
 ## Node.js SDK
 
@@ -60,18 +80,18 @@ inventory also requires the eight Push settlement results in Settlement.
 Use the [contract glossary](specification.md#glossary) for the clock domains,
 expiry boundaries and API names. The [differential check](../scripts/check-differential.sh)
 generates 3,704 distinct traces from [Lean](../formal/Differential.lean).
-The [Go test](../server/internal/broker/differential_test.go) feeds those
+The [Go test](../sdks/go/direct/internal/broker/differential_test.go) feeds those
 inputs to the production Broker with a guarded in-memory Store under the
 race detector. Missing, duplicate and mismatched cases fail CI. The runner
 translates states and times to a common representation.
 
 | Inputs | Comparison | Independent checks |
 | --- | --- | --- |
-| 3,360 combinations of TTL, age, extension, completion and attempt budget | Lease deadline, phase, retry due time, settled prefix and active count after restart and sweep. Includes lost replies to committed Ack and Nack. | `Settlement.retry_reaches_ack` reaches a retry and success. [Settlement tests](../server/internal/broker/lifecycle_test.go) race a matching saved Ack against the lease deadline and check payload guards. |
-| 12 continuation reads around history expiry ([#24](https://github.com/anaregdesign/whistle/issues/24), [#25](https://github.com/anaregdesign/whistle/issues/25)) | The pinned revision is 4. A purge before or between short scans must yield a stale continuation. Otherwise compare count, last revision and presence of another page. | [History tests](../server/internal/broker/history_expiry_test.go) cover a conflicting Apply, clock rollback, restart, competing sweep, another Subscription, saved decisions and a gap in live history. |
-| 8 virtual-time Pull traces ([#26](https://github.com/anaregdesign/whistle/issues/26)) | Read completion from 14,998 to 15,001 ms with or without one conflict. Compare submission count and delivery. | [Pull budget tests](../server/internal/broker/poll_budget_test.go) exercise caller cancellation, a slow Store and a lost reply after a timely submission. |
-| 276 virtual-time [Push traces](../server/internal/broker/push_differential_test.go) ([#30](https://github.com/anaregdesign/whistle/issues/30)) | Change the shared Subscription revision before each rejected Apply. Compare submission count and timing, caller result, history count, phase, reason, settled prefix and active count after restart. Check one dispatch and the original delivery identity, status and observation floor. | [Push tests](../server/internal/broker/push_settlement_test.go) interleave operator writes, race expiry against reads and backoff, and distinguish a delayed commit from a lost reply. |
-| 48 normal and redrive lane interleavings ([#27](https://github.com/anaregdesign/whistle/issues/27)) | Roll back after the redrive advances the shared reservation clock. Compare expiry, attempt count, settled prefix and active count with and without pause. | [Flow tests](../server/internal/broker/flow_test.go) check a clipped retry at equality and a live retry before its retry due time on the lifecycle clock. |
+| 3,360 combinations of TTL, age, extension, completion and attempt budget | Lease deadline, phase, retry due time, settled prefix and active count after restart and sweep. Includes lost replies to committed Ack and Nack. | `Settlement.retry_reaches_ack` reaches a retry and success. [Settlement tests](../sdks/go/direct/internal/broker/lifecycle_test.go) race a matching saved Ack against the lease deadline and check payload guards. |
+| 12 continuation reads around history expiry ([#24](https://github.com/anaregdesign/whistle/issues/24), [#25](https://github.com/anaregdesign/whistle/issues/25)) | The pinned revision is 4. A purge before or between short scans must yield a stale continuation. Otherwise compare count, last revision and presence of another page. | [History tests](../sdks/go/direct/internal/broker/history_expiry_test.go) cover a conflicting Apply, clock rollback, restart, competing sweep, another Subscription, saved decisions and a gap in live history. |
+| 8 virtual-time Pull traces ([#26](https://github.com/anaregdesign/whistle/issues/26)) | Read completion from 14,998 to 15,001 ms with or without one conflict. Compare submission count and delivery. | [Pull budget tests](../sdks/go/direct/internal/broker/poll_budget_test.go) exercise caller cancellation, a slow Store and a lost reply after a timely submission. |
+| 276 virtual-time [Push traces](../sdks/go/direct/internal/broker/push_differential_test.go) ([#30](https://github.com/anaregdesign/whistle/issues/30)) | Change the shared Subscription revision before each rejected Apply. Compare submission count and timing, caller result, history count, phase, reason, settled prefix and active count after restart. Check one dispatch and the original delivery identity, status and observation floor. | [Push tests](../sdks/go/direct/internal/broker/push_settlement_test.go) interleave operator writes, race expiry against reads and backoff, and distinguish a delayed commit from a lost reply. |
+| 48 normal and redrive lane interleavings ([#27](https://github.com/anaregdesign/whistle/issues/27)) | Roll back after the redrive advances the shared reservation clock. Compare expiry, attempt count, settled prefix and active count with and without pause. | [Flow tests](../sdks/go/direct/internal/broker/flow_test.go) check a clipped retry at equality and a live retry before its retry due time on the lifecycle clock. |
 
 For Push, `Settlement.pushTrace` starts after one HTTP observation. The
 matrix covers 0, 1, 7, 8, 9 and 16 confirmed conflicts, timely and late
@@ -153,20 +173,20 @@ without assuming knowledge of a remote system's internal state.
 [CI](../.github/workflows/ci.yml) runs the Lean checks above for pull
 requests and main. It checks the SHA-256 of the pinned Lean distribution
 and rejects proof placeholders and custom axioms.
-[Go checks](../scripts/check-modules.sh) cover the four modules in
+[Go checks](../scripts/check-modules.sh) cover the five modules in
 [go.work](../go.work) and their standalone builds. The
 [release workflow](../.github/workflows/release.yml) verifies a fresh
-consumer for each [Go module tag](../README.md#go-releases). The SDK
+consumer for each [Go module tag](../README.md#go-releases). The common SDK
 consumer check rejects dependencies on the Whistle Server, Hitch,
 the old root module or examples. Only Server releases publish and verify an image.
 
 | Check | Evidence |
 | --- | --- |
-| `go test -race ./server/...` | [Broker tests](../server/internal/broker) exercise concurrent reservations, ambiguous Apply outcomes, stale receipts, retry boundaries, competing operator actions, scope isolation and cleanup after history expiry. Time advances through an injected clock for the 7-day and 30-day boundaries. Virtual time also covers local bind notifications, remote progress, interrupted waits and retry scheduling. |
-| Query tests | [GetEvent tests](../server/internal/broker/query_test.go) interleave descriptor reads with expiry and binding. [History page tests](../server/internal/broker/history_page_test.go) compare the chosen prefix with full Protobuf serialization at length and token boundaries. |
-| Periodic publication | [Configuration](../server/internal/config/policy_test.go) and [broker](../server/internal/broker/tick_test.go) tests cover opt-in, bounds, reserved IDs, grant scope, exact wire fields, a lost reply, shared replica state, restart, clock jumps, capacity failure and shutdown. [TestHitch](../server/integration/hitch_test.go) checks matching Pull and authenticated Push deliveries for two slots. |
-| Schedule and flow | [Scheduling](../server/internal/broker/schedule_test.go) covers promotion versus cancellation, restart, lost replies and logical expiry. [Flow](../server/internal/broker/flow_test.go) covers shared rate and active counts, revoked scope, pause replay, audit eviction and admission races. |
-| Timing | [Policy tests](../server/internal/broker/delivery_policy_test.go) and [extension tests](../server/internal/broker/extension_test.go) cover custom budgets, jitter bounds, clipped retries, Push response equality, rollback, active expiry, stale timers, retained DLQ and redrive. The three-voter test also exercises the new RPCs, a paused head expiring without Pull and a promoted Push. |
+| `go test -race ./sdks/go/direct/...` | [Broker tests](../sdks/go/direct/internal/broker) exercise concurrent reservations, ambiguous Apply outcomes, stale receipts, retry boundaries, competing operator actions, scope isolation and cleanup after history expiry. Time advances through an injected clock for the 7-day and 30-day boundaries. Virtual time also covers local bind notifications, remote progress, interrupted waits and retry scheduling. |
+| Query tests | [GetEvent tests](../sdks/go/direct/internal/broker/query_test.go) interleave descriptor reads with expiry and binding. [History page tests](../sdks/go/direct/internal/broker/history_page_test.go) compare the chosen prefix with full Protobuf serialization at length and token boundaries. |
+| Periodic publication | [Configuration](../sdks/go/direct/policy_test.go) and [broker](../sdks/go/direct/internal/broker/tick_test.go) tests cover opt-in, bounds, reserved IDs, grant scope, exact wire fields, a lost reply, shared replica state, restart, clock jumps, capacity failure and shutdown. [TestHitch](../server/integration/hitch_test.go) checks matching Pull and authenticated Push deliveries for two slots. |
+| Schedule and flow | [Scheduling](../sdks/go/direct/internal/broker/schedule_test.go) covers promotion versus cancellation, restart, lost replies and logical expiry. [Flow](../sdks/go/direct/internal/broker/flow_test.go) covers shared rate and active counts, revoked scope, pause replay, audit eviction and admission races. |
+| Timing | [Policy tests](../sdks/go/direct/internal/broker/delivery_policy_test.go) and [extension tests](../sdks/go/direct/internal/broker/extension_test.go) cover custom budgets, jitter bounds, clipped retries, Push response equality, rollback, active expiry, stale timers, retained DLQ and redrive. The three-voter test also exercises the new RPCs, a paused head expiring without Pull and a promoted Push. |
 | Buf lint, format and regeneration diff | Generated Go messages and Connect handlers match the [wire schema](../pb/proto/whistle/v1/whistle.proto). |
 | [Image integration](../scripts/check-hitch.sh) | A public SDK client talks to the actual Server with three Hitch voters, a loopback Push endpoint, a Server restart, autonomous lease expiry, multiple dead letters, redrive and discard. This runs separately from the unit tests. |
 | [Metrics](metrics.md) | Go tests check scrape authorization, label bounds, admission pressure, saved outcomes, Pull timing and queue freshness. Image integration parses the authenticated scrape. Sampling and latency are outside the Lean model. |
@@ -175,19 +195,19 @@ the old root module or examples. Only Server releases publish and verify an imag
 
 ### Local coordination and guarded writes
 
-[Publish tests](../server/internal/broker/publish_test.go) cover cancellation
+[Publish tests](../sdks/go/direct/internal/broker/publish_test.go) cover cancellation
 while waiting on a bucket, independent buckets, a competing replica and
 overlapping Group bindings. A local wait for the first binding is capped at
 200 ms. Even a woken Group reads its own cursor and checks the shared descriptor
 before creating a new row. Normal binding uses an absence guard on the row.
 Redrive still reads and validates the queued lifecycle.
 
-[Settlement tests](../server/internal/broker/lifecycle_test.go) exercise
+[Settlement tests](../sdks/go/direct/internal/broker/lifecycle_test.go) exercise
 concurrent identical replies at the lease boundary and a changed payload
 revision. A fresh Pull decision requires the saved result to be absent.
 Success deletes the exact body revision guarded at reservation. A replay
 still verifies its caller and reads the saved decision.
-[Push worker tests](../server/internal/broker/worker_test.go) advance virtual
+[Push worker tests](../sdks/go/direct/internal/broker/worker_test.go) advance virtual
 time through retries and lost replies. A confirmed settlement for the same
 frame supplies the durable prefix for native ACK. A late HTTP response, an
 uncertain Apply and a wake signal cannot supply that evidence. These tests

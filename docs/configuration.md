@@ -110,8 +110,8 @@ policy digest.
   per Topic and 256 partitions per Topic. Whistle permits 256 total
   (Subscription, lane, partition) combinations across both lanes.
   This example uses three Topics and four combinations.
-- Whistle computes the [bootstrap policy digest](../server/internal/config/policy.go)
-  and [checks each managed Group and partition](../server/internal/hitchstore/messaging.go).
+- Whistle computes the [bootstrap policy digest](../sdks/go/direct/policy.go)
+  and [checks each managed Group and partition](../sdks/go/direct/internal/hitchstore/messaging.go).
   Startup fails if Hitch reports a different `Inspect.PolicyDigest`.
   Whistle also checks the live Group grants and protection settings. Leave the
   bootstrap Groups unfiltered and unmanaged. Do not seek their cursors or
@@ -352,10 +352,12 @@ manifest to bypass a mismatch.
 ## Operations
 
 - Keep message data within 1–262,144 bytes and other encoded Message
-  fields within 16 KiB, including framing. The [RPC handler](../server/internal/connectapi/api.go)
+  fields within 16 KiB, including framing. The [RPC handler](../sdks/go/direct/internal/connectapi/api.go)
   caps requests and responses at 512 KiB. Each replica admits 32 concurrent
   Pull requests, 16 Ack/Nack/ExtendLease requests, 8 Redrive/Discard/SetPaused/CancelScheduled
   requests and 32 other RPCs in separate pools. A full pool returns HTTP 503.
+  In a shared Runtime, Direct calls use the same pools and report unavailable
+  when a pool is full.
 - Probe `GET /livez` for HTTP 204. `GET /readyz` returns 204 after a successful
   Hitch Catalog ping or 503 on failure, with a two-second ping budget.
   Restrict network access to these unauthenticated probes. Neither checks

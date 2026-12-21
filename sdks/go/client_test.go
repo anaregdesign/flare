@@ -232,3 +232,21 @@ func TestClientRefusesRedirects(t *testing.T) {
 		t.Error("changed caller's redirect policy")
 	}
 }
+
+func TestServiceBinding(t *testing.T) {
+	if _, err := sdk.NewServiceClient(nil, "publisher"); err == nil {
+		t.Fatal("accepted missing service")
+	}
+	for _, token := range []string{"", "bad\ntoken", strings.Repeat("a", 4097)} {
+		if _, err := sdk.NewServiceClient(service{t: t}, token); err == nil {
+			t.Fatal("accepted invalid token")
+		}
+	}
+	c, err := sdk.NewServiceClient(service{t: t}, "publisher")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Publish(t.Context(), delivery().Message); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -3,7 +3,7 @@ concurrency: ${{ github.workflow }}-${{ github.ref }}
 
 on:
   push:
-    tags: ['pb/v*.*.*', 'sdks/go/v*.*.*', 'server/v*.*.*']
+    tags: ['pb/v*.*.*', 'sdks/go/v*.*.*', 'sdks/go/direct/v*.*.*', 'server/v*.*.*']
 
 permissions:
   contents: read
@@ -32,7 +32,7 @@ jobs:
       - name: Check the version tag
         id: tag
         run: |
-          if [[ ! "$TAG" =~ ^(pb|sdks/go|server)/v[01]\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+          if [[ ! "$TAG" =~ ^(pb|sdks/go|sdks/go/direct|server)/v[01]\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
             echo "Expected a Go module tag such as pb/v0.0.0."
             exit 1
           fi
@@ -73,7 +73,7 @@ jobs:
             pb)
               package="$module/whistle/v1/whistlev1connect"
               ;;
-            sdks/go)
+            sdks/go|sdks/go/direct)
               package="$module"
               ;;
             server)
@@ -95,7 +95,7 @@ jobs:
             if [[ "$selected" == sdks/go ]]; then
               go -C "$consumer" list -m -f '{{.Path}}' all | while read -r dependency; do
                 case "$dependency" in
-                  "$repository"|"$repository"/server*|"$repository"/examples*|github.com/anaregdesign/hitch*|cloud.google.com/go/auth*)
+                  "$repository"|"$repository"/server*|"$repository"/examples*|"$repository"/sdks/go/direct*|github.com/anaregdesign/hitch*|cloud.google.com/go/auth*)
                     echo "Unexpected SDK dependency: $dependency"
                     exit 1
                     ;;

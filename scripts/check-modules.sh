@@ -25,7 +25,12 @@ stage_dependency() {
     cp "$dir/go.mod" "$proxy/$version.mod"
     printf '%s\n' "$version" > "$proxy/list"
     printf '{"Version":"%s","Time":"%s"}\n' "$version" "$(git log -1 --format=%cI)" > "$proxy/$version.info"
-    (cd "$work/proxy" && zip -qDr "$proxy/$version.zip" "$module@$version")
+    # Go excludes the nested Direct module from the common SDK checksum.
+    if [[ "$dir" == sdks/go ]]; then
+        (cd "$work/proxy" && zip -qDr "$proxy/$version.zip" "$module@$version" -x "$module@$version/direct/*")
+    else
+        (cd "$work/proxy" && zip -qDr "$proxy/$version.zip" "$module@$version")
+    fi
     export GOMODCACHE="$work/cache" GOFLAGS="-modcacherw"
     export GONOSUMDB="${GONOSUMDB:+$GONOSUMDB,}$module"
     export GOPROXY="file://$work/proxy,https://proxy.golang.org,direct"
@@ -37,7 +42,7 @@ check_packages() {
     go build "$@"
 }
 
-for dir in pb sdks/go server examples; do
+for dir in pb sdks/go sdks/go/direct server examples; do
     echo "Checking standalone $dir"
     (
         cd "$dir"
@@ -46,18 +51,25 @@ for dir in pb sdks/go server examples; do
         go mod verify
         if [[ $dir == sdks/go ]]; then
             go list -m -f '{{.Path}}' all > "$work/sdk.modules"
-            if grep -E '^(github\.com/anaregdesign/(whistle($|/(server|examples))|hitch/)|cloud\.google\.com/go/auth)' "$work/sdk.modules"; then
+            if grep -E '^(github\.com/anaregdesign/(whistle($|/(server|examples|sdks/go/direct))|hitch/)|cloud\.google\.com/go/auth)' "$work/sdk.modules"; then
                 echo 'Unexpected dependency in the Go SDK module graph.' >&2
+                exit 1
+            fi
+        fi
+        if [[ $dir == sdks/go/direct ]]; then
+            go list -m -f '{{.Path}}' all > "$work/direct.modules"
+            if grep -E '^github\.com/anaregdesign/whistle($|/(server|examples))' "$work/direct.modules"; then
+                echo 'Unexpected Server or examples dependency in Direct.' >&2
                 exit 1
             fi
         fi
         check_packages ./...
     )
-    if [[ $dir == pb || $dir == sdks/go ]]; then
+    if [[ $dir == pb || $dir == sdks/go || $dir == sdks/go/direct ]]; then
         stage_dependency "$dir"
     fi
 done
 
 echo 'Checking workspace'
 export GOWORK="$PWD/go.work"
-check_packages ./pb/... ./sdks/go/... ./server/... ./examples/...
+check_packages ./pb/... ./sdks/go/... ./sdks/go/direct/... ./server/... ./examples/...

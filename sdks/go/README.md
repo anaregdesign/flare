@@ -5,14 +5,18 @@ deliveries and operate Whistle queues. This module depends on the
 [Protobuf bindings](../../pb/go.mod). Installing it does not bring in the
 Server, Hitch or the subscriber examples.
 
+Use `sdk.NewClient` for Remote. The optional [Direct module](direct/README.md)
+opens a broker in the host and returns the same `*sdk.Client` through
+`Runtime.NewClient`. Both routes follow the [Go SDK contract](contract.md).
+
 ## Install
 
 ```sh
-go get github.com/anaregdesign/whistle/sdks/go@v0.5.0
+go get github.com/anaregdesign/whistle/sdks/go@v0.6.0
 ```
 
 GitHub tags use the module directory as a prefix, for example
-`sdks/go/v0.5.0`. Use the version alone after `@` in Go commands.
+`sdks/go/v0.6.0`. Use the version alone after `@` in Go commands.
 
 ## Upgrade from the root Go module
 
@@ -25,7 +29,7 @@ ambiguous imports. Run these commands in your application module.
 
 ```sh
 go mod edit -droprequire=github.com/anaregdesign/whistle
-go get github.com/anaregdesign/whistle/sdks/go@v0.5.0
+go get github.com/anaregdesign/whistle/sdks/go@v0.6.0
 go mod tidy
 go test ./...
 ```

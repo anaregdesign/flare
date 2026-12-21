@@ -58,8 +58,11 @@ Both support all 16 RPCs and HTTP Push decoding.
 
 | Client | Install |
 | --- | --- |
-| Go | `go get github.com/anaregdesign/whistle/sdks/go@v0.5.0` |
+| Go Remote | `go get github.com/anaregdesign/whistle/sdks/go@v0.6.0` |
+| [Go Direct](sdks/go/direct/README.md) | `go get github.com/anaregdesign/whistle/sdks/go/direct@v0.6.0` |
 | Node.js 22+ or Bun 1.3.14 with TypeScript declarations | `npm install anaregdesign-whistle-sdk@0.1.0` |
+
+Remote calls a Whistle endpoint. Direct runs the same broker in a trusted Go process and uses Hitch directly. A host can mount the ConnectRPC Handler and explicitly run workers for delivery. Both routes share the [Client API and contract](sdks/go/contract.md).
 
 To test a checkout before publication, [install a local npm tarball](sdks/node/README.md#install-from-a-checkout).
 
@@ -73,7 +76,7 @@ provide the same packages and Go can report an ambiguous import.
 
 ```sh
 go mod edit -droprequire=github.com/anaregdesign/whistle
-go get github.com/anaregdesign/whistle/sdks/go@v0.5.0
+go get github.com/anaregdesign/whistle/sdks/go@v0.6.0
 go mod tidy
 go test ./...
 ```
@@ -84,12 +87,12 @@ If another dependency still requires the root module, follow the
 ### Server
 
 ```sh
-go install github.com/anaregdesign/whistle/server/cmd/whistle@v0.5.0
-docker pull ghcr.io/anaregdesign/whistle:v0.5.0
+go install github.com/anaregdesign/whistle/server/cmd/whistle@v0.6.0
+docker pull ghcr.io/anaregdesign/whistle:v0.6.0
 ```
 
 Follow the [Hitch bootstrap guide](docs/configuration.md#hitch-bootstrap)
-to set up the Stores. v0.5.0 retains the v0.3.0 wire schema and route
+to set up the Stores. v0.6.0 retains the v0.3.0 wire schema and route
 manifest. For a first installation, use a fresh dedicated Keyspace.
 Drain and fence any pre-v0.3 installation first. Review the
 [cutover instructions](docs/delivery-plan.md#storage-and-rollout) before
@@ -301,7 +304,7 @@ Start with a GitHub Issue. Review the [specification](docs/specification.md),
 [wire schema](pb/proto/whistle/v1/whistle.proto) and
 [verification scope](docs/verification.md) together.
 
-The root [Go workspace](go.work) links four modules. The examples use
+The root [Go workspace](go.work) links five modules. The examples use
 the public SDK and have a separate, local-only module. Run the checks
 from the repository root.
 
@@ -309,7 +312,7 @@ from the repository root.
 scripts/check-modules.sh
 (cd pb && buf lint && buf format --diff --exit-code && buf generate)
 git diff --exit-code -- pb/whistle
-(cd formal && lake build && for m in Publication Dispatch Recovery Transport Whistle Schedule DeliveryPolicy Flow Settlement History Sdk; do lake env leanchecker "$m" || exit 1; done)
+(cd formal && lake build && for m in Publication Dispatch Recovery Transport Whistle Schedule DeliveryPolicy Flow Settlement History Sdk ClientParity; do lake env leanchecker "$m" || exit 1; done)
 ```
 
 [Node.js checks](sdks/node/README.md#development) include a clean npm
@@ -321,15 +324,16 @@ Run it on main with the version in `sdks/node/package.json`. Enable
 
 ### Go releases
 
-Each published Go module has its own GitHub Release. For the module split,
-publish the tags in this order so each dependency is available before its
+Each published Go module has its own GitHub Release. Publish changed
+modules in this order so each dependency is available before its
 consumers.
 
 | Module | GitHub tag | Contents |
 | --- | --- | --- |
 | [`github.com/anaregdesign/whistle/pb`](pb/go.mod) | `pb/v0.5.0` | Protobuf messages and Connect bindings |
-| [`github.com/anaregdesign/whistle/sdks/go`](sdks/go/go.mod) | `sdks/go/v0.5.0` | Go client and Push decoder |
-| [`github.com/anaregdesign/whistle/server`](server/go.mod) | `server/v0.5.0` | Server and its container image |
+| [`github.com/anaregdesign/whistle/sdks/go`](sdks/go/go.mod) | `sdks/go/v0.6.0` | Go client and Push decoder |
+| [`github.com/anaregdesign/whistle/sdks/go/direct`](sdks/go/direct/go.mod) | `sdks/go/direct/v0.6.0` | Trusted in-process broker, workers and RPC Handler |
+| [`github.com/anaregdesign/whistle/server`](server/go.mod) | `server/v0.6.0` | Server and its container image |
 
 The [release workflow](.github/workflows/release.yml) checks each tag
 against main and tests the tagged module in a fresh Go consumer. Only a
