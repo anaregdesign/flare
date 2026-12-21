@@ -18,6 +18,13 @@ run_cmd do
   let env ← getEnv
   let mods := #[`Publication, `Dispatch, `Recovery, `Transport, `Whistle, `Schedule, `DeliveryPolicy, `Flow, `Settlement, `History]
   let allowed := #[`propext, `Classical.choice, `Quot.sound]
+  -- Keep the observed Push retry contract in the checked inventory.
+  for required in #[`Whistle.Settlement.push_rechecked, `Whistle.Settlement.push_only_conflict_retries,
+      `Whistle.Settlement.push_cutoff, `Whistle.Settlement.push_unknown_stops,
+      `Whistle.Settlement.push_conflicts_preserve, `Whistle.Settlement.push_success_window,
+      `Whistle.Settlement.push_safe, `Whistle.Settlement.push_ninth_submission] do
+    unless (env.find? required).any (·.isTheorem) do
+      throwError "Missing settlement theorem {required}"
   let mut thms : Nat := 0
   for (name, info) in env.constants.toList do
     if let some index := env.getModuleIdxFor? name then

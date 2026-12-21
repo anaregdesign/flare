@@ -17,7 +17,8 @@ scripts/check-differential.sh
 [Verify.lean](../formal/Verify.lean) checks transitive dependencies of
 theorems in all ten modules, including private and generated declarations.
 Only Lean's standard `propext`, `Quot.sound` and `Classical.choice` are
-allowed. The declaration count includes generated helper proofs.
+allowed. The declaration count includes generated helper proofs. An explicit
+inventory also requires the eight Push settlement results in Settlement.
 
 | Module | Core results | Scope |
 | --- | --- | --- |
@@ -30,13 +31,14 @@ allowed. The declaration count includes generated helper proofs.
 | [DeliveryPolicy](../formal/DeliveryPolicy.lean) | `delay_bounds`, `retry_window`, `ttl_priority`, `extension_trace`, `stale_index`, `push_windows` | Arbitrary bounded policy, saved due time, exclusive TTL, receipt-bound extensions and distinct HTTP and settlement deadlines. |
 | [Flow](../formal/Flow.lean) | `trace_safe`, `one_release`, `expired_blocks`, `committed_control`, `stale_revision` | Serialized reservations across lanes, pause commands with bounded replay and exact active identities. |
 | [Settlement](../formal/Settlement.lean) | `trace`, `policy_agrees`, `expiry_before_retry`, `live_retry_waits`, `physical_ack_requires_evidence`, `within_poll_budget`, `no_blind_retry` | Arbitrary attempt budget. Closes match openings, message expiry wins before the retry due time and at closure, and physical progress requires evidence. Pull submissions respect the original budget. |
+| [Settlement, Push](../formal/Settlement.lean) | `push_rechecked`, `push_only_conflict_retries`, `push_cutoff`, `push_unknown_stops`, `push_conflicts_preserve`, `push_success_window`, `push_safe`, `push_ninth_submission` | Every submission retains the observed Push outcome. A finite sequence of confirmed conflicts permits another guarded decision while eligible. Cancellation and expiry prevent new submissions. Both possible durable outcomes of an uncertain Apply preserve the attempt invariant. |
 | [History](../formal/History.lean) | `visible_before_expiry`, `expiry_survives_rollback`, `collected_stays_missing`, `consecutive_revisions`, `complete_page`, `purge_cannot_end_continuation` | A guarded removal carries the first observation of history expiry across conflict retries. The scan through the pinned revision must be complete up to the lookahead before byte fitting. |
 
 ## Delivery and history conformance
 
 Use the [contract glossary](specification.md#glossary) for the clock domains,
 expiry boundaries and API names. The [differential check](../scripts/check-differential.sh)
-generates 3,428 distinct traces from [Lean](../formal/Differential.lean).
+generates 3,704 distinct traces from [Lean](../formal/Differential.lean).
 The [Go test](../server/internal/broker/differential_test.go) feeds those
 inputs to the production Broker with a guarded in-memory Store under the
 race detector. Missing, duplicate and mismatched cases fail CI. The runner
@@ -47,7 +49,27 @@ translates states and times to a common representation.
 | 3,360 combinations of TTL, age, extension, completion and attempt budget | Lease deadline, phase, retry due time, settled prefix and active count after restart and sweep. Includes lost replies to committed Ack and Nack. | `Settlement.retry_reaches_ack` reaches a retry and success. [Settlement tests](../server/internal/broker/lifecycle_test.go) race a matching saved Ack against the lease deadline and check payload guards. |
 | 12 continuation reads around history expiry ([#24](https://github.com/anaregdesign/whistle/issues/24), [#25](https://github.com/anaregdesign/whistle/issues/25)) | The pinned revision is 4. A purge before or between short scans must yield a stale continuation. Otherwise compare count, last revision and presence of another page. | [History tests](../server/internal/broker/history_expiry_test.go) cover a conflicting Apply, clock rollback, restart, competing sweep, another Subscription, saved decisions and a gap in live history. |
 | 8 virtual-time Pull traces ([#26](https://github.com/anaregdesign/whistle/issues/26)) | Read completion from 14,998 to 15,001 ms with or without one conflict. Compare submission count and delivery. | [Pull budget tests](../server/internal/broker/poll_budget_test.go) exercise caller cancellation, a slow Store and a lost reply after a timely submission. |
+| 276 virtual-time [Push traces](../server/internal/broker/push_differential_test.go) ([#30](https://github.com/anaregdesign/whistle/issues/30)) | Change the shared Subscription revision before each rejected Apply. Compare submission count and timing, caller result, history count, phase, reason, settled prefix and active count after restart. Check one dispatch and the original delivery identity, status and observation floor. | [Push tests](../server/internal/broker/push_settlement_test.go) interleave operator writes, race expiry against reads and backoff, and distinguish a delayed commit from a lost reply. |
 | 48 normal and redrive lane interleavings ([#27](https://github.com/anaregdesign/whistle/issues/27)) | Roll back after the redrive advances the shared reservation clock. Compare expiry, attempt count, settled prefix and active count with and without pause. | [Flow tests](../server/internal/broker/flow_test.go) check a clipped retry at equality and a live retry before its retry due time on the lifecycle clock. |
+
+For Push, `Settlement.pushTrace` starts after one HTTP observation. The
+matrix covers 0, 1, 7, 8, 9 and 16 confirmed conflicts, timely and late
+204, 503, no status and a lease clipped by message expiry. Further
+inputs exercise cancellation, owner replacement and the lease deadline.
+An uncertain Apply ends the loop even if the closing record is durable.
+The comparison reopens the Store before the independent expiry timer runs.
+It distinguishes a delivery failure that schedules another attempt from a
+retry of the same KV settlement.
+
+The Push settlement budget starts at reservation selection. The cutoff is
+the earliest of the original monotonic deadline and the bounds implied by
+service time at dispatch and response. `PushRead.limit` represents any
+tighter cutoff accumulated between these samples. The clock and guard
+values are inputs to the model. The rollback probes check ticks 29,999
+and 30,000 after a 29,000 ms pre-dispatch delay, and ticks 22,000 and
+22,001 after observing service time +9,999 at tick 2,000. The model
+abstracts sub-millisecond timing, HTTP encoding and separate sender errors
+accompanying a nonzero status. The Go tests use a simulated sender.
 
 The comparison models a recovered committed reply as one successful
 transition. Restart recreates the Broker against the same Store. The

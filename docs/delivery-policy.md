@@ -62,6 +62,15 @@ a guarded decision strictly before `Delivery.deadline`. Use the send start as a 
 time and carry that observation forward as a floor for the guarded close,
 even if the local clock regresses. A late response cannot confirm delivery. A timeout leaves the external effect uncertain.
 
+Measure the configured HTTP timeout with a monotonic clock from the start
+of dispatch, including request encoding. The request also ends at the
+earlier of `push_deadline` and exhaustion of the
+[Push settlement budget](specification.md#glossary). The sender may use
+the remaining lease after the request ends to record the observed Push
+outcome. A confirmed conflict permits a new [guarded settlement](specification.md#push)
+of that outcome within the same budget. Never send the request again to
+resolve a storage conflict.
+
 ## Pull extension
 
 `ExtendLease(receipt, deadline)` uses an absolute positive deadline. Check

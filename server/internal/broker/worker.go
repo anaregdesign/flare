@@ -57,7 +57,7 @@ func (b *Broker) Run(ctx context.Context) {
 					b.metrics.workerRetries.WithLabelValues(b.scopeLabels(scope)...).Inc()
 				}
 				// Never log a storage or transport error with embedded message material.
-				slog.Warn("retrying transport", "topic", scope.Topic, "group", scope.Group, "partition", scope.Partition, "delay", delay)
+				slog.Warn("retrying transport", "topic", scope.Topic, "group", scope.Group, "partition", scope.Partition, "delay", delay, "cause", workerErrorClass(err))
 				select {
 				case <-ctx.Done():
 					return
@@ -68,6 +68,23 @@ func (b *Broker) Run(ctx context.Context) {
 		})
 	}
 	workers.Wait()
+}
+
+func workerErrorClass(err error) string {
+	switch {
+	case errors.Is(err, storage.ErrUnknown):
+		return "unknown"
+	case errors.Is(err, storage.ErrConflict):
+		return "conflict"
+	case errors.Is(err, storage.ErrFull):
+		return "capacity"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(err, errInvariant):
+		return "invariant"
+	default:
+		return "other"
+	}
 }
 
 func (b *Broker) process(ctx context.Context, s storage.Scope, owner string) error {
@@ -96,6 +113,10 @@ func (b *Broker) process(ctx context.Context, s storage.Scope, owner string) err
 			}
 			if claim != nil {
 				result, err := b.send(ctx, r, claim)
+				if errors.Is(err, ErrStale) {
+					slog.Warn("stale Push attempt", "group", s.Group, "partition", s.Partition,
+						"attempt", claim.delivery.Attempt, "conflicts", claim.pushLease.conflicts)
+				}
 				if err != nil && !errors.Is(err, ErrStale) {
 					return err
 				}
@@ -142,27 +163,48 @@ func (b *Broker) process(ctx context.Context, s storage.Scope, owner string) err
 }
 
 func (b *Broker) send(ctx context.Context, r route, res *reservation) (*pb.HistoryRecord, error) {
-	start := max(b.now(), res.reserved)
-	if start >= res.delivery.Deadline {
+	l := res.pushLease
+	dispatchAt := time.Now()
+	start := max(b.now(), l.floor)
+	if !l.live(dispatchAt, start) {
 		return nil, ErrStale
 	}
 	budget := min(r.pushTimeout.Milliseconds(), res.delivery.Deadline-start)
+	sendBy := dispatchAt.Add(time.Duration(budget) * time.Millisecond)
 	res.delivery.PushDeadline = start + budget
 	body, err := (protojson.MarshalOptions{EmitDefaultValues: true}).Marshal(res.delivery)
 	if err != nil || len(body) > 512<<10 {
 		return nil, errInvariant
 	}
-	remaining := res.delivery.PushDeadline - max(start, b.now())
-	if remaining <= 0 {
+	encodedAt := time.Now()
+	now := max(start, b.now())
+	remaining := res.delivery.PushDeadline - now
+	if remaining <= 0 || !l.live(encodedAt, now) {
 		return nil, ErrStale
 	}
-	sendCtx, cancel := context.WithTimeout(ctx, time.Duration(remaining)*time.Millisecond)
+	// Neither request encoding nor a clock rollback can add time to the
+	// original request timeout or the remaining reservation.
+	if end := encodedAt.Add(time.Duration(remaining) * time.Millisecond); end.Before(sendBy) {
+		sendBy = end
+	}
+	if l.until.Before(sendBy) {
+		sendBy = l.until
+	}
+	sendCtx, cancel := context.WithDeadline(ctx, sendBy)
+	if err := sendCtx.Err(); err != nil {
+		cancel()
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, ErrStale
+	}
 	started := time.Now()
 	status, sendErr := r.push.Send(sendCtx, body)
-	observed := max(start, b.now())
-	late := observed >= res.delivery.PushDeadline || sendCtx.Err() != nil
+	observedAt := time.Now()
+	observed := max(now, b.now())
+	late := observed >= res.delivery.PushDeadline || !time.Now().Before(sendBy) || sendCtx.Err() != nil
 	cancel()
-	o := outcome{receipt: res.receipt, nonce: res.nonce, status: uint32(status), observed: observed}
+	o := outcome{receipt: res.receipt, nonce: res.nonce, status: uint32(status), observed: observed, pushLease: l}
 	if late || status == 0 || sendErr != nil && status >= 200 && status < 300 {
 		o.reason = pb.Reason_REASON_TRANSPORT_UNKNOWN
 	} else if status < 200 || status >= 300 {
@@ -173,6 +215,9 @@ func (b *Broker) send(ctx context.Context, r route, res *reservation) (*pb.Histo
 	}
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
+	}
+	if !l.live(observedAt, observed) {
+		return nil, ErrStale
 	}
 	return b.settle(ctx, r, o)
 }

@@ -27,6 +27,9 @@ retain the spellings in the [schema](../pb/proto/whistle/v1/whistle.proto).
 | W10 | continuation token | Authenticated position after the last returned key. A history token also carries the pinned revision. | `History.page` input `cursor`, `page.After`, `page_token` |
 | W11 | settled prefix | Contiguous physical offsets below `settled_next` for a Subscription, lane and partition. Authorizes native ACK. | `Settlement.watermark`, `cursor.Next` |
 | W12 | native ACK | Hitch cleanup of the settled range with the current transport token. The Pull consumer submits a Whistle `Ack` using its Receipt. | `Transport.retire`, `Broker.process` |
+| W13 | observed Push outcome | HTTP status, reason and observation time from one dispatch of one delivery. A transport error can leave the external effect unknown. | `Settlement.pushTrace`, `outcome`, `Broker.send` |
+| W14 | confirmed conflict | A changed revision invalidated a read or guard. No settlement write from this transaction could have committed. An uncertain Apply is excluded. | `Settlement.pushTrace`, `storage.ErrConflict` |
+| W15 | Push settlement budget | Monotonic time remaining to start a guarded settlement. Starts when the worker selects the reservation and includes confirmation and dispatch. A later clock observation can shorten it. Clock rollback cannot extend it. | `Settlement.PushObservation.cutoff`, `pushLease.live`, `Broker.updateSettlement` |
 
 ## 1. Service boundary
 
@@ -68,7 +71,7 @@ Pin the deployment history. A restore or topology migration requires a
 coordinated stop, a new history namespace for new IDs, fencing of old
 receipts and reconciliation of outstanding obligations and external effects.
 
-[Hitch policy limits](https://github.com/anaregdesign/hitch/blob/v0.18.0/store/internal/messaging/policy.go)
+[Hitch policy limits](https://github.com/anaregdesign/hitch/blob/v0.19.0/store/internal/messaging/policy.go)
 apply to the whole cluster. Count other workloads, original Topics and
 private Topics together against 64 Topics. A Topic supports at most 128
 bootstrap Groups and 256 partitions. Each partition has at most 1,572,864
@@ -308,8 +311,26 @@ POST Delivery to a fixed HTTPS URL with an endpoint-specific bearer or
 Google ID token for its configured audience. Do not follow redirects.
 Only literal loopback development endpoints may use HTTP. Bound each
 request to the remaining lease and a configured 1–20 seconds, default 10.
-A 2xx observed before push_deadline permits settlement only while the lease is valid. No receiver
-response can bypass the KV decision. Never put Whistle receipts in the body.
+A 2xx observed before `push_deadline` permits settlement only while the
+lease is valid. No receiver response can bypass the KV decision. Never
+put Whistle receipts in the body.
+
+Only after a [confirmed conflict](#glossary) may the worker retry the guarded
+KV settlement of the **same observed Push outcome**. Keep the original
+delivery, owner nonce, HTTP status, reason and observation time. Never
+repeat the HTTP request as part of settlement. Recheck the active attempt,
+owner, head, flow and lease deadline on each try. The retry consumes no
+additional delivery attempt. Only a committed decision can release capacity
+or advance the settled prefix.
+
+Stop starting settlement writes on cancellation, at the lease deadline or
+when the Push settlement budget runs out. Include reads and backoff in
+that budget. Let an Apply already in flight resolve under its original
+caller context. An uncertain Apply must be reconciled and never authorizes
+a blind retry. If the worker loses the result, an active attempt still
+follows the normal expiry policy. A later attempt may repeat an external
+effect. See [Push timing](delivery-policy.md#push-deadline) and
+[#30](https://github.com/anaregdesign/whistle/issues/30).
 
 ## 5. Durable history and physical ACK
 
@@ -356,7 +377,7 @@ or in a redrive cycle. Treating all retired offsets as successes would be wrong.
 | Redrive committed before relay | The protected publication obligation and queued row survive. Recover by operation ID. |
 | GC races with an old worker | Require observed state and prefix. Reject stale writes. A removed row never reopens from an old transport replay. |
 
-Hitch's [native quarantine](https://github.com/anaregdesign/hitch/blob/v0.18.0/docs/design/subscriptions.md)
+Hitch's [native quarantine](https://github.com/anaregdesign/hitch/blob/v0.19.0/docs/design/subscriptions.md)
 holds a single failure per Group partition. A second poison event can block
 the head. AckWithEffects requires anchor-shard locality and forbids a new
 Publication. Whistle uses multiple durable DLQ records, guarded ordinary Apply
