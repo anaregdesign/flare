@@ -63,6 +63,24 @@ else
     chmod 755 "$work/whistle"
     runner+=(--volume "$WHISTLE_FIXTURE_DIR/whistle:/whistle:ro")
 fi
+if [[ ${WHISTLE_TEST_NODE:-} == 1 ]]; then
+    if [[ -n ${WHISTLE_TEST_IMAGE:-} || -n ${WHISTLE_BENCH_N:-} ]]; then
+        echo 'Run the Node.js fixture separately from image checks and benchmarks.' >&2
+        exit 1
+    fi
+    # Share the Go fixture's loopback listener without publishing any ports.
+    test_name=TestNode
+    export WHISTLE_TEST_IMAGE=node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e
+    compose+=(--file deploy/compose/image.yaml)
+    runner+=(--user node -e WHISTLE_TEST_NODE=1)
+    if [[ ! -f sdks/node/dist/index.js || ! -d sdks/node/node_modules ]]; then
+        echo 'Run npm ci and npm run build in sdks/node first.' >&2
+        exit 1
+    fi
+    for path in package.json dist node_modules test/hitch.mjs; do
+        runner+=(--volume "$PWD/sdks/node/$path:/sdks/node/$path:ro")
+    done
+fi
 go test -mod=readonly -c -o "$work/integration.test" ./server/integration
 chmod 755 "$work/integration.test"
 

@@ -1,0 +1,50 @@
+{
+  "name": "anaregdesign-whistle-sdk",
+  "version": "0.1.0",
+  "description": "Node.js and TypeScript client for Whistle Pub/Sub",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/anaregdesign/whistle.git",
+    "directory": "sdks/node"
+  },
+  "license": "UNLICENSED",
+  "homepage": "https://github.com/anaregdesign/whistle/tree/main/sdks/node",
+  "bugs": "https://github.com/anaregdesign/whistle/issues",
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
+  },
+  "scripts": {
+    "generate": "cd ../../pb && buf generate --template ../sdks/node/buf.gen.yaml",
+    "build": "tsc",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "test:lean": "node --test test/lean.mjs",
+    "test:package": "bash test/package.sh",
+    "prepack": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && npm run build"
+  },
+  "dependencies": {
+    "@bufbuild/protobuf": "2.17.0",
+    "@connectrpc/connect": "2.4.1",
+    "@connectrpc/connect-node": "2.4.1"
+  },
+  "devDependencies": {
+    "@bufbuild/protoc-gen-es": "2.17.0",
+    "@types/node": "^22.20.8",
+    "typescript": "6.0.3"
+  }
+}

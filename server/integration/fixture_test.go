@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anaregdesign/whistle/sdk"
+	"github.com/anaregdesign/whistle/sdks/go"
 )
 
 const address = "http://127.0.0.1:8080"

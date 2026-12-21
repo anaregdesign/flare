@@ -53,8 +53,8 @@ jobs:
           GOPROXY=direct go mod download -json "$module@$GITHUB_REF_NAME" |
             jq -e --arg commit "$GITHUB_SHA" --arg ref "$GITHUB_REF" \
               '.Origin.Hash == $commit and .Origin.Ref == $ref' >/dev/null
-          go get "$module/sdk@$GITHUB_REF_NAME"
-          go build "$module/sdk"
+          go get "$module/sdks/go@$GITHUB_REF_NAME"
+          go build "$module/sdks/go"
           test "$(go list -m -f '{{.Version}}' "$module")" = "$GITHUB_REF_NAME"
           GOBIN="$consumer/bin" go install "$module/server/cmd/whistle@$GITHUB_REF_NAME"
           if output=$(bin/whistle unexpected 2>&1) || [[ "$output" != *'whistle accepts no command-line arguments'* ]]; then
@@ -147,7 +147,7 @@ jobs:
           {
             printf 'Whistle %s provides Hitch-backed Pub/Sub with Pull and Push subscriptions.\n\n' "$GITHUB_REF_NAME"
             printf '```sh\n'
-            printf 'go get github.com/%s/sdk@%s\n' "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME"
+            printf 'go get github.com/%s/sdks/go@%s\n' "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME"
             printf 'go install github.com/%s/server/cmd/whistle@%s\n' "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME"
             printf 'docker pull %s\n```\n\n' "$IMAGE"
             printf 'Linux amd64 and arm64 image index\n\n    %s\n\n' "$PINNED"

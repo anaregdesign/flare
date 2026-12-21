@@ -4,7 +4,6 @@ ENV GOTOOLCHAIN=local GOWORK=off CGO_ENABLED=0
 COPY go.mod go.sum ./
 RUN go mod download && go mod verify
 COPY pb/ ./pb/
-COPY sdk/ ./sdk/
 COPY server/ ./server/
 
 ARG TARGETOS

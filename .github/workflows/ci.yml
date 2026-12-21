@@ -90,13 +90,24 @@ jobs:
             exit 1
           fi
           lake build
-          for module in Publication Dispatch Recovery Transport Whistle Schedule DeliveryPolicy Flow Settlement History; do
+          for module in Publication Dispatch Recovery Transport Whistle Schedule DeliveryPolicy Flow Settlement History Sdk; do
             lake env leanchecker "$module"
           done
           lake env lean -DwarningAsError=true Verify.lean
 
       - name: Compare Lean traces with the Go Broker
         run: ../scripts/check-differential.sh
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22'
+
+      - name: Compare Node.js Pull and Push behavior with Lean
+        working-directory: sdks/node
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+          npm run test:lean
 
   hitch:
     name: Verify the Whistle image with three Hitch Stores

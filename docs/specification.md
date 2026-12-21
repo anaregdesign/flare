@@ -1,7 +1,7 @@
 # Whistle external specification
 
 This contract covers the [Protobuf API](../pb/proto/whistle/v1/whistle.proto),
-[Go SDK](../sdk), [Server](../server) and [deployment](configuration.md).
+[Go SDK](../sdks/go), [Node.js SDK](../sdks/node), [Server](../server) and [deployment](configuration.md).
 
 The [v0.3 delivery decisions](delivery-plan.md) and the linked scheduling,
 flow and delivery policy specifications are part of this contract.
@@ -87,7 +87,7 @@ Subscriptions. Never expose private transport grants to callers.
 
 ## 2. Identities and data
 
-Use the following logical fields for Protobuf/Connect and the Go SDK.
+Use the following logical fields for Protobuf/Connect and both SDKs.
 Push uses the Protobuf JSON representation of Delivery, with base64 bytes,
 lowerCamelCase names and decimal strings for 64-bit integers.
 
@@ -142,7 +142,29 @@ fits. Do not split a single record.
   fixed SI seconds, independent of calendar time. Offset and cycle counters
   are unsigned 64-bit. Fail closed on overflow. Default-policy Lean examples use seconds.
   The scheduling, retry, flow, settlement and history projections use milliseconds.
-  All use unbounded natural counters.
+  All use unbounded natural counters. The SDK model uses signed millisecond
+  timestamps so it can also check malformed negative values.
+
+### Node.js SDK
+
+The [Node.js API](../sdks/node/README.md) implements all 16
+`whistle.v1` RPCs and decodes HTTP Push bodies
+([Issue #31](https://github.com/anaregdesign/whistle/issues/31)).
+It adds no broker state or wire fields.
+
+- **NODE-1**. Each method accepts a plain request object using lowerCamelCase
+  field names. Preserve bytes and 64-bit integers exactly. Reject unknown
+  properties such as `not_before` before publishing. Send one role credential
+  per call. No redirects or automatic retries.
+- **NODE-2**. A Pull reply is empty or carries both a Delivery and a Receipt.
+  Both must match the requested Subscription, lane and partition. The Receipt
+  must match the Consumer, publication, cycle and delivery ID and carry a
+  32-byte ACK token. Reject a nonzero Push deadline.
+- **NODE-3**. In both modes require `0 ≤ notBefore < deadline` and cap
+  `deadline` at a nonzero `expiresAt`. Push additionally requires
+  `notBefore < pushDeadline ≤ deadline`. Equality with the lease deadline
+  is valid. The receiver authenticates the HTTP request and checks its route.
+  The SDK checks structural bounds without consulting a local clock.
 
 ## 3. Publish and deduplication
 
