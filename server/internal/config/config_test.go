@@ -4,12 +4,15 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
+	"maps"
 	"math/big"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -54,21 +57,34 @@ func identity(t *testing.T, names ...string) (string, string) {
 		write(t, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: private}))
 }
 
-func TestLoad(t *testing.T) {
+type serverSettings map[string]string
+
+func (s serverSettings) lookup(name string) (string, bool) {
+	v, ok := s[name]
+	return v, ok
+}
+
+func serverFixture(t *testing.T) serverSettings {
+	t.Helper()
 	cert, key := identity(t, "hitch://coordinator/whistle-fixture")
-	topics := "[{}]"
-	env := map[string]string{
-		"WHISTLE_METRICS_TOKEN_FILE": "",
-		"WHISTLE_HITCH_SEEDS":        "1=https://one:8443,2=https://two:8443,3=https://three:8443",
-		"WHISTLE_HITCH_CA_FILE":      cert, "WHISTLE_HITCH_CERT_FILE": cert, "WHISTLE_HITCH_KEY_FILE": key,
-		"WHISTLE_HITCH_POLICY_FILE": write(t, []byte("[]")), "WHISTLE_TOPICS": topics,
-		"WHISTLE_HITCH_KEYSPACE": "", "WHISTLE_LISTEN_ADDR": "",
-		"WHISTLE_TLS_CERT_FILE": "", "WHISTLE_TLS_KEY_FILE": "",
+	return serverSettings{
+		"WHISTLE_HITCH_SEEDS":       "1=https://one:8443,2=https://two:8443,3=https://three:8443",
+		"WHISTLE_HITCH_CA_FILE":     cert,
+		"WHISTLE_HITCH_CERT_FILE":   cert,
+		"WHISTLE_HITCH_KEY_FILE":    key,
+		"WHISTLE_HITCH_POLICY_FILE": write(t, []byte("[]")),
+		"WHISTLE_TOPICS":            "[{}]",
 	}
-	for name, value := range env {
-		t.Setenv(name, value)
-	}
-	c, err := Load()
+}
+
+func TestLoad(t *testing.T) {
+	values := serverFixture(t)
+	// The host lookup is the only source, even when the process environment
+	// disagrees or sibling products use a different Hitch mode.
+	t.Setenv("WHISTLE_HITCH_MODE", "gateway")
+	values["FLASHLIGHT_HITCH_ENDPOINT"] = "https://gateway:8443"
+	values["SEARCHLIGHT_HITCH_MODE"] = "gateway"
+	c, err := Load(values.lookup)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,41 +93,84 @@ func TestLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	if c.MetricsTokenFile != "" || c.Address != "127.0.0.1:8080" || c.Keyspace != "whistle" || c.Topics != topics || len(c.Policy) == 0 {
+	if c.MetricsTokenFile != "" || c.TLS != nil || c.Address != "127.0.0.1:8080" || c.Keyspace != "whistle" || c.Topics != values["WHISTLE_TOPICS"] || string(c.Policy) != "[]" {
 		t.Fatal("unexpected defaults or routes")
 	}
 	if got, err := c.ReadCredential(write(t, []byte("secret"))); err != nil || string(got) != "secret" {
 		t.Fatal("credential lookup")
 	}
-	for name, value := range map[string]string{
-		"WHISTLE_HITCH_SEEDS": "", "WHISTLE_HITCH_CA_FILE": key, "WHISTLE_HITCH_KEY_FILE": cert,
-		"WHISTLE_HITCH_POLICY_FILE": "", "WHISTLE_HITCH_KEYSPACE": "invalid name",
-		"WHISTLE_LISTEN_ADDR": "0.0.0.0:8080", "WHISTLE_TLS_CERT_FILE": cert, "WHISTLE_TLS_KEY_FILE": key,
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Setenv(name, value)
-			if _, err := Load(); err == nil {
-				t.Fatal("invalid setting was accepted")
-			}
-		})
-	}
-	t.Setenv("WHISTLE_LISTEN_ADDR", ":8080")
-	t.Setenv("WHISTLE_TLS_CERT_FILE", cert)
-	t.Setenv("WHISTLE_TLS_KEY_FILE", key)
-	if _, err := Load(); err != nil {
+	values["WHISTLE_LISTEN_ADDR"] = ":8080"
+	values["WHISTLE_TLS_CERT_FILE"] = values["WHISTLE_HITCH_CERT_FILE"]
+	values["WHISTLE_TLS_KEY_FILE"] = values["WHISTLE_HITCH_KEY_FILE"]
+	values["WHISTLE_HITCH_MODE"] = "direct"
+	values["WHISTLE_HITCH_KEYSPACE"] = "jobs"
+	values["WHISTLE_METRICS_TOKEN_FILE"] = "/run/whistle/metrics"
+	c, err = Load(values.lookup)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if c.TLS == nil || c.TLS.MinVersion != tls.VersionTLS12 || len(c.TLS.Certificates) != 1 ||
+		c.Address != ":8080" || c.Keyspace != "jobs" || c.MetricsTokenFile != "/run/whistle/metrics" {
+		t.Fatal("missing TLS, listener, Keyspace or metrics settings")
 	}
 }
 
-func TestSeeds(t *testing.T) {
-	for _, raw := range []string{
-		"", "1=https://a,2=https://b", "1=https://a,2=https://b,2=https://c",
-		"1=https://a,2=https://A:443,3=https://c", "1=http://a,2=https://b,3=https://c",
-		"0=https://a,2=https://b,3=https://c", "1=https://a:65536,2=https://b,3=https://c",
-		"1=https://name@a,2=https://b,3=https://c", "1=https://a?q=x,2=https://b,3=https://c",
-	} {
-		if _, err := seedStores(raw); err == nil {
-			t.Errorf("accepted %q", raw)
+func TestLoadRejectsMissingAndEmpty(t *testing.T) {
+	fixture := serverFixture(t)
+	// Complete minimal settings are required, including both mounted
+	// credentials. A missing setting must be reported before opening files.
+	for name := range fixture {
+		values := maps.Clone(fixture)
+		values["WHISTLE_HITCH_CERT_FILE"] = "/unavailable"
+		delete(values, name)
+		if _, err := Load(values.lookup); err == nil || !strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), "required") {
+			t.Errorf("%s absent, got %v", name, err)
 		}
+	}
+	for _, setting := range catalog {
+		for _, raw := range []string{"", " \t"} {
+			values := maps.Clone(fixture)
+			values[setting.name] = raw
+			if _, err := Load(values.lookup); err == nil || !strings.Contains(err.Error(), setting.name) {
+				t.Errorf("empty %s, got %v", setting.name, err)
+			}
+		}
+	}
+}
+
+func TestLoadRejectsInvalid(t *testing.T) {
+	fixture := serverFixture(t)
+	for name, values := range map[string][]string{
+		"WHISTLE_HITCH_SEEDS":       {"1=https://a,2=https://b:443,3=https://c:443", "1=https://a:8443,2=https://b:8443,3=https://c:8443?q=x"},
+		"WHISTLE_HITCH_CA_FILE":     {fixture["WHISTLE_HITCH_KEY_FILE"]},
+		"WHISTLE_HITCH_KEY_FILE":    {fixture["WHISTLE_HITCH_CERT_FILE"], "/sensitive-path"},
+		"WHISTLE_HITCH_POLICY_FILE": {write(t, make([]byte, 1<<20+1)), "/sensitive-path"},
+		"WHISTLE_HITCH_MODE":        {"gateway", "unknown"},
+		"WHISTLE_HITCH_ENDPOINT":    {"https://gateway:8443"},
+		"WHISTLE_HITCH_KEYSPACE":    {"invalid name"},
+		"WHISTLE_TOPICS":            {"null", "[]", "{}", "[{}] sensitive-path"},
+		"WHISTLE_LISTEN_ADDR":       {"0.0.0.0:8080", "localhost:8080", "127.0.0.1:abc", "127.0.0.1:0", "127.0.0.1:65536"},
+		"WHISTLE_TLS_CERT_FILE":     {fixture["WHISTLE_HITCH_CERT_FILE"]},
+		"WHISTLE_TLS_KEY_FILE":      {fixture["WHISTLE_HITCH_KEY_FILE"]},
+	} {
+		for _, value := range values {
+			t.Run(name, func(t *testing.T) {
+				input := maps.Clone(fixture)
+				input[name] = value
+				if _, err := Load(input.lookup); err == nil || strings.Contains(err.Error(), "sensitive-path") {
+					t.Errorf("expected a redacted error, got %v", err)
+				}
+			})
+		}
+	}
+}
+
+func TestServerCertificateBeforeRuntime(t *testing.T) {
+	fixture := serverFixture(t)
+	fixture["WHISTLE_TLS_CERT_FILE"] = fixture["WHISTLE_HITCH_CERT_FILE"]
+	fixture["WHISTLE_TLS_KEY_FILE"] = "/sensitive-path"
+	_, err := Load(fixture.lookup)
+	if err == nil || !strings.Contains(err.Error(), "WHISTLE_TLS_KEY_FILE") || strings.Contains(err.Error(), "sensitive-path") {
+		t.Fatalf("expected a redacted Server certificate error, got %v", err)
 	}
 }

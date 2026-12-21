@@ -209,6 +209,7 @@ jobs:
           {
             printf 'Whistle %s Go module.\n\n```sh\n%s\n```\n\n' "${TAG%/*}" "$INSTALL"
             if [[ "$TAG" == server/* ]]; then
+              printf '[Server settings and upgrade instructions](%s/docs/configuration.md) · [Environment contract](%s/docs/environment.md)\n\n' "$docs" "$docs"
               printf 'Linux amd64 and arm64\n\n```sh\ndocker pull %s\ndocker pull %s\n```\n\n' "$IMAGE" "$PINNED"
             fi
             printf '[Setup](%s/README.md) · [Specification](%s/docs/specification.md) · [Verification](%s/docs/verification.md)\n' "$docs" "$docs" "$docs"

@@ -1,7 +1,7 @@
 # Whistle external specification
 
 This contract covers the [Protobuf API](../pb/proto/whistle/v1/whistle.proto),
-[Go SDK](../sdks/go/contract.md), [Node.js SDK](../sdks/node), [Server](../server) and [deployment](configuration.md).
+[Go SDK](../sdks/go/contract.md), [Node.js SDK](../sdks/node), [Server](../server), [environment contract](environment.md) and [deployment](configuration.md).
 
 The [v0.3 delivery decisions](delivery-plan.md) and the linked scheduling,
 flow and delivery policy specifications are part of this contract.
@@ -34,9 +34,15 @@ retain the spellings in the [schema](../pb/proto/whistle/v1/whistle.proto).
 ## 1. Service boundary
 
 Whistle is a general-purpose asynchronous Pub/Sub service alongside Flashlight.
-Both use the public Hitch Direct SDK over mTLS. Whistle needs a dedicated
+Whistle uses the public Hitch Direct SDK over mTLS. Whistle needs a dedicated
 Keyspace, coordinator identity and no CDC. No Flashlight, SMTP, application
 database or cloud provider participates in a Whistle transaction.
+
+At startup, the Server applies [CFG-01 through CFG-07](environment.md)
+to its [declared settings](configuration.md#environment). Whistle supports
+Hitch Direct only. The Server resolves mounted files and supplies an explicit
+`direct.Config` to the Go SDK. The SDK validates routes and grants independently
+of the host's environment.
 
     Publisher → Whistle.Publish → Hitch atomic Apply → durable obligation
                                                        ↓ relay

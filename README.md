@@ -87,13 +87,15 @@ If another dependency still requires the root module, follow the
 ### Server
 
 ```sh
-go install github.com/anaregdesign/whistle/server/cmd/whistle@v0.6.0
-docker pull ghcr.io/anaregdesign/whistle:v0.6.0
+go install github.com/anaregdesign/whistle/server/cmd/whistle@v0.7.0
+docker pull ghcr.io/anaregdesign/whistle:v0.7.0
 ```
 
 Follow the [Hitch bootstrap guide](docs/configuration.md#hitch-bootstrap)
-to set up the Stores. v0.6.0 retains the v0.3.0 wire schema and route
-manifest. For a first installation, use a fresh dedicated Keyspace.
+to set up the Stores. Before upgrading, [check the environment](docs/configuration.md#environment).
+Server v0.7.0 requires explicit Store ports and rejects empty settings and
+Gateway configuration. It retains the v0.3.0 wire schema and route manifest.
+For a first installation, use a fresh dedicated Keyspace.
 Drain and fence any pre-v0.3 installation first. Review the
 [cutover instructions](docs/delivery-plan.md#storage-and-rollout) before
 moving traffic. Upgrade subscribers with the Server. Push requires
@@ -333,7 +335,7 @@ consumers.
 | [`github.com/anaregdesign/whistle/pb`](pb/go.mod) | `pb/v0.5.0` | Protobuf messages and Connect bindings |
 | [`github.com/anaregdesign/whistle/sdks/go`](sdks/go/go.mod) | `sdks/go/v0.6.0` | Go client and Push decoder |
 | [`github.com/anaregdesign/whistle/sdks/go/direct`](sdks/go/direct/go.mod) | `sdks/go/direct/v0.6.0` | Trusted in-process broker, workers and RPC Handler |
-| [`github.com/anaregdesign/whistle/server`](server/go.mod) | `server/v0.6.0` | Server and its container image |
+| [`github.com/anaregdesign/whistle/server`](server/go.mod) | `server/v0.7.0` | Server and its container image |
 
 The [release workflow](.github/workflows/release.yml) checks each tag
 against main and tests the tagged module in a fresh Go consumer. Only a

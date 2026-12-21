@@ -97,6 +97,9 @@ jobs:
           lake env lean -DwarningAsError=true Verify.lean
           ../scripts/check-client-parity.sh server/integration
 
+      - name: Check environment reference and compare Go with Lean
+        run: ../scripts/check-environment.sh
+
       - name: Compare Lean traces with the Go Broker
         run: ../scripts/check-differential.sh
 
