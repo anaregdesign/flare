@@ -9,6 +9,7 @@ import DeliveryPolicy
 import Flow
 import Settlement
 import History
+import Sdk
 
 open Lean
 
@@ -16,7 +17,7 @@ open Lean
 -- dependency outside Lean's three standard logical assumptions.
 run_cmd do
   let env ← getEnv
-  let mods := #[`Publication, `Dispatch, `Recovery, `Transport, `Whistle, `Schedule, `DeliveryPolicy, `Flow, `Settlement, `History]
+  let mods := #[`Publication, `Dispatch, `Recovery, `Transport, `Whistle, `Schedule, `DeliveryPolicy, `Flow, `Settlement, `History, `Sdk]
   let allowed := #[`propext, `Classical.choice, `Quot.sound]
   -- Keep the observed Push retry contract in the checked inventory.
   for required in #[`Whistle.Settlement.push_rechecked, `Whistle.Settlement.push_only_conflict_retries,

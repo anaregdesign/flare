@@ -1,12 +1,12 @@
 # Verification of the Whistle design
 
-The [contract](specification.md) is modeled by ten Lean 4.36.0 modules.
+The [contract](specification.md) is modeled by eleven Lean 4.36.0 modules.
 Run from the repository root with the pinned Lean toolchain.
 
 ```sh
 cd formal
 lake build
-for module in Publication Dispatch Recovery Transport Whistle Schedule DeliveryPolicy Flow Settlement History; do
+for module in Publication Dispatch Recovery Transport Whistle Schedule DeliveryPolicy Flow Settlement History Sdk; do
   lake env leanchecker "$module" || exit 1
 done
 lake env lean -DwarningAsError=true Verify.lean
@@ -15,7 +15,7 @@ scripts/check-differential.sh
 ```
 
 [Verify.lean](../formal/Verify.lean) checks transitive dependencies of
-theorems in all ten modules, including private and generated declarations.
+theorems in all eleven modules, including private and generated declarations.
 Only Lean's standard `propext`, `Quot.sound` and `Classical.choice` are
 allowed. The declaration count includes generated helper proofs. An explicit
 inventory also requires the eight Push settlement results in Settlement.
@@ -33,6 +33,27 @@ inventory also requires the eight Push settlement results in Settlement.
 | [Settlement](../formal/Settlement.lean) | `trace`, `policy_agrees`, `expiry_before_retry`, `live_retry_waits`, `physical_ack_requires_evidence`, `within_poll_budget`, `no_blind_retry` | Arbitrary attempt budget. Closes match openings, message expiry wins before the retry due time and at closure, and physical progress requires evidence. Pull submissions respect the original budget. |
 | [Settlement, Push](../formal/Settlement.lean) | `push_rechecked`, `push_only_conflict_retries`, `push_cutoff`, `push_unknown_stops`, `push_conflicts_preserve`, `push_success_window`, `push_safe`, `push_ninth_submission` | Every submission retains the observed Push outcome. A finite sequence of confirmed conflicts permits another guarded decision while eligible. Cancellation and expiry prevent new submissions. Both possible durable outcomes of an uncertain Apply preserve the attempt invariant. |
 | [History](../formal/History.lean) | `visible_before_expiry`, `expiry_survives_rollback`, `collected_stays_missing`, `consecutive_revisions`, `complete_page`, `purge_cannot_end_continuation` | A guarded removal carries the first observation of history expiry across conflict retries. The scan through the pinned revision must be complete up to the lookahead before byte fitting. |
+| [Sdk](../formal/Sdk.lean) | `pull_iff`, `unique_binding`, `push_iff`, `disjoint`, `policy_push` | NODE-2 and NODE-3. A nonempty Pull reply binds a receipt to one route, consumer and attempt identity. Pull and Push deadline windows are disjoint. A bounded lease with dispatch at or after reservation, release by reservation and a positive timeout yields a valid Push window. |
+
+## Node.js SDK
+
+- **NODE-1**. The [client tests](../sdks/node/test/client.test.mjs) check all
+  RPC paths, field preservation, invalid JS inputs, errors, redirects and
+  cancellation. The [package test](../sdks/node/test/package.sh) installs a
+  tarball and compiles a fresh TypeScript consumer. [TestNode](../server/integration/node_test.go)
+  runs the [16 RPCs](../sdks/node/test/hitch.mjs) against Whistle with three
+  Hitch Stores. It uses a single attempt per cycle to check DLQ and redrive.
+- **NODE-2 and NODE-3**. After `lake build`, the [comparison](../sdks/node/test/lean.mjs)
+  runs [SdkVectors](../formal/SdkVectors.lean) to exercise 93 binary Pull replies
+  and 73 JSON Push bodies. These include the same 72 combinations of release,
+  expiry, lease and HTTP deadline in each mode. The runner supplies legal
+  payloads and origin IDs. [Push tests](../sdks/node/test/push.test.mjs) check
+  those fields and malformed encodings separately. Reproduce with the
+  [SDK checks](../sdks/node/README.md#development).
+- The Lean projection uses signed integer times and natural counters.
+  It assumes well-formed wire values and compares public identity and token
+  length. Token authenticity, current lease validity, TLS, Protobuf codecs
+  and the TypeScript implementation are outside the proofs.
 
 ## Delivery and history conformance
 

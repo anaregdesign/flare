@@ -15,7 +15,7 @@ import (
 
 	"cloud.google.com/go/auth"
 	"cloud.google.com/go/auth/credentials"
-	"github.com/anaregdesign/whistle/sdk"
+	"github.com/anaregdesign/whistle/sdks/go"
 )
 
 type dispatcher struct {

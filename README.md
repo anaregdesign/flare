@@ -51,18 +51,32 @@ discard, scheduling, TTL, pause, resume and lease extension. It removes the temp
 See the [configuration guide](docs/configuration.md) for setup with your
 own cluster, TLS, roles and Push endpoints.
 
-## Install v0.3.1
+## Install
+
+Choose the [Go SDK](sdks/go/README.md) or the [Node.js SDK](sdks/node/README.md).
+Both support all 16 RPCs and HTTP Push decoding.
+
+| Client | Install |
+| --- | --- |
+| Go | `go get github.com/anaregdesign/whistle/sdks/go@v0.4.0` |
+| Node.js 22+ or Bun 1.3.14 with TypeScript declarations | `npm install anaregdesign-whistle-sdk@0.1.0` |
+
+To test a checkout before publication, [install a local npm tarball](sdks/node/README.md#install-from-a-checkout).
+
+The Go SDK moved from `/sdk` to `/sdks/go` in v0.4.0. Update your import
+paths and run `go mod tidy`. Existing `sdk.NewClient` calls stay the same.
+
+### Server
 
 ```sh
-go get github.com/anaregdesign/whistle/sdk@v0.3.1
-go install github.com/anaregdesign/whistle/server/cmd/whistle@v0.3.1
-docker pull ghcr.io/anaregdesign/whistle:v0.3.1
+go install github.com/anaregdesign/whistle/server/cmd/whistle@v0.4.0
+docker pull ghcr.io/anaregdesign/whistle:v0.4.0
 ```
 
-The SDK, Protobuf bindings and Server share a root Go module and release
+The Go SDK, Protobuf bindings and Server share a root Go module and release
 tag. Follow the [Hitch bootstrap guide](docs/configuration.md#hitch-bootstrap)
-to set up the Stores. v0.3.1 retains the v0.3.0 wire schema and route
-manifest. For an initial v0.3 installation, use a fresh dedicated Keyspace.
+to set up the Stores. v0.4.0 retains the v0.3.0 wire schema and route
+manifest. For a first installation, use a fresh dedicated Keyspace.
 Drain and fence any pre-v0.3 installation first. Review the
 [cutover instructions](docs/delivery-plan.md#storage-and-rollout) before
 moving traffic. Upgrade subscribers with the Server. Push requires
@@ -83,7 +97,7 @@ package jobs
 import (
     "context"
 
-    "github.com/anaregdesign/whistle/sdk"
+    "github.com/anaregdesign/whistle/sdks/go"
 )
 
 func publish(ctx context.Context, endpoint, token, jobID string) (string, error) {
@@ -129,7 +143,7 @@ import (
     "context"
     "time"
 
-    "github.com/anaregdesign/whistle/sdk"
+    "github.com/anaregdesign/whistle/sdks/go"
 )
 
 func pullMail(ctx context.Context, client *sdk.Client, lane sdk.Lane,
@@ -189,7 +203,7 @@ import (
     "net/http"
     "time"
 
-    "github.com/anaregdesign/whistle/sdk"
+    "github.com/anaregdesign/whistle/sdks/go"
 )
 
 func registerAudit(mux *http.ServeMux, token string,
@@ -234,7 +248,7 @@ Use the publisher client to call
 On success, inspect `event.Subscriptions` for each Subscription's state,
 cycle and attempt. For example, `mail` can be acknowledged while `audit`
 waits to retry a 503. A Subscription reader sees only its own state.
-See the [Go lookup example](sdk/example_test.go).
+See the [Go lookup example](sdks/go/example_test.go).
 
 | RPC | Purpose |
 | --- | --- |
@@ -281,9 +295,14 @@ go test -race ./...
 go build ./...
 (cd pb && buf lint && buf format --diff --exit-code && buf generate)
 git diff --exit-code -- pb/whistle
-(cd formal && lake build && for m in Publication Dispatch Recovery Transport Whistle Schedule DeliveryPolicy Flow Settlement; do lake env leanchecker "$m" || exit 1; done)
+(cd formal && lake build && for m in Publication Dispatch Recovery Transport Whistle Schedule DeliveryPolicy Flow Settlement History Sdk; do lake env leanchecker "$m" || exit 1; done)
 ```
 
+[Node.js checks](sdks/node/README.md#development) include a clean npm
+consumer and an integration run against Whistle. The [TypeScript SDK
+workflow](.github/workflows/sdk-js.yml) uses a separate npm package version.
+Run it on main with the version in `sdks/node/package.json`. Enable
+`publish` to publish the tested tarball and verify a fresh install.
 [CI](.github/workflows/ci.yml) also runs the Server image against Hitch.
 The [release workflow](.github/workflows/release.yml) checks the tag
 on main, tests a fresh Go consumer and verifies the Linux amd64 and arm64

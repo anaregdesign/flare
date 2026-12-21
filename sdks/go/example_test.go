@@ -7,7 +7,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/anaregdesign/whistle/sdk"
+	"github.com/anaregdesign/whistle/sdks/go"
 )
 
 func ExampleClient_Publish() {

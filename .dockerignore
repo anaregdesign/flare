@@ -4,8 +4,6 @@
 !pb/
 !pb/whistle/
 !pb/whistle/**/*.go
-!sdk/
-!sdk/**/*.go
 !server/
 !server/**/*.go
 **/*_test.go

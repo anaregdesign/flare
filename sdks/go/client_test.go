@@ -12,7 +12,7 @@ import (
 	"connectrpc.com/connect"
 	pb "github.com/anaregdesign/whistle/pb/whistle/v1"
 	pbconnect "github.com/anaregdesign/whistle/pb/whistle/v1/whistlev1connect"
-	"github.com/anaregdesign/whistle/sdk"
+	"github.com/anaregdesign/whistle/sdks/go"
 	"google.golang.org/protobuf/proto"
 )
 

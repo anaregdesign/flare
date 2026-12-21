@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"cloud.google.com/go/auth"
-	"github.com/anaregdesign/whistle/sdk"
+	"github.com/anaregdesign/whistle/sdks/go"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
