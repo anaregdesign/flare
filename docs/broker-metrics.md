@@ -47,7 +47,8 @@ sum by (subscription, lane, outcome, reason) (
 
 ## Queue health and maintenance
 
-Scrapes serve in-memory samples. One background worker per replica rotates
+Scrapes serve in-memory samples. RPC-only replicas have no queue sampler.
+On each replica running `RunWorkers`, one background worker rotates
 through configured scopes (Subscription, lane, partition) using the same
 consistent reads as `GetProgress`. It starts one scope every 15 seconds
 divided by the scope count, with a minimum interval of 500 ms and a 2-second

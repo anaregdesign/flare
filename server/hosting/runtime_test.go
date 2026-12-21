@@ -105,6 +105,9 @@ func TestHostingLifecycle(t *testing.T) {
 			default:
 				t.Fatal(line)
 			}
+			if got := rt.StorageReady(t.Context()); got != (row[4] == "true") {
+				t.Fatalf("%s storage got %v", line, got)
+			}
 			if got := rt.Ready(t.Context()); got != (row[3] == "true") {
 				t.Fatalf("%s got %v", line, got)
 			}
@@ -232,6 +235,35 @@ func TestDrainAndConcurrentClose(t *testing.T) {
 		closers.Wait()
 		if s.closed != 1 {
 			t.Fatalf("closed %d times", s.closed)
+		}
+	})
+}
+
+func TestStorageReady(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := &testService{ping: func(ctx context.Context) error { <-ctx.Done(); return nil }}
+		rt := newRuntime(s, nil)
+		defer rt.Close()
+		for _, limit := range []time.Duration{100 * time.Millisecond, 4 * time.Second} {
+			ctx, cancel := context.WithTimeout(t.Context(), limit)
+			start := time.Now()
+			if rt.StorageReady(ctx) || time.Since(start) != min(limit, 2*time.Second) {
+				t.Fatal("accepted late reply or ignored timeout")
+			}
+			cancel()
+		}
+		s.ping = func(context.Context) error { return errors.New("storage unavailable") }
+		if rt.StorageReady(t.Context()) {
+			t.Fatal("failed storage is ready")
+		}
+		s.ping = func(ctx context.Context) error { <-ctx.Done(); return nil }
+		done := make(chan bool, 1)
+		start := time.Now()
+		go func() { done <- rt.StorageReady(t.Context()) }()
+		synctest.Wait()
+		rt.Drain()
+		if <-done || !start.Equal(time.Now()) || rt.StorageReady(t.Context()) {
+			t.Fatal("drain did not invalidate the probe immediately")
 		}
 	})
 }

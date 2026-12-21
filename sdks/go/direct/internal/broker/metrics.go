@@ -159,7 +159,6 @@ func firstTimestamp(prefix string, rows []storage.Record) (float64, bool) {
 	if len(rows) == 0 {
 		return 0, true
 	}
-	raw, _, ok := strings.Cut(strings.TrimPrefix(rows[0].Key, prefix+"/"), "/")
-	ms, err := strconv.ParseInt(raw, 10, 64)
-	return float64(ms) / 1000, ok && err == nil && ms > 0
+	ms, ok := indexMillis(strings.TrimPrefix(rows[0].Key, prefix+"/"))
+	return float64(ms) / 1000, ok
 }

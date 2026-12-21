@@ -165,9 +165,19 @@ func (r *Runtime) RunWorkers(ctx context.Context) error {
 // impose a shorter deadline. Drain, cancellation and a restart invalidate
 // even a successful in-flight ping.
 func (r *Runtime) Ready(ctx context.Context) bool {
+	return r.probe(ctx, true)
+}
+
+// StorageReady checks Hitch with a two-second limit for an RPC-only replica.
+// A separate replica must supervise RunWorkers and check Ready for delivery.
+func (r *Runtime) StorageReady(ctx context.Context) bool {
+	return r.probe(ctx, false)
+}
+
+func (r *Runtime) probe(ctx context.Context, requireWorkers bool) bool {
 	r.mu.Lock()
 	run := r.run
-	if run == nil || run.ctx.Err() != nil || r.drain.Err() != nil || ctx.Err() != nil {
+	if r.drain.Err() != nil || ctx.Err() != nil || requireWorkers && (run == nil || run.ctx.Err() != nil) {
 		r.mu.Unlock()
 		return false
 	}
@@ -177,12 +187,17 @@ func (r *Runtime) Ready(ctx context.Context) bool {
 
 	probe, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	stop := context.AfterFunc(run.ctx, cancel)
+	lifetime := r.drain
+	if requireWorkers {
+		lifetime = run.ctx
+	}
+	stop := context.AfterFunc(lifetime, cancel)
 	defer stop()
 	err := r.service.Ping(probe)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return err == nil && probe.Err() == nil && r.drain.Err() == nil && r.run == run && run.ctx.Err() == nil
+	return err == nil && probe.Err() == nil && r.drain.Err() == nil &&
+		(!requireWorkers || r.run == run && run.ctx.Err() == nil)
 }
 
 // Drain stops new RPCs, interrupts long polls and cancels the worker run.

@@ -19,6 +19,11 @@ Handler, Direct, Remote, grant, worker, admission and drain.
 | WH05 | readiness | Decision at the end of a bounded storage check during one active worker run. | WH-HOST-05, WH-HOST-06 |
 | WH06 | listener settings | Server address, serving certificate and private key. | WH-HOST-01 |
 | WH07 | routing manifest | Durable record checked or initialized by Direct when opening the broker. | WH-HOST-02, WH-HOST-06 |
+| WH08 | RPC-only replica | Runtime that serves requests without a local worker run. | WH-EVT-02, WH-EVT-03 |
+| WH09 | storage readiness | Successful bounded Hitch ping on an open Runtime before drain. | WH-EVT-02 |
+| WH10 | maintenance pass | Bounded scan of the durable indexes for deadlines and cleanup. | WH-EVT-01 |
+| WH11 | change notification | Local hint about the earliest deadline written by a confirmed transaction. | WH-EVT-01 |
+| WH12 | recovery delay | Maximum wait after a maintenance pass before checking for missed work. | WH-EVT-01 |
 
 ## Requirements
 
@@ -46,7 +51,7 @@ when the Handler returns. Count each event once.
 
 **WH-HOST-05** Opening the hosting package Runtime starts no listener or
 worker. Permit one worker run at a time. Report its return to the host.
-For readiness require the same live worker run before and after a successful
+For `Ready` require the same live worker run before and after a successful
 Hitch ping within the caller deadline and at most two seconds. A canceled
 run, exit, timeout or drain fails readiness. Preserve [OPS-01](prometheus.md#health-probes)
 and certificate-free HTTPS probes on the standalone Server.
@@ -60,9 +65,38 @@ the existing routing manifest, which may survive failed startup. Resolve a
 lost Publish reply by producer ID with `LookupPublish` in its deduplication
 window before considering an exact retry.
 
+## Separate replicas
+
+[Issue #45](https://github.com/anaregdesign/whistle/issues/45) updates
+[23137a0](https://github.com/anaregdesign/whistle/commit/23137a0208d66f768022438f8cea3acab230632e).
+
+**WH-EVT-01** Start a maintenance pass when workers start. Scan at most
+32 rows per index. Wait for the earliest observed future deadline or the
+recovery delay. A change notification can shorten the wait. Keep only
+the earliest pending hint per Runtime. A later hint cannot extend the wait.
+Use five seconds for recovery and one second after due work or a scan
+failure. This bounds the wait between passes, excluding storage time.
+Check durable state again on every wake. An early or repeated hint cannot
+release a scheduled publication before its deadline. Recover missing hints
+and writes by another replica through the same scan. Preserve the existing
+[delivery and retention rules](specification.md#product-contract).
+
+**WH-EVT-02** An RPC-only replica uses `StorageReady` for storage readiness.
+Require a successful ping within the caller deadline and at most two
+seconds. Reject cancellation, drain and close even during the ping.
+Supervise `RunWorkers` on a separate Runtime and require `Ready` there.
+Storage readiness alone cannot establish delivery progress. The standalone
+Server still requires its local worker run.
+
+**WH-EVT-03** Use the same application Keyspace, policy, routing manifest,
+product roots and grants on the RPC-only replica and its worker. Keep
+independent applications in separate Keyspaces. Reject a different policy
+or unauthorized caller. A worker can deliver a publication from another
+replica. Require confirmed settlement before the Hitch Ack.
+
 ## Use the hosting package
 
-Install `github.com/anaregdesign/whistle/server/hosting@v0.9.0`. The
+Install `github.com/anaregdesign/whistle/server/hosting@v0.10.0`. The
 [Go example](../server/hosting/example_test.go) shows how to mount the
 Handler. The standalone Server and a shared host use the same
 [Runtime](../server/hosting/runtime.go).
@@ -74,8 +108,9 @@ Handler. The standalone Server and a shared host use the same
    only if enabled. Require TLS 1.3 or later and verify client certificates.
    Preserve the request TLS state. The hosting package rechecks the client
    leaf against the product roots before Direct binds the caller.
-3. Start and supervise `RunWorkers`. Expose `Ready` under the host's probe
-   policy. An unexpected return requires shutdown, even with a nil error.
+3. Start and supervise `RunWorkers` and expose `Ready` under the host's
+   probe policy. An unexpected return requires shutdown, even with a nil
+   error. On an RPC-only replica skip `RunWorkers` and use `StorageReady`.
    Stop local callers before drain. `NewClient` binds a caller authenticated
    by the trusted host. Existing Direct clients stop at `Close`.
 4. Call `Drain`, shut down HTTP with a deadline and call `Close`.
@@ -85,7 +120,7 @@ Handler. The standalone Server and a shared host use the same
 ## Migration
 
 The standalone Server keeps its settings, Protobuf paths, data formats and
-Go SDK versions. From Server v0.8.0 to v0.9.0 only the host needs the new
-package. Restore the standalone command with its listener settings to roll
-back. Review [verification](verification.md#hosting-whistle) for the exact
+Go client. Server v0.10.0 uses Direct v0.9.0. Keep at least one
+worker run active during migration. Restore the standalone command with
+its listener settings to roll back. Review [verification](verification.md#hosting-whistle) for the exact
 proof and test coverage.

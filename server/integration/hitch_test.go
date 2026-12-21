@@ -96,6 +96,7 @@ func exerciseHitch(t *testing.T, embedded bool) {
 		f.checkDrain()
 	}
 	f.stop()
+	f.split = embedded
 	f.start()
 	f.checkDuplicate(first, pub)
 	expiryDeadline := time.Now().Add(45 * time.Second)
@@ -179,6 +180,7 @@ func exerciseHitch(t *testing.T, embedded bool) {
 			t.Fatalf("missing or mismatched periodic Push for %s", m.Id)
 		}
 	}
+	f.stop()
 }
 
 func expectCode(t *testing.T, err error, want connect.Code) {

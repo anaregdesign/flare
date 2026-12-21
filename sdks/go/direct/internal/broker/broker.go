@@ -132,6 +132,7 @@ type Broker struct {
 	scopes      []storage.Scope
 	meta        manifest
 	now         func() int64
+	alarm       maintenanceAlarm
 	wake        map[storage.Scope]chan struct{}
 	pullReady   map[storage.Scope]chan struct{}
 	publishGate [256]chan struct{}
@@ -174,6 +175,7 @@ func New(ctx context.Context, store storage.Store, topics []Topic) (*Broker, err
 	b := &Broker{
 		store: store, routes: map[string]route{}, topics: map[string][]string{},
 		grants: map[string]grants{}, now: func() int64 { return time.Now().UnixMilli() },
+		alarm:     maintenanceAlarm{changed: make(chan struct{}, 1)},
 		wake:      make(map[storage.Scope]chan struct{}),
 		pullReady: make(map[storage.Scope]chan struct{}),
 	}

@@ -20,6 +20,7 @@ import (
 // construction differ. The fixture owns the HTTP listener for parity calls.
 type embeddedHost struct {
 	runtime *hosting.Runtime
+	worker  *hosting.Runtime
 	server  *httptest.Server
 	done    chan error
 }
@@ -83,7 +84,27 @@ func (f *fixture) startEmbedded() {
 	server.TLS = &tls.Config{MinVersion: tls.VersionTLS13, ClientCAs: roots, ClientAuth: tls.VerifyClientCertIfGiven, Certificates: []tls.Certificate{pair}}
 	server.StartTLS()
 	f.direct = &embeddedHost{runtime: rt, server: server}
+	if !rt.StorageReady(ctx) || rt.Ready(ctx) {
+		t.Fatal("opening a replica must establish storage readiness only")
+	}
+	worker := rt
+	if f.split {
+		t.Log("serving RPCs without workers, running delivery on a separate Hitch client")
+		worker, err = hosting.Open(ctx, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = worker.Close() })
+		f.direct.worker = worker
+	}
 	client := func(role string) *sdk.Client {
+		if f.split && (role == "pull" || role == "publisher") {
+			c, err := sdk.NewClient(applicationClient(t, role), server.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return c
+		}
 		c, err := rt.NewClient("spiffe://whistle.test/" + role)
 		if err != nil {
 			t.Fatal(err)
@@ -92,17 +113,17 @@ func (f *fixture) startEmbedded() {
 	}
 	f.publisher, f.reader, f.pull = client("publisher"), client("reader"), client("pull")
 	f.restricted, f.operator = client("restricted"), client("operator")
-	if rt.Ready(ctx) {
-		t.Fatal("reported ready without workers")
-	}
 	done := make(chan error, 1)
 	f.direct.done = done
-	go func() { done <- rt.RunWorkers(t.Context()) }()
-	for !rt.Ready(ctx) {
+	go func() { done <- worker.RunWorkers(t.Context()) }()
+	for !worker.Ready(ctx) {
 		if ctx.Err() != nil {
 			t.Fatal("Whistle workers never became ready")
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+	if f.split && (rt.Ready(ctx) || !rt.StorageReady(ctx)) {
+		t.Fatal("worker and RPC-only readiness crossed replicas")
 	}
 }
 
@@ -113,9 +134,20 @@ func (f *fixture) stopEmbedded() {
 	t, h := f.t, f.direct
 	f.direct = nil
 	h.runtime.Drain()
+	if h.runtime.StorageReady(t.Context()) {
+		t.Fatal("draining RPC replica still ready")
+	}
 	h.server.Close()
 	if err := h.runtime.Close(); err != nil {
 		t.Error(err)
+	}
+	if h.worker != nil {
+		if t.Context().Err() == nil && !h.worker.Ready(t.Context()) {
+			t.Fatal("draining RPC replica stopped independent worker")
+		}
+		if err := h.worker.Close(); err != nil {
+			t.Error(err)
+		}
 	}
 	if h.done != nil {
 		select {
@@ -130,7 +162,7 @@ func (f *fixture) stopEmbedded() {
 	if _, err := h.runtime.NewClient("spiffe://whistle.test/publisher"); err == nil {
 		t.Error("opened client on closed runtime")
 	}
-	if _, err := f.publisher.LookupPublish(context.Background(), "jobs", "first"); connect.CodeOf(err) != connect.CodeUnavailable {
+	if _, err := f.reader.LookupPublish(context.Background(), "jobs", "first"); connect.CodeOf(err) != connect.CodeUnavailable {
 		t.Errorf("closed client result: %v", err)
 	}
 	if err := h.runtime.Close(); err != nil {

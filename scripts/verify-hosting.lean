@@ -25,13 +25,29 @@ example : ready (step .idle .start) true true true = true ∧
     step .running .start = .running ∧ step .running .exit = .idle ∧
     step .idle .drain = .draining ∧ step .running .drain = .draining := progress
 
+example (n a b cap : Nat) : waitMillis n (earliest a b) cap =
+    min (waitMillis n a cap) (waitMillis n b cap) := coalesce n a b cap
+example (n d : Nat) (b : Bool) :
+    waitMillis n d (recovery b) ≤ recovery b ∧ recovery b ≤ 5000 := recovery_bound n d b
+example (n d t : Nat) (h : 0 < t) :
+    waitMillis n d t = 0 ↔ 0 < d ∧ d ≤ n := deadline_reached n d t h
+example (n a b r s : Nat) (h : s ≤ r) :
+    waitMillis n (earliest a b) s ≤ waitMillis n a r := no_postponement n a b r s h
+example (p : Phase) (h t : Bool) :
+    storageReady p h t = true ↔ ¬ stopped p ∧ h = true ∧ t = true := storage_readiness p h t
+example (p : Phase) (es : List Event) (hs : stopped p) (h t : Bool) :
+    storageReady (es.foldl step p) h t = false := drained_probes p es hs h t
+example : storageReady .idle true true = true ∧ ready .idle true true true = false := rpc_only
+
 open Lean in
 run_cmd do
   let env ← getEnv
   let some idx := env.getModuleIdx? `Hosting | throwError "Missing Hosting module"
   let required := #[`Hosting.scope, `Hosting.direct_only, `Hosting.trust, `Hosting.bounded,
                     `Hosting.pressure, `Hosting.readiness, `Hosting.preserved, `Hosting.after_drain,
-                    `Hosting.closed, `Hosting.progress]
+                    `Hosting.closed, `Hosting.progress, `Hosting.coalesce, `Hosting.recovery_bound,
+                    `Hosting.deadline_reached, `Hosting.no_postponement, `Hosting.storage_readiness,
+                    `Hosting.drained_probes, `Hosting.rpc_only]
   let mut checked := #[]
   for decl in env.header.moduleData[idx]!.constants do
     if decl.isAxiom then throwError "Unexpected assumption {decl.name}"
@@ -51,6 +67,12 @@ def main : IO Unit := do
   for (name, p) in [("pull", Pool.pull), ("calls", .calls), ("settlements", .settlements), ("operations", .operations)] do
     for n in [capacity p - 1, capacity p] do
       IO.println s!"pool\t{name}\t{n}\t{(reserve p n).isSome}"
+  let deadlines := [0, 9999, 10000, 10001, 11000, 15000, 15001, 9223372036854775807]
+  for busy in [false, true] do
+    for a in deadlines do
+      for b in deadlines do
+        let wait := waitMillis 10000 (earliest a b) (recovery busy)
+        IO.println s!"wait\t{busy}\t{a}\t{b}\t{wait}"
   for modern in [false,true] do
     for verified in [false,true] do
       for product in [false,true] do
@@ -63,7 +85,7 @@ def main : IO Unit := do
      [("start", .start), ("close", .close), ("blocked", .start)]]
   for (i, events) in paths.zipIdx.map Prod.swap do
     let mut p := Phase.idle
-    IO.println s!"run\t{i}\topen\t{ready p true true true}"
+    IO.println s!"run\t{i}\topen\t{ready p true true true}\t{storageReady p true true}"
     for (label, e) in events do
       p := step p e
-      IO.println s!"run\t{i}\t{label}\t{ready p true true true}"
+      IO.println s!"run\t{i}\t{label}\t{ready p true true true}\t{storageReady p true true}"

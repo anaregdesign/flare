@@ -32,6 +32,7 @@ type fixture struct {
 	pushTime map[string]time.Time
 	scraper  *http.Client
 	embedded bool
+	split    bool
 	direct   *embeddedHost
 }
 

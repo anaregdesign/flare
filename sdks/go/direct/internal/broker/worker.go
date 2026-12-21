@@ -32,16 +32,7 @@ func (b *Broker) Run(ctx context.Context) {
 	if b.metrics != nil {
 		workers.Go(func() { b.sampleQueues(ctx) })
 	}
-	workers.Go(func() {
-		for ctx.Err() == nil {
-			b.sweep(ctx)
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(time.Second):
-			}
-		}
-	})
+	workers.Go(func() { b.runMaintenance(ctx) })
 	for _, scope := range b.scopes {
 		workers.Go(func() {
 			owner := "whistle-" + rand.Text()

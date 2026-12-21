@@ -113,7 +113,7 @@ func (b *Broker) updateBefore(ctx context.Context, until time.Time, fn func(*tra
 			}
 		}
 		if err == nil && len(tx.change.Writes) > 0 {
-			err = b.store.Apply(ctx, tx.change)
+			err = b.apply(ctx, tx.change)
 		}
 		if !errors.Is(err, storage.ErrConflict) {
 			return err
