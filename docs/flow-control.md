@@ -7,7 +7,7 @@ They apply across all replicas, partitions and lanes of that Subscription.
 
 ## Limits
 
-Set limits on a Subscription in `WHISTLE_TOPICS`. Use identical limits
+Set limits on a Subscription in `WHISTLE_NAMESPACES`. Use identical limits
 on every replica. Treat changes as coordinated policy changes.
 
 | Field | Omitted | Accepted values |

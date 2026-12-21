@@ -187,7 +187,7 @@ type page struct {
 
 func (b *Broker) sign(actor, query string, data []byte) []byte {
 	mac := hmac.New(sha256.New, b.meta.SigningKey)
-	mac.Write(composite(actor, query))
+	mac.Write(composite(b.namespace, b.meta.Namespace, actor, query))
 	mac.Write(data)
 	return mac.Sum(nil)
 }

@@ -76,7 +76,7 @@ func serverFixture(t *testing.T) serverSettings {
 		"WHISTLE_HITCH_CERT_FILE":    cert,
 		"WHISTLE_HITCH_KEY_FILE":     key,
 		"WHISTLE_HITCH_POLICY_FILE":  write(t, []byte("[]")),
-		"WHISTLE_TOPICS":             "[{}]",
+		"WHISTLE_NAMESPACES":         `[{"name":"flint","topics":[{}]}]`,
 	}
 }
 
@@ -96,7 +96,7 @@ func TestLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	if len(c.MetricsClientURIs) != 0 || c.TLS == nil || c.TLS.ClientAuth != tls.VerifyClientCertIfGiven || c.TLS.ClientCAs == nil || c.Address != "127.0.0.1:8080" || c.Keyspace != "whistle" || c.Topics != values["WHISTLE_TOPICS"] || string(c.Policy) != "[]" {
+	if len(c.MetricsClientURIs) != 0 || c.TLS == nil || c.TLS.ClientAuth != tls.VerifyClientCertIfGiven || c.TLS.ClientCAs == nil || c.Address != "127.0.0.1:8080" || c.Keyspaces()[0] != "whistle.flint" || string(c.Policy) != "[]" {
 		t.Fatal("unexpected defaults or routes")
 	}
 	if got, err := c.ReadCredential(write(t, []byte("secret"))); err != nil || string(got) != "secret" {
@@ -106,14 +106,14 @@ func TestLoad(t *testing.T) {
 	values["WHISTLE_TLS_CERT_FILE"] = values["WHISTLE_HITCH_CERT_FILE"]
 	values["WHISTLE_TLS_KEY_FILE"] = values["WHISTLE_HITCH_KEY_FILE"]
 	values["WHISTLE_HITCH_MODE"] = "direct"
-	values["WHISTLE_HITCH_KEYSPACE"] = "jobs"
+	values["WHISTLE_NAMESPACES"] = `[{"name":"jobs","topics":[{}]}]`
 	values["WHISTLE_TLS_METRICS_CLIENT_URIS"] = `["spiffe://whistle.test/metrics"]`
 	c, err = Load(values.lookup)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if c.TLS == nil || c.TLS.MinVersion != tls.VersionTLS13 || len(c.TLS.Certificates) != 1 ||
-		c.Address != ":8080" || c.Keyspace != "jobs" || len(c.MetricsClientURIs) != 1 || c.MetricsClientURIs[0] != "spiffe://whistle.test/metrics" {
+		c.Address != ":8080" || c.Keyspaces()[0] != "whistle.jobs" || len(c.MetricsClientURIs) != 1 || c.MetricsClientURIs[0] != "spiffe://whistle.test/metrics" {
 		t.Fatal("missing TLS, listener, Keyspace or metrics settings")
 	}
 }
@@ -144,14 +144,14 @@ func TestLoadRejectsMissingAndEmpty(t *testing.T) {
 func TestLoadRejectsInvalid(t *testing.T) {
 	fixture := serverFixture(t)
 	for name, values := range map[string][]string{
-		"WHISTLE_HITCH_SEEDS":             {"1=https://a,2=https://b:443,3=https://c:443", "1=https://a:8443,2=https://b:8443,3=https://c:8443?q=x"},
-		"WHISTLE_HITCH_CA_FILE":           {fixture["WHISTLE_HITCH_KEY_FILE"]},
-		"WHISTLE_HITCH_KEY_FILE":          {fixture["WHISTLE_HITCH_CERT_FILE"], "/sensitive-path"},
-		"WHISTLE_HITCH_POLICY_FILE":       {write(t, make([]byte, 1<<20+1)), "/sensitive-path"},
-		"WHISTLE_HITCH_MODE":              {"gateway", "unknown"},
-		"WHISTLE_HITCH_ENDPOINT":          {"https://gateway:8443"},
-		"WHISTLE_HITCH_KEYSPACE":          {"invalid name"},
-		"WHISTLE_TOPICS":                  {"null", "[]", "{}", "[{}] sensitive-path"},
+		"WHISTLE_HITCH_SEEDS":       {"1=https://a,2=https://b:443,3=https://c:443", "1=https://a:8443,2=https://b:8443,3=https://c:8443?q=x"},
+		"WHISTLE_HITCH_CA_FILE":     {fixture["WHISTLE_HITCH_KEY_FILE"]},
+		"WHISTLE_HITCH_KEY_FILE":    {fixture["WHISTLE_HITCH_CERT_FILE"], "/sensitive-path"},
+		"WHISTLE_HITCH_POLICY_FILE": {write(t, make([]byte, 1<<20+1)), "/sensitive-path"},
+		"WHISTLE_HITCH_MODE":        {"gateway", "unknown"},
+		"WHISTLE_HITCH_ENDPOINT":    {"https://gateway:8443"},
+
+		"WHISTLE_NAMESPACES":              {"null", "[]", "{}", "[{}] sensitive-path"},
 		"WHISTLE_LISTEN_ADDR":             {"127.0.0.1:abc", "127.0.0.1:0", "127.0.0.1:65536"},
 		"WHISTLE_TLS_CERT_FILE":           {fixture["WHISTLE_HITCH_KEY_FILE"]},
 		"WHISTLE_TLS_KEY_FILE":            {fixture["WHISTLE_HITCH_CERT_FILE"]},

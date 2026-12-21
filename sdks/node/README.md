@@ -2,13 +2,13 @@
 
 Use `anaregdesign-whistle-sdk` to publish work, run a Pull worker or decode HTTP Push
 deliveries. The package ships ES modules and TypeScript declarations for
-Node.js 22+ and Bun 1.3.14. It targets [Whistle Server v0.8.0](https://github.com/anaregdesign/whistle/tree/server/v0.8.0)
+Node.js 22+ and Bun 1.3.14. It targets [Whistle Server v0.11.0](https://github.com/anaregdesign/whistle/tree/server/v0.11.0)
 and uses binary Protobuf over Connect.
 
 ## Install
 
 ```sh
-npm install anaregdesign-whistle-sdk@0.2.0
+npm install anaregdesign-whistle-sdk@0.3.0
 ```
 
 ### Install from a checkout
@@ -25,14 +25,14 @@ npm pack
 Install the resulting tarball in your application.
 
 ```sh
-npm install /path/to/whistle/sdks/node/anaregdesign-whistle-sdk-0.2.0.tgz
+npm install /path/to/whistle/sdks/node/anaregdesign-whistle-sdk-0.3.0.tgz
 ```
 
 ## Publish
 
 Provision the [Topic, Subscriptions and role credentials](https://github.com/anaregdesign/whistle/blob/main/docs/configuration.md#topics-and-credentials)
 first. Set `baseUrl` to the HTTPS service URL, including for loopback tests.
-Version 0.2.0 replaces the `token` option with TLS 1.3 mutual authentication.
+Bind one registered `namespace` per client. TLS 1.3 mutual authentication verifies the caller.
 Provide the server trust bundle (`ca`), client certificate chain (`cert`)
 and private key (`key`) as PEM strings or `Uint8Array` values such as Buffers.
 Create a separate client per role. The verified leaf certificate needs exactly
@@ -46,6 +46,7 @@ import { WhistleClient } from "anaregdesign-whistle-sdk";
 
 const baseUrl = "https://whistle.example.com";
 const publisher = new WhistleClient({
+  namespace: "flint",
   baseUrl,
   ca: readFileSync("/run/whistle/ca.pem"),
   cert: readFileSync("/run/whistle/publisher/cert.pem"),
@@ -86,6 +87,7 @@ import { readFileSync } from "node:fs";
 import { Lane, Reason, WhistleClient } from "anaregdesign-whistle-sdk";
 
 const worker = new WhistleClient({
+  namespace: "flint",
   baseUrl: "https://whistle.example.com",
   ca: readFileSync("/run/whistle/ca.pem"),
   cert: readFileSync("/run/whistle/mail-worker/cert.pem"),

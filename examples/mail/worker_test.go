@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anaregdesign/whistle/sdks/go"
+	sdk "github.com/anaregdesign/whistle/sdks/go"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
@@ -39,7 +39,7 @@ func save(t *testing.T, w *worker, j job) {
 }
 
 func sample() *sdk.Delivery {
-	return &sdk.Delivery{Subscription: "mail", Lane: sdk.LaneNormal, PublicationId: "pub-a", Attempt: 1,
+	return &sdk.Delivery{Namespace: "flint", Subscription: "mail", Lane: sdk.LaneNormal, PublicationId: "pub-a", Attempt: 1,
 		Origin: &sdk.Origin{EventId: make([]byte, 32)}, TransportEventId: make([]byte, 32),
 		DeliveryId: "delivery-a", Deadline: time.Now().Add(30 * time.Second).UnixMilli(),
 		Message: &sdk.Message{Topic: "jobs", Type: "mail.send", Id: "mail-a", Data: []byte("mail-a")},

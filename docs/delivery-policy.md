@@ -7,7 +7,7 @@ clock for admission and lifecycle changes. Check arithmetic for overflow.
 
 ## Retry by Subscription
 
-In `WHISTLE_TOPICS`, each Subscription may supply a `retry` object. Apply
+In `WHISTLE_NAMESPACES`, each Subscription may supply a `retry` object. Apply
 defaults to omitted fields independently. Reject null, out-of-range values,
 fractional milliseconds and a maximum below the initial delay.
 

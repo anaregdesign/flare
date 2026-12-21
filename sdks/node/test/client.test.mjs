@@ -10,7 +10,7 @@ const message = { ...key, data: Uint8Array.of(0, 1, 255), attributes: { lang: "æ
 const publication = { ...key, publicationId: "pub", admittedAt: 200n, dedupExpiresAt: 604800200n };
 const route = { subscription: "mail", partition: 1, lane: Lane.NORMAL };
 const poll = { ...route, consumer: "worker" };
-const identity = { publicationId: "pub", deliveryId: "d", cycle: 0n };
+const identity = { namespace: "flint", publicationId: "pub", deliveryId: "d", cycle: 0n };
 const receipt = { ...poll, ...identity, ackToken: new Uint8Array(32).fill(42) };
 const eventId = new Uint8Array(32).fill(7);
 const offset = 9007199254740993n;
@@ -52,7 +52,7 @@ test("all RPCs use authenticated binary Connect and preserve typed requests and 
     assert.equal(call.headers["content-type"], "application/proto");
     assert.equal(call.headers["connect-timeout-ms"], "4500");
     const { input, output } = WhistleService.method[method];
-    assert.ok(equals(input, call.message, create(input, request)), method);
+    assert.ok(equals(input, call.message, create(input, { ...request, namespace: "flint" })), method);
     assert.ok(equals(output, create(output, result), create(output, response)), method);
   }
   assert.equal(calls.length, 0);
@@ -117,7 +117,7 @@ test("reject invalid JS inputs before sending, including silent scheduling and p
 });
 
 test("client requires HTTPS and nonempty mTLS credentials for every endpoint", () => {
-  const init = (baseUrl, opts) => new WhistleClient({ baseUrl, ca: "ca", cert: "cert", key: "key", ...opts });
+  const init = (baseUrl, opts) => new WhistleClient({ namespace: "flint", baseUrl, ca: "ca", cert: "cert", key: "key", ...opts });
   for (const url of ["https://example.org/path", "https://127.0.1.2", "https://[::1]:8080"]) init(url);
   for (const url of ["https://:443", "https://x:0", "https://x:", "https://x:65536", "https://secret@x",
     "https://x?", "https://x#secret", "https://x\\y", "https://x\ny", "https:///x", "file:///x",

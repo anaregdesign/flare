@@ -38,7 +38,7 @@ func verified(raw string) *tls.ConnectionState {
 
 func testHandler(b *broker.Broker, m *metrics.Metrics) http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle(New(b, m).Handler())
+	mux.Handle(New(map[string]*broker.Broker{"flint": b}, m).Handler())
 	if m != nil {
 		mux.Handle("GET /metrics", m)
 	}
@@ -73,11 +73,11 @@ func TestEveryRPCRequiresCredentials(t *testing.T) {
 }
 
 func TestBoundIdentityPassedToBroker(t *testing.T) {
-	req := connect.NewRequest(&pb.PublishRequest{Message: &pb.Message{Id: "a"}})
+	req := connect.NewRequest(&pb.PublishRequest{Namespace: "flint", Message: &pb.Message{Id: "a"}})
 	req.Header().Set("Authorization", "Bearer token")
-	svc := New(&broker.Broker{}, nil)
+	svc := New(map[string]*broker.Broker{"flint": {}}, nil)
 	defer svc.Close()
-	res, err := call(&api{service: svc, local: true, caller: "spiffe://test/publisher"}, pbconnect.WhistleServicePublishProcedure, t.Context(), req, func(_ context.Context, caller string, in *pb.PublishRequest) (*pb.PublishResponse, error) {
+	res, err := call(&api{service: svc, local: true, caller: "spiffe://test/publisher"}, pbconnect.WhistleServicePublishProcedure, t.Context(), req, func(_ *broker.Broker, _ context.Context, caller string, in *pb.PublishRequest) (*pb.PublishResponse, error) {
 		if caller != "spiffe://test/publisher" || in.Message.Id != "a" {
 			t.Fatal("unexpected broker arguments")
 		}
@@ -130,7 +130,7 @@ func TestOversizedCompressedRequest(t *testing.T) {
 	server := httptest.NewServer(testHandler(&broker.Broker{}, nil))
 	defer server.Close()
 	client := pbconnect.NewWhistleServiceClient(server.Client(), server.URL, connect.WithSendGzip())
-	req := connect.NewRequest(&pb.PublishRequest{Message: &pb.Message{Data: make([]byte, 512<<10)}})
+	req := connect.NewRequest(&pb.PublishRequest{Namespace: "flint", Message: &pb.Message{Data: make([]byte, 512<<10)}})
 	req.Header().Set("Authorization", "Bearer token")
 	if _, err := client.Publish(t.Context(), req); connect.CodeOf(err) != connect.CodeResourceExhausted {
 		t.Fatalf("expected decompression limit, got %v", err)
@@ -322,7 +322,7 @@ func TestMetricsAccessAndMethodLabels(t *testing.T) {
 		h.ServeHTTP(httptest.NewRecorder(), jsonRPC(path, strings.NewReader("{}")))
 	}
 	h.ServeHTTP(httptest.NewRecorder(), jsonRPC("/whistle.v1.WhistleService/untrusted", strings.NewReader("{}")))
-	r := jsonRPC(pbconnect.WhistleServicePublishProcedure, strings.NewReader(`{"message":{"topic":"untrusted","id":"untrusted","data":"eA=="}}`))
+	r := jsonRPC(pbconnect.WhistleServicePublishProcedure, strings.NewReader(`{"namespace":"flint","message":{"topic":"untrusted","id":"untrusted","data":"eA=="}}`))
 	r.TLS = verified(readerURI)
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, r)
@@ -349,7 +349,7 @@ func TestMetricsAccessAndMethodLabels(t *testing.T) {
 // operation. Switching entry points must not bypass admission controls.
 func TestSharedAdmission(t *testing.T) {
 	m := metrics.New([]string{readerURI})
-	s := New(&broker.Broker{}, m)
+	s := New(map[string]*broker.Broker{"flint": {}}, m)
 	defer s.Close()
 	path, h := s.Handler()
 	if path != "/whistle.v1.WhistleService/" {
@@ -357,7 +357,7 @@ func TestSharedAdmission(t *testing.T) {
 	}
 	release := fillPool(t, h, pbconnect.WhistleServicePullProcedure, 32)
 	c := s.Local("spiffe://test/receiver")
-	req := connect.NewRequest(&pb.PullRequest{})
+	req := connect.NewRequest(&pb.PullRequest{Namespace: "flint"})
 	if _, err := c.Pull(t.Context(), req); connect.CodeOf(err) != connect.CodeUnavailable {
 		t.Fatalf("Direct escaped Pull pool: %v", err)
 	}

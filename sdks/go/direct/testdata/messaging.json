@@ -1,6 +1,6 @@
 [
   {
-    "keyspace": "whistle",
+    "keyspace": "whistle.flint",
     "id": "jobs",
     "partitions": 1,
     "publishers": ["whistle-fixture"],
@@ -9,7 +9,7 @@
     "retain_until_ack": true
   },
   {
-    "keyspace": "whistle",
+    "keyspace": "whistle.flint",
     "id": "retry-pull",
     "partitions": 1,
     "publishers": ["whistle-fixture"],
@@ -18,7 +18,7 @@
     "retain_until_ack": true
   },
   {
-    "keyspace": "whistle",
+    "keyspace": "whistle.flint",
     "id": "retry-push",
     "partitions": 1,
     "publishers": ["whistle-fixture"],

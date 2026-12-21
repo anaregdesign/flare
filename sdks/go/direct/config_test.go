@@ -105,15 +105,18 @@ func TestPrepare(t *testing.T) {
 		t.Fatal(err)
 	}
 	topics := settings(t)
-	c := Config{Keyspace: "whistle", Hitch: sdk.DirectConfig{Credentials: sdk.Credentials{Certificate: pair}}, Policy: raw, Topics: encode(t, topics), ReadCredential: os.ReadFile}
+	ns := func(name string, topics []topic) []Namespace {
+		return []Namespace{{Name: name, Topics: json.RawMessage(encode(t, topics))}}
+	}
+	c := Config{Hitch: sdk.DirectConfig{Credentials: sdk.Credentials{Certificate: pair}}, Policy: raw, Namespaces: ns("flint", topics), ReadCredential: os.ReadFile}
 	got, err := c.prepare()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.topics) != 1 || len(got.topics[0].Subscriptions) != 2 {
+	if len(got[0].topics) != 1 || len(got[0].topics[0].Subscriptions) != 2 {
 		t.Fatal("unexpected defaults or routes")
 	}
-	pull, push := got.topics[0].Subscriptions[0], got.topics[0].Subscriptions[1]
+	pull, push := got[0].topics[0].Subscriptions[0], got[0].topics[0].Subscriptions[1]
 	if pull.Principal != coordinatorName || pull.Partitions != 1 || pull.PullClientURI != "spiffe://test/receiver" || pull.HistoryClientURI != "spiffe://test/history" ||
 		pull.RedriveTopic != "retry-pull" || !pull.Operators[0].ReadPayload || !pull.Operators[0].Discard ||
 		push.Push == nil || push.HistoryClientURI != "" || push.Operators[0].Discard || push.Operators[0].ReadPayload {
@@ -121,9 +124,9 @@ func TestPrepare(t *testing.T) {
 	}
 
 	for _, invalid := range []Config{
-		{Keyspace: "wrong", Hitch: c.Hitch, Policy: raw, Topics: c.Topics, ReadCredential: os.ReadFile},
-		{Keyspace: "whistle", Hitch: c.Hitch, Policy: raw, Topics: "[]", ReadCredential: os.ReadFile},
-		{Keyspace: "whistle", Hitch: c.Hitch, Policy: raw, Topics: c.Topics},
+		{Namespaces: ns("wrong", topics), Hitch: c.Hitch, Policy: raw, ReadCredential: os.ReadFile},
+		{Hitch: c.Hitch, Policy: raw, Namespaces: nil, ReadCredential: os.ReadFile},
+		{Hitch: c.Hitch, Policy: raw, Namespaces: c.Namespaces},
 	} {
 		if _, err := invalid.prepare(); err == nil {
 			t.Fatal("accepted invalid route configuration")
@@ -146,7 +149,7 @@ func TestPrepare(t *testing.T) {
 		t.Fatalf("loading metrics readers failed: %v", err)
 	}
 	topics[0].PublishClientURI = "publisher"
-	c.Topics = encode(t, topics)
+	c.Namespaces = ns("flint", topics)
 	if _, err := c.prepare(); err == nil {
 		t.Fatal("accepted malformed publisher URI")
 	}
@@ -187,6 +190,49 @@ func TestPushTokenFiles(t *testing.T) {
 	for _, token := range []string{"", "short", strings.Repeat("A", 4097), strings.Repeat("a b", 20)} {
 		if _, err := testCredentials().read(write(t, []byte(token))); err == nil {
 			t.Error("invalid credential accepted")
+		}
+	}
+}
+
+// WH-NS-01..02. Preserve leading and trailing spaces in the Lean corpus.
+func TestNamespaceVectors(t *testing.T) {
+	raw, err := os.ReadFile("testdata/namespaces.tsv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
+	if len(lines) != 17 {
+		t.Fatal("incomplete Namespace corpus")
+	}
+	r, _ := newTestRuntime(t)
+	r.brokers["preview"] = r.brokers["flint"]
+	for _, line := range lines {
+		f := strings.Split(line, "\t")
+		if len(f) != 4 || f[0] != "name" {
+			t.Fatal(line)
+		}
+		f = f[1:]
+		ns, err := ParseNamespaces(`[{"name":` + encode(t, f[0]) + `,"topics":[{}]}]`)
+		if (err == nil) != (f[1] == "true") {
+			t.Fatalf("registration %q: %v", line, err)
+		}
+		if err == nil {
+			cfg := Config{Namespaces: ns}
+			if got := cfg.Keyspaces(); len(got) != 1 || got[0] != "whistle."+f[0] || len(got[0]) > 64 {
+				t.Fatalf("bad mapping %q", got)
+			}
+			if validateNamespaces(append(ns, ns...)) == nil {
+				t.Fatal("duplicate registration")
+			}
+		}
+		_, err = r.NewClient("spiffe://test/worker", f[0])
+		if (err == nil) != (f[2] == "true") {
+			t.Fatalf("resolution %q: %v", line, err)
+		}
+	}
+	for _, raw := range []string{`[]`, `null`, `[{"name":"a","topics":[]}]`, `[{"name":"a","keyspace":"other","topics":[{}]}]`, `[{"name":"a","name":"b","topics":[{}]}]`} {
+		if _, err := ParseNamespaces(raw); err == nil {
+			t.Fatal("accepted", raw)
 		}
 	}
 }

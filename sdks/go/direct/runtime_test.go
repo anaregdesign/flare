@@ -13,7 +13,7 @@ import (
 
 	"connectrpc.com/connect"
 	pb "github.com/anaregdesign/whistle/pb/whistle/v1"
-	"github.com/anaregdesign/whistle/sdks/go"
+	sdk "github.com/anaregdesign/whistle/sdks/go"
 	"github.com/anaregdesign/whistle/sdks/go/direct/internal/broker"
 	"github.com/anaregdesign/whistle/sdks/go/direct/internal/connectapi"
 	"github.com/anaregdesign/whistle/sdks/go/direct/internal/storage"
@@ -39,7 +39,10 @@ func (s *blockingStore) Apply(_ context.Context, c storage.Change) error {
 func (s *blockingStore) Inspect(context.Context, storage.Scope) (storage.Progress, error) {
 	return storage.Progress{Partitions: 1, Principals: []string{"coordinator"}, Incarnation: []byte("cluster")}, nil
 }
-func (s *blockingStore) Scan(ctx context.Context, _ string, _ string, _ int) ([]storage.Record, error) {
+func (s *blockingStore) Scan(ctx context.Context, prefix string, _ string, _ int) ([]storage.Record, error) {
+	if prefix == "" {
+		return nil, nil
+	}
 	s.waits.Add(1)
 	<-ctx.Done()
 	return nil, ctx.Err()
@@ -53,7 +56,7 @@ func (s *blockingStore) Receive(ctx context.Context, _ storage.Scope, _ string) 
 func newTestRuntime(t *testing.T) (*Runtime, *blockingStore) {
 	t.Helper()
 	store := new(blockingStore)
-	b, err := broker.New(t.Context(), store, []broker.Topic{
+	b, err := broker.New(t.Context(), store, "flint", []broker.Topic{
 		{Name: "jobs", PublishClientURI: "spiffe://test/publisher", Subscriptions: []broker.Subscription{{
 			Name: "mail", PullClientURI: "spiffe://test/receiver", RedriveTopic: "retry", Principal: "coordinator", Partitions: 1,
 			Operators: []broker.Operator{{Name: "admin", ClientURI: "spiffe://test/operator"}},
@@ -62,7 +65,8 @@ func newTestRuntime(t *testing.T) (*Runtime, *blockingStore) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &Runtime{broker: b, service: connectapi.New(b, nil)}
+	brokers := map[string]*broker.Broker{"flint": b}
+	r := &Runtime{brokers: brokers, service: connectapi.New(brokers, nil)}
 	t.Cleanup(func() { r.Close() })
 	return r, store
 }
@@ -87,7 +91,7 @@ func remotePublisher(t *testing.T, h http.Handler) *sdk.Client {
 	transport := srv.Client().Transport.(*http.Transport).Clone()
 	transport.TLSClientConfig.Certificates = []tls.Certificate{pair}
 	t.Cleanup(transport.CloseIdleConnections)
-	client, err := sdk.NewClient(&http.Client{Transport: transport}, srv.URL)
+	client, err := sdk.NewClient(&http.Client{Transport: transport}, srv.URL, "flint")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +101,7 @@ func remotePublisher(t *testing.T, h http.Handler) *sdk.Client {
 func TestNoFallbackAfterUnknown(t *testing.T) {
 	r, store := newTestRuntime(t)
 	ctx := t.Context()
-	client, err := r.NewClient("spiffe://test/publisher")
+	client, err := r.NewClient("spiffe://test/publisher", "flint")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,10 +142,10 @@ func TestNoFallbackAfterUnknown(t *testing.T) {
 func TestWorkerLifecycle(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r, store := newTestRuntime(t)
-		if _, err := r.NewClient("relative"); err == nil {
+		if _, err := r.NewClient("relative", "flint"); err == nil {
 			t.Fatal("bound malformed URI")
 		}
-		c, err := r.NewClient("spiffe://test/receiver")
+		c, err := r.NewClient("spiffe://test/receiver", "flint")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -190,7 +194,7 @@ func TestWorkerLifecycle(t *testing.T) {
 
 func TestTypedNilLookup(t *testing.T) {
 	r, _ := newTestRuntime(t)
-	direct, err := r.NewClient("spiffe://test/publisher")
+	direct, err := r.NewClient("spiffe://test/publisher", "flint")
 	if err != nil {
 		t.Fatal(err)
 	}

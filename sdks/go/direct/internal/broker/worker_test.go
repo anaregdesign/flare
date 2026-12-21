@@ -8,6 +8,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/anaregdesign/camp/workerpool"
+
 	pb "github.com/anaregdesign/whistle/pb/whistle/v1"
 	"github.com/anaregdesign/whistle/sdks/go/direct/internal/storage"
 )
@@ -149,4 +151,55 @@ func TestPushWorkerRechecksActiveHeadAfterRemoteSettlement(t *testing.T) {
 			t.Fatalf("cleanup after %v, native next %d", time.Since(start), f.db.next[s])
 		}
 	})
+}
+
+// Execute exactly one frame with a fixed Consumer for storage fault tests.
+func (b *Broker) process(ctx context.Context, s storage.Scope, owner string) error {
+	f, err := b.store.Receive(ctx, s, owner)
+	if err != nil {
+		return err
+	}
+	settled, err := b.bind(ctx, s, f)
+	if err != nil {
+		return err
+	}
+	a := assignment{b: b, scope: s, owner: owner}
+	h := &transportHead{frame: f, settled: settled}
+	for {
+		done, d, err := a.advance(ctx, h)
+		if done || err != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(d):
+		}
+	}
+}
+
+func (b *Broker) runTask(ctx context.Context, id string, step func(context.Context) workerpool.Result) {
+	p, _ := workerpool.New(workerpool.DefaultLimits())
+	b.pool.Store(p)
+	if err := p.Register(workerpool.Task{ID: id, Step: step}); err != nil {
+		panic(err)
+	}
+	if err := p.Run(ctx); err != nil {
+		panic(err)
+	}
+}
+func (b *Broker) runMaintenance(ctx context.Context) {
+	b.runTask(ctx, b.id("maintenance"), b.maintenanceStep())
+}
+func (b *Broker) runTicks(ctx context.Context, grant access) {
+	b.runTask(ctx, b.id("tick/"+grant.publisher), b.tickStep(grant))
+}
+func (b *Broker) Run(ctx context.Context) {
+	p, _ := workerpool.New(workerpool.DefaultLimits())
+	if err := b.Register(p, p.Register); err != nil {
+		panic(err)
+	}
+	if err := p.Run(ctx); err != nil {
+		panic(err)
+	}
 }

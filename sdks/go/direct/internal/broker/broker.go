@@ -12,7 +12,10 @@ import (
 	"slices"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
+
+	"github.com/anaregdesign/camp/workerpool"
 
 	"github.com/anaregdesign/hitch/sdk"
 	pb "github.com/anaregdesign/whistle/pb/whistle/v1"
@@ -120,10 +123,11 @@ func (g grants) canReadAny(groups []string) bool {
 }
 
 type manifest struct {
-	Namespace                         string
+	Namespace, Scope                  string
 	SigningKey, Incarnation, Topology []byte
 }
 type Broker struct {
+	namespace   string
 	metrics     *brokerMetrics
 	store       storage.Store
 	routes      map[string]route
@@ -133,7 +137,7 @@ type Broker struct {
 	meta        manifest
 	now         func() int64
 	alarm       maintenanceAlarm
-	wake        map[storage.Scope]chan struct{}
+	pool        atomic.Pointer[workerpool.Pool]
 	pullReady   map[storage.Scope]chan struct{}
 	publishGate [256]chan struct{}
 	binding     sync.Map // publication ID -> channel closed when the first local bind returns
@@ -171,12 +175,11 @@ func (b *Broker) grant(caller string, a access) error {
 
 func (b *Broker) auth(caller string) grants { return b.grants[caller] }
 
-func New(ctx context.Context, store storage.Store, topics []Topic) (*Broker, error) {
+func New(ctx context.Context, store storage.Store, namespace string, topics []Topic) (*Broker, error) {
 	b := &Broker{
-		store: store, routes: map[string]route{}, topics: map[string][]string{},
+		namespace: namespace, store: store, routes: map[string]route{}, topics: map[string][]string{},
 		grants: map[string]grants{}, now: func() int64 { return time.Now().UnixMilli() },
-		alarm:     maintenanceAlarm{changed: make(chan struct{}, 1)},
-		wake:      make(map[storage.Scope]chan struct{}),
+
 		pullReady: make(map[storage.Scope]chan struct{}),
 	}
 	for i := range b.publishGate {
@@ -185,6 +188,7 @@ func New(ctx context.Context, store storage.Store, topics []Topic) (*Broker, err
 	seen := map[string]bool{}
 	var layout []string
 	var incarnation []byte
+	var used bool
 	for _, t := range topics {
 		if !sdk.ValidKeyspace(t.Name) || seen[t.Name] || len(t.Subscriptions) == 0 {
 			return nil, errors.New("invalid Topic configuration")
@@ -256,11 +260,12 @@ func New(ctx context.Context, store storage.Store, topics []Topic) (*Broker, err
 					if err != nil {
 						return nil, err
 					}
+					used = used || info.Next != 0 || info.End != 0 || cur.Next != 0
 					if info.Next > cur.Next {
 						return nil, errors.New("Hitch Group is ahead of the Whistle settlement prefix")
 					}
 					b.scopes = append(b.scopes, scope)
-					b.wake[scope] = make(chan struct{}, 1)
+
 					if r.push == nil {
 						b.pullReady[scope] = make(chan struct{}, 1)
 					}
@@ -275,21 +280,44 @@ func New(ctx context.Context, store storage.Store, topics []Topic) (*Broker, err
 	sort.Strings(layout)
 	schema, _ := json.Marshal(layout)
 	topology := hash(schema)
+	verify := func(m *manifest) error {
+		if m == nil || m.Scope != namespace || len(m.SigningKey) != 32 || m.Namespace == "" || !bytes.Equal(m.Topology, topology) || !bytes.Equal(incarnation, m.Incarnation) {
+			return errors.New("Whistle Keyspace manifest mismatch")
+		}
+		b.meta = *m
+		return nil
+	}
 	err := b.update(ctx, func(tx *transaction) error {
 		m, err := read[manifest](tx, "manifest")
 		if err != nil {
 			return err
 		}
 		if m == nil {
-			m = &manifest{Namespace: rand.Text(), SigningKey: randomBytes(), Topology: topology, Incarnation: incarnation}
+			rows, err := store.Scan(ctx, "", "", 1)
+			if err != nil {
+				return err
+			}
+			if used || len(rows) != 0 {
+				// A competing initializer may have won between Get and Scan.
+				winner, err := read[manifest](b.transaction(ctx), "manifest")
+				if err != nil {
+					return err
+				}
+				return verify(winner)
+			}
+			m = &manifest{Scope: namespace, Namespace: rand.Text(), SigningKey: randomBytes(), Topology: topology, Incarnation: incarnation}
 			tx.put("manifest", m)
 		}
-		if len(m.SigningKey) != 32 || m.Namespace == "" || !bytes.Equal(m.Topology, topology) || !bytes.Equal(incarnation, m.Incarnation) {
-			return errors.New("Whistle Keyspace manifest mismatch")
-		}
-		b.meta = *m
-		return nil
+		return verify(m)
 	})
+	if errors.Is(err, storage.ErrUnknown) {
+		// Never resubmit an uncertain create. Only a durable decision is usable.
+		var winner *manifest
+		winner, err = read[manifest](b.transaction(ctx), "manifest")
+		if err == nil {
+			err = verify(winner)
+		}
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -40,19 +40,17 @@ deployed Server.
 Whistle uses the Hitch SDK in Direct mode. Follow the
 [Hitch Store v0.19.0 beta setup](https://github.com/anaregdesign/hitch/blob/v0.19.0/README.md)
 to provision a fresh cluster.
-Give Whistle a dedicated Keyspace and coordinator identity. Make all advertised
-Store origins reachable from Whistle. Keep the coordinator key private to Whistle.
-
-The first v0.3 installation requires a fresh dedicated Keyspace. Follow
-the [migration procedure](delivery-plan.md#storage-and-rollout) before
-moving traffic from an earlier version. When restarting v0.3, keep the
-same Keyspace, coordinator URI SAN, grants and bootstrap policy.
+Give the coordinator an exact grant on every dedicated Keyspace.
+For a fresh [Namespace](namespace.md), start with an empty `whistle.<namespace>`
+and empty protected Groups. Keep the grants, topology, cluster incarnation
+and routing manifest intact on restart. All advertised Store origins must
+be reachable from Whistle. Keep the coordinator key private to Whistle.
 
 For coordinator URI SAN `hitch://coordinator/whistle-prod` and Keyspace
-`whistle`, include the following grant on **every Store**.
+`whistle.flint`, include the following grant on **every Store**.
 
 ```sh
-HITCH_STORE_KEYSPACE_GRANTS=coordinator/whistle-prod=whistle
+HITCH_STORE_KEYSPACE_GRANTS=coordinator/whistle-prod=whistle.flint
 ```
 
 On a shared cluster, include this entry in the comma-separated grants.
@@ -76,19 +74,19 @@ policy digest.
 ```json
 [
   {
-    "keyspace": "whistle", "id": "jobs", "partitions": 1,
+    "keyspace": "whistle.flint", "id": "jobs", "partitions": 1,
     "publishers": ["whistle-prod"],
     "groups": {"mail": ["whistle-prod"], "audit": ["whistle-prod"]},
     "retention_bytes": 1048576, "retain_until_ack": true
   },
   {
-    "keyspace": "whistle", "id": "mail-retry", "partitions": 1,
+    "keyspace": "whistle.flint", "id": "mail-retry", "partitions": 1,
     "publishers": ["whistle-prod"],
     "groups": {"mail": ["whistle-prod"]},
     "retention_bytes": 1048576, "retain_until_ack": true
   },
   {
-    "keyspace": "whistle", "id": "audit-retry", "partitions": 1,
+    "keyspace": "whistle.flint", "id": "audit-retry", "partitions": 1,
     "publishers": ["whistle-prod"],
     "groups": {"audit": ["whistle-prod"]},
     "retention_bytes": 1048576, "retain_until_ack": true
@@ -108,7 +106,7 @@ policy digest.
   can fill the partition and eventually backpressure publishing.
 - Hitch permits up to 64 Topics across the cluster, 128 bootstrap Groups
   per Topic and 256 partitions per Topic. Whistle permits 256 total
-  (Subscription, lane, partition) combinations across both lanes.
+  (Subscription, lane, partition) combinations across both lanes in each Namespace.
   This example uses three Topics and four combinations.
 - Whistle computes the [bootstrap policy digest](../sdks/go/direct/policy.go)
   and [checks each managed Group and partition](../sdks/go/direct/internal/hitchstore/messaging.go).
@@ -126,7 +124,7 @@ TLS listener. Always provide `WHISTLE_TLS_CLIENT_CA_FILE` for Whistle, even if
 the listener trusts multiple products. See the [environment contract](environment.md) for
 the shared terminology and acceptance rules. Resolve paths inside the Server's
 filesystem. Supply only file paths for credentials, and put the contents of
-`topics.json` in `WHISTLE_TOPICS`. The Direct SDK checks the complete routing
+`namespaces.json` in `WHISTLE_NAMESPACES`. The Direct SDK checks the complete routing
 policy, grants and credential references before starting work.
 
 <!-- schema:start -->
@@ -143,57 +141,35 @@ policy, grants and credential references before starting work.
 | `WHISTLE_HITCH_MODE` | Hitch connection mode | whistle, hosting | optional | direct | `direct` | `direct` | false |
 | `WHISTLE_HITCH_SEEDS` | Three Hitch Catalog voters with distinct positive decimal Store IDs and distinct HTTPS origins | whistle, hosting | required in Direct, forbidden in Gateway | comma-separated id=https://host:port | — | `1=https://a:8443,2=https://b:8443,3=https://c:8443` | false |
 | `WHISTLE_HITCH_ENDPOINT` | Hitch Gateway is unsupported, omit this variable | whistle, hosting | forbidden | HTTPS origin | — | — | false |
-| `WHISTLE_HITCH_KEYSPACE` | Dedicated Hitch Keyspace in the bootstrap policy | whistle, hosting | optional | canonical Keyspace name | `whistle` | `whistle` | false |
 | `WHISTLE_HITCH_CA_FILE` | Store CA bundle, up to 1 MiB | whistle, hosting | required | PEM file path | — | `/run/whistle/hitch-ca.pem` | false |
 | `WHISTLE_HITCH_CERT_FILE` | Hitch client certificate chain with one `hitch://coordinator/<id>` URI SAN | whistle, hosting | required | PEM file path | — | `/run/whistle/coordinator.pem` | false |
 | `WHISTLE_HITCH_KEY_FILE` | Hitch client private key matching the coordinator certificate | whistle, hosting | required | PEM file path | — | `/run/whistle/coordinator-key.pem` | true |
 | `WHISTLE_HITCH_POLICY_FILE` | Complete HITCH_STORE_MESSAGING bootstrap array across all Keyspaces, up to 1 MiB | whistle, hosting | required | JSON file path | — | `/run/whistle/messaging.json` | false |
-| `WHISTLE_TOPICS` | Source Topics and Subscriptions with client URI grants and outbound Push destinations | whistle, hosting | required | nonempty JSON array | — | — | true |
+| `WHISTLE_NAMESPACES` | Explicit Namespace names and their Topics, Subscriptions, URI grants and Push destinations | whistle, hosting | required | nonempty JSON array | — | — | true |
 
 <!-- schema:end -->
 
-### Upgrade the Server environment to v0.7.0
+### Connect clients
 
-- Omit optional settings to use their defaults. Remove assignments such as
-  `WHISTLE_LISTEN_ADDR=`. Empty or whitespace-only values fail startup.
-- Omit `WHISTLE_HITCH_MODE` or set it to `direct`. Whistle uses only Hitch
-  Direct. Remove `WHISTLE_HITCH_ENDPOINT`, even when its value is empty.
-- Choose a fixed numeric listener port in the range 1–65535. Replace a
-  port of zero with an available port before starting the new Server.
-- Keep all three Store IDs and specify every port explicitly, using decimal
-  digits without leading zeros. For example, change `1=https://store-1`
-  to `1=https://store-1:443` when the Store listens on the HTTPS default port.
-  Keep the grant, coordinator and Keyspace unchanged.
-- Apply these settings to every replica before replacing the image. The same
-  explicit seeds and omitted optional settings also work on Server v0.6.0
-  during rollout or rollback. This configuration change requires no data
-  migration.
-
-### Upgrade authentication to v0.8.0
-
-Provision the client CA and issue one certificate per application identity.
-Update every replica, client and [scraper](metrics.md) together. Replace
-`publish_token_file`, `pull_token_file`, `history_token_file` and
-`operators[].token_file` with the URI fields below. Remove
-`WHISTLE_METRICS_TOKEN_FILE` and use `WHISTLE_TLS_METRICS_CLIENT_URIS`.
-Inbound bearer credentials have no effect. Keep the outbound Push credential,
-the Hitch coordinator and the existing Keyspace. Preserve the previous
-configuration separately for a coordinated rollback.
-
-Use `sdk.NewClient(httpClient, endpoint)` with an HTTPS origin and a
-[client certificate](../examples/mail/main.go), or `runtime.NewClient(uri)`
+Use `sdk.NewClient(httpClient, endpoint, "flint")` with an HTTPS origin and a
+[client certificate](../examples/mail/main.go), or `runtime.NewClient(uri, "flint")`
 inside a trusted Direct host. The [Node.js SDK](../sdks/node/README.md)
-takes `{baseUrl, ca, cert, key}`. ACK tokens and page tokens retain their
-existing meanings.
+takes `{namespace, baseUrl, ca, cert, key}`. Keep each Receipt and continuation
+with the client for its origin. Raw RPCs require `namespace` at the top level.
+Both Pull and Push deliveries identify the Namespace.
 
 ## Topics and credentials
 
-Save the following as `topics.json`. Replace the example Push endpoint with
-your receiver. Include only source Topics at the top level. The redrive
+Save the following as `namespaces.json`. Replace the example Push endpoint with
+your receiver. Specify a nonempty array of distinct names matching
+`^[a-z][a-z0-9-]*$`, at most 56 ASCII bytes per name. The cluster budget of
+64 Topics permits at most 32 Namespaces because each needs at least one
+source Topic and one private redrive Topic. Each `topics` array contains
+only source Topics. The redrive
 Topic names refer to the private routes in `messaging.json`.
 
 ```json
-[
+[{"name":"flint","topics":[
   {
     "name": "jobs",
     "publish_client_uri": "spiffe://example.org/publisher",
@@ -221,15 +197,15 @@ Topic names refer to the private routes in `messaging.json`.
       }
     ]
   }
-]
+]}]
 ```
 
-Use distinct Subscription names across all Topics. Keyspaces, Topics,
+Use distinct Subscription names across all Topics within each Namespace. Topics,
 Subscriptions and operator names use `[0-9A-Za-z][0-9A-Za-z._/-]{0,63}`.
 Choose exactly one of `pull_client_uri` and `push` per Subscription.
 Supply at least one named operator per Subscription, with names unique
 within that Subscription. The history grant is optional. Omit
-unused options. Whistle rejects JSON nulls in `WHISTLE_TOPICS`.
+unused options. Whistle rejects JSON nulls in `WHISTLE_NAMESPACES`.
 
 RPC clients authenticate with [mTLS](authentication.md). Use exactly one URI SAN per certificate.
 Read access covers `GetProgress`, `GetEvent`, `GetSubscription` and
@@ -255,7 +231,7 @@ images and source control. Whistle rejects repeated values.
 ## Subscription delivery settings
 
 To bound concurrent attempts and space out reservations, include the
-following optional fields inside one Subscription in `WHISTLE_TOPICS`.
+following optional fields inside one Subscription in `WHISTLE_NAMESPACES`.
 
 ```json
 {
@@ -286,7 +262,7 @@ for a temporary stop. A pause preserves active attempts.
 ## Periodic ticks
 
 For a receiver that periodically checks for outstanding work, add
-`"tick_interval": "1m"` beside `"name"` in a source Topic in `WHISTLE_TOPICS`.
+`"tick_interval": "1m"` beside `"name"` in a source Topic in `WHISTLE_NAMESPACES`.
 Use a Go duration representing whole seconds from `1s` through `24h`. Omit
 the field to disable ticks. Empty strings, null and zero are invalid.
 Apply the same interval to all replicas. A change in interval changes
@@ -355,7 +331,7 @@ share Whistle's network namespace.
 
 ## Run Whistle
 
-Prepare `/srv/whistle` on the host with `messaging.json`, `topics.json`, the
+Prepare `/srv/whistle` on the host with `messaging.json`, `namespaces.json`, the
 outbound Push file `audit-receiver` and the PEM files below. Omit `audit-receiver`
 if using the Google audience. Mount only files meant for Whistle.
 Give container UID/GID `65532:65532` read access and directory
@@ -363,8 +339,8 @@ traversal. Replace the Store origins and use a server certificate valid
 for the hostname clients use.
 
 ```sh
-WHISTLE_TOPICS="$(cat /srv/whistle/topics.json)"
-export WHISTLE_TOPICS
+WHISTLE_NAMESPACES="$(cat /srv/whistle/namespaces.json)"
+export WHISTLE_NAMESPACES
 docker build -t whistle:local .
 docker run --rm --name whistle --read-only \
   --mount type=bind,source=/srv/whistle,target=/run/whistle,readonly \
@@ -374,13 +350,12 @@ docker run --rm --name whistle --read-only \
   --env WHISTLE_TLS_KEY_FILE=/run/whistle/tls-key.pem \
   --env WHISTLE_TLS_CLIENT_CA_FILE=/run/whistle/client-ca.pem \
   --env WHISTLE_HITCH_MODE=direct \
-  --env WHISTLE_HITCH_KEYSPACE=whistle \
   --env WHISTLE_HITCH_SEEDS=1=https://store-1.example.com:8443,2=https://store-2.example.com:8443,3=https://store-3.example.com:8443 \
   --env WHISTLE_HITCH_CA_FILE=/run/whistle/hitch-ca.pem \
   --env WHISTLE_HITCH_CERT_FILE=/run/whistle/coordinator.pem \
   --env WHISTLE_HITCH_KEY_FILE=/run/whistle/coordinator-key.pem \
   --env WHISTLE_HITCH_POLICY_FILE=/run/whistle/messaging.json \
-  --env WHISTLE_TOPICS \
+  --env WHISTLE_NAMESPACES \
   whistle:local
 ```
 

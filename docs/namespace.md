@@ -1,18 +1,14 @@
 # Whistle Namespace contract
 
 [Issue #47](https://github.com/anaregdesign/whistle/issues/47) tracks this
-**breaking change**. A publisher will be able to use the Topic `orders` in
+**breaking change**. A publisher can use the Topic `orders` in
 both `flint` and `preview` through the same endpoint. Each Namespace keeps
 its own delivery history.
 
 ## Scope
 
-At [main, 6812ecb](https://github.com/anaregdesign/whistle/commit/6812ecbf55f9d98b26d1d957965098bf93ceeb89),
-[Server v0.10.0](hosting.md) and Direct v0.9.0 use one
-`WHISTLE_HITCH_KEYSPACE` per Runtime. The [16 RPCs](../pb/proto/whistle/v1/whistle.proto)
-have no Namespace field. Today a valid `Publish` for `orders` uses the
-Runtime's configured Keyspace. The target rejects that same request until
-the caller selects a Namespace.
+Each of the [16 RPCs](../pb/proto/whistle/v1/whistle.proto) requires an explicit
+`namespace`. Register the routes with [WHISTLE_NAMESPACES](configuration.md#topics-and-credentials).
 
 Start with empty, explicitly provisioned Keyspaces. Update `whistle.v1` in
 place. Delete compatibility-only SDK methods, API paths, settings, adapters,
@@ -144,14 +140,7 @@ with the logical Namespace or reset progress after a failed check.
 
 ## Verification
 
-The [current evidence](verification.md) covers the deployed contract.
-WH-NS-01 through WH-NS-05 remain **unverified**. Model name resolution,
-history isolation and settlement in Lean. Compare the same cases against
-Go and Node.js. Test two replicas with live Hitch in standalone and hosted
-modes, including lost replies, worker takeover, a full queue, concurrent
-initialization and restart. Inspect both histories and Group positions after
-rejection.
-
-These checks assume correct external user authorization, provisioned Hitch
-grants and eventual storage availability. The wire representation and
-registration settings need separate implementation review.
+The [verification record](verification.md#namespace) separates Lean proofs,
+Go and Node.js comparisons, multi-replica tests and assumptions. Run
+`scripts/check-hosting.sh` after `lake build` in `formal`. Exercise real
+storage with `scripts/check-hitch.sh` and `WHISTLE_TEST_DIRECT=1 scripts/check-hitch.sh`.

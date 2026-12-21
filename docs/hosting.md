@@ -15,7 +15,7 @@ Handler, Direct, Remote, grant, worker, admission and drain.
 | WH01 | host | Process responsible for the listener, signals and shutdown. | WH-HOST-01, WH-HOST-06 |
 | WH02 | hosting package | Public Go package in the Server module that connects the host to one Direct Runtime. | WH-HOST-01, WH-HOST-05 |
 | WH03 | product roots | Client CA certificates loaded for Whistle, independent of the listener's combined trust roots. | WH-HOST-03 |
-| WH04 | worker run | One accepted invocation of `RunWorkers`, including its cancellation context. | WH-HOST-05, WH-HOST-06 |
+| WH04 | worker run | One activation of the pool with the required Whistle registrations. | WH-HOST-05, WH-HOST-06 |
 | WH05 | readiness | Decision at the end of a bounded storage check during one active worker run. | WH-HOST-05, WH-HOST-06 |
 | WH06 | listener settings | Server address, serving certificate and private key. | WH-HOST-01 |
 | WH07 | routing manifest | Durable record checked or initialized by Direct when opening the broker. | WH-HOST-02, WH-HOST-06 |
@@ -32,7 +32,7 @@ Handler, Direct, Remote, grant, worker, admission and drain.
 the client CA and optional metrics grants. Only `LoadServer` reads listener settings. Preserve the [field rules](environment.md) in both modes.
 
 **WH-HOST-02** Require three distinct Hitch Direct seeds and the coordinator
-identity for the dedicated Keyspace. Preserve the complete cluster messaging
+identity for all registered [Namespaces](namespace.md). Preserve the complete cluster messaging
 policy and original Topics JSON. Direct checks grants and the routing manifest.
 Reject Gateway, duplicate fields and inconsistent grants before serving.
 Keep credentials out of diagnostics.
@@ -88,15 +88,15 @@ Supervise `RunWorkers` on a separate Runtime and require `Ready` there.
 Storage readiness alone cannot establish delivery progress. The standalone
 Server still requires its local worker run.
 
-**WH-EVT-03** Use the same application Keyspace, policy, routing manifest,
+**WH-EVT-03** Use the same Namespace set, policy, routing manifest,
 product roots and grants on the RPC-only replica and its worker. Keep
-independent applications in separate Keyspaces. Reject a different policy
+separate histories in distinct derived Keyspaces. Reject a different policy
 or unauthorized caller. A worker can deliver a publication from another
 replica. Require confirmed settlement before the Hitch Ack.
 
 ## Use the hosting package
 
-Install `github.com/anaregdesign/whistle/server/hosting@v0.10.0`. The
+Install `github.com/anaregdesign/whistle/server/hosting@v0.11.0`. The
 [Go example](../server/hosting/example_test.go) shows how to mount the
 Handler. The standalone Server and a shared host use the same
 [Runtime](../server/hosting/runtime.go).
@@ -108,19 +108,25 @@ Handler. The standalone Server and a shared host use the same
    only if enabled. Require TLS 1.3 or later and verify client certificates.
    Preserve the request TLS state. The hosting package rechecks the client
    leaf against the product roots before Direct binds the caller.
-3. Start and supervise `RunWorkers` and expose `Ready` under the host's
-   probe policy. An unexpected return requires shutdown, even with a nil
-   error. On an RPC-only replica skip `RunWorkers` and use `StorageReady`.
-   Stop local callers before drain. `NewClient` binds a caller authenticated
-   by the trusted host. Existing Direct clients stop at `Close`.
+3. Call `RegisterWorkers(pool)` once before the host starts the shared
+   [Camp pool](https://github.com/anaregdesign/camp/tree/v0.1.0/workerpool).
+   Discard an unstarted pool if registration fails. Supervise `pool.Run(ctx)`
+   and check `Ready`. A standalone process uses `RunWorkers(ctx)` to run
+   the same tasks on a dedicated pool. On RPC-only replicas, skip both
+   calls and use `StorageReady`. Bind `NewClient(callerURI, namespace)`
+   only after authenticating the caller.
 4. Call `Drain`, shut down HTTP with a deadline and call `Close`.
    The host owns blocked HTTP readers and writers. On timeout, close the
    connections. Keep the delivery policy and routing manifest for restart.
 
-## Migration
+## Worker ownership
 
-The standalone Server keeps its settings, Protobuf paths, data formats and
-Go client. Server v0.10.0 uses Direct v0.9.0. Keep at least one
-worker run active during migration. Restore the standalone command with
-its listener settings to roll back. Review [verification](verification.md#hosting-whistle) for the exact
-proof and test coverage.
+The host drains the shared pool and joins `Run` before closing its products.
+Closing a borrowed registration stops Whistle callbacks and waits for active
+work, leaving the pool under host control. Camp rotates stream opportunities
+with a 350 ms read deadline. Each assignment keeps a stable Hitch Consumer
+while a Step binds a frame and separate Steps check settlement, dispatch
+Push attempts and acknowledge confirmed prefixes. Waiting for Pull or retry
+consumes no worker or stream. One inspection task per Namespace rotates
+through its scopes. Hitch's 30-second assignment can outlive the stream,
+so a new replica may wait for takeover and retry backoff.

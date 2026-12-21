@@ -18,8 +18,8 @@ type Config struct {
 // listener may include additional issuers. The product keeps its own roots.
 func (c Config) ClientCAFile() string { return c.product.ClientCAFile }
 
-// Keyspaces returns the dedicated Hitch Keyspace for collision checks.
-func (c Config) Keyspaces() []string { return []string{c.product.Keyspace} }
+// Keyspaces returns the dedicated Hitch Keyspaces for collision checks.
+func (c Config) Keyspaces() []string { return c.product.Keyspaces() }
 
 // Load reads WHISTLE_* product settings and mounted files. It ignores
 // WHISTLE_LISTEN_ADDR, WHISTLE_TLS_CERT_FILE and WHISTLE_TLS_KEY_FILE.

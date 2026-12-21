@@ -18,7 +18,7 @@ type measuredStore struct {
 
 // Store measures the broker's storage interface. A single Apply can include
 // preparation and reconciliation, and one Scan can cross several shards.
-func (m *Metrics) Store(store storage.Store) storage.Store {
+func (m *Metrics) Store(store storage.Store, namespace string) storage.Store {
 	s := &measuredStore{
 		store: store,
 		calls: prometheus.NewCounterVec(prometheus.CounterOpts{
@@ -32,7 +32,7 @@ func (m *Metrics) Store(store storage.Store) storage.Store {
 			Name: "whistle_storage_mutations_total", Help: "Keys written or deleted by confirmed successful Apply calls.",
 		}, []string{"source"}),
 	}
-	m.Registry.MustRegister(s.calls, s.duration, s.writes)
+	prometheus.WrapRegistererWith(prometheus.Labels{"namespace": namespace}, m.Registry).MustRegister(s.calls, s.duration, s.writes)
 	return s
 }
 

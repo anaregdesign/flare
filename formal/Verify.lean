@@ -1,4 +1,5 @@
 import Lean
+import Namespace
 import Hosting
 import Authentication
 import ServiceOperations
@@ -22,10 +23,12 @@ open Lean
 -- dependency outside Lean's three standard logical assumptions.
 run_cmd do
   let env ← getEnv
-  let mods := #[`Hosting, `Authentication, `ServiceOperations, `Configuration, `Publication, `Dispatch, `Recovery, `Transport, `Whistle, `Schedule, `DeliveryPolicy, `Flow, `Settlement, `History, `Sdk, `ClientParity]
+  let mods := #[`Namespace, `Hosting, `Authentication, `ServiceOperations, `Configuration, `Publication, `Dispatch, `Recovery, `Transport, `Whistle, `Schedule, `DeliveryPolicy, `Flow, `Settlement, `History, `Sdk, `ClientParity]
   let allowed := #[`propext, `Classical.choice, `Quot.sound]
   -- Keep the observed Push retry contract in the checked inventory.
-  for required in #[`Whistle.Settlement.push_rechecked, `Whistle.Settlement.push_only_conflict_retries,
+  for required in #[`Whistle.Namespace.exact, `Whistle.Namespace.ascii, `Whistle.Namespace.injective,
+      `Whistle.Namespace.selected, `Whistle.Namespace.advances, `Whistle.Namespace.fresh,
+      `Whistle.Namespace.reopen, `Whistle.Namespace.winner, `Whistle.Settlement.push_rechecked, `Whistle.Settlement.push_only_conflict_retries,
       `Whistle.Settlement.push_cutoff, `Whistle.Settlement.push_unknown_stops,
       `Whistle.Settlement.push_conflicts_preserve, `Whistle.Settlement.push_success_window,
       `Whistle.Settlement.push_safe, `Whistle.Settlement.push_ninth_submission] do

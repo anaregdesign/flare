@@ -72,7 +72,7 @@ func (f *fixture) checkClientIdentities() {
 	} {
 		hc := applicationClient(t, tc.role)
 		c := pbconnect.NewWhistleServiceClient(hc, base)
-		req := connect.NewRequest(&pb.LookupPublishRequest{Topic: "jobs", Id: "unauthorized"})
+		req := connect.NewRequest(&pb.LookupPublishRequest{Namespace: "flint", Topic: "jobs", Id: "unauthorized"})
 		claim(req.Header(), "publisher")
 		_, err := c.LookupPublish(t.Context(), req)
 		expectCode(t, err, tc.code)

@@ -7,7 +7,7 @@ const other = Buffer.alloc(32, 2).toString("base64");
 const offset = "18446744073709551615";
 const message = { topic: "jobs", id: "a/1", data: "AP8=", notBefore: "100", expiresAt: "200" };
 const origin = { eventId: event, partition: 255, offset };
-const push = {
+const push = { namespace: "flint",
   message, origin, subscription: "audit", publicationId: "pub", deliveryId: "del",
   lane: "LANE_NORMAL", transportEventId: event, partition: 255, offset,
   cycle: "0", attempt: 32, deadline: "200", pushDeadline: "200",

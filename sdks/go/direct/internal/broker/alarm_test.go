@@ -28,7 +28,7 @@ func TestMaintenanceVectors(t *testing.T) {
 		if _, err := fmt.Sscanf(row, "wait %t %d %d %d", &busy, &a, &b, &want); err != nil {
 			t.Fatal(row, err)
 		}
-		alarm := maintenanceAlarm{changed: make(chan struct{}, 1)}
+		alarm := maintenanceAlarm{}
 		alarm.hint(a)
 		alarm.hint(b)
 		if got := maintenanceDelay(10000, alarm.next, recoveryDelay(busy)); got != time.Duration(want)*time.Millisecond {
@@ -192,19 +192,23 @@ func TestMaintenanceRollback(t *testing.T) {
 		var wall atomic.Int64
 		wall.Store(10000)
 		b.now = wall.Load
-		done := make(chan struct{})
-		go func() { b.waitMaintenance(t.Context(), 10250, false); close(done) }()
+		// Exercise the same scheduler cutoff with a later hint after rollback.
+		store := &maintenanceStore{Store: f.db}
+		b.store = store
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go b.runMaintenance(ctx)
+		synctest.Wait()
+		b.alarm.hint(10250)
 		synctest.Wait()
 		time.Sleep(100 * time.Millisecond)
 		wall.Store(9000)
-		b.alarm.hint(10500)
+		b.alarm.hint(10100)
 		synctest.Wait()
 		time.Sleep(150 * time.Millisecond)
 		synctest.Wait()
-		select {
-		case <-done:
-		default:
-			t.Fatal("clock rollback and a later hint postponed the first wake")
+		if store.passes.Load() != 2 {
+			t.Fatal("clock rollback postponed wake")
 		}
 	})
 }

@@ -6,8 +6,8 @@ Whistle delivers messages from a Topic to its Subscriptions by Pull or Push. The
 
 [Issue #41](https://github.com/anaregdesign/whistle/issues/41) tracks the authentication change and documentation checks.
 
-The [Namespace proposal](namespace.md) tracks WH-NS-01 through WH-NS-05
-separately from this released contract.
+Every operation names a [Namespace](namespace.md). A single endpoint can serve
+the same Topic and Subscription names across independent histories.
 
 ## Common glossary
 
@@ -22,6 +22,7 @@ defines handler and admission measurements. The [hosting glossary](hosting.md#gl
 | IDs | Contract | Responsibility |
 | --- | --- | --- |
 | GO-01 to GO-06 | [Go SDK](../sdks/go/contract.md) | Bind the caller and execution route. Share behavior across Direct and Remote. |
+| WH-NS-01 to WH-NS-05 | [Namespaces](namespace.md) | Bind clients, derive storage, isolate histories and schedule bounded workers. |
 | WH-EVT-01 to WH-EVT-03 | [Worker scheduling and RPC-only replicas](hosting.md) | Keep deadline recovery and readiness separate. |
 | WH-HOST-01 to WH-HOST-06 | [Hosting](hosting.md) | Reuse the Server configuration and supervise delivery on a shared listener. |
 | CFG-01 to CFG-07 | [Environment](environment.md) | Load and validate the command settings before startup. |
@@ -43,17 +44,10 @@ for missing credentials and ambiguous names.
 The [verification record](verification.md) maps the requirements to Lean
 claims, executable tests, assumptions and remaining limits.
 
-## Migration
+## Provisioning
 
-Go SDK, Direct SDK and Server v0.8.0 and Node.js SDK v0.2.0 replace
-incoming bearer tokens with mTLS. Configure the client CA, Topic and
-Subscription URI grants and a [scraper](metrics.md) identity. Without a
-scrape grant the route returns 404. Health probes still accept HTTPS
-without a client certificate. Outbound Push credentials remain separate.
-Follow the [upgrade instructions](configuration.md#upgrade-authentication-to-v080).
-
-See [configuration](configuration.md) for the generated settings reference
-and [Prometheus](prometheus.md) for dashboard changes.
+Provision empty Keyspaces, the full cluster policy and [client URI grants](authentication.md).
+Use the [generated reference](configuration.md) for settings and [Prometheus](prometheus.md) for probes.
 
 ## Product contract
 
@@ -92,7 +86,7 @@ retain the spellings in the [schema](../pb/proto/whistle/v1/whistle.proto).
 
 Whistle is a general-purpose asynchronous Pub/Sub service alongside Flashlight.
 Whistle uses the public Hitch Direct SDK over mTLS. Whistle needs a dedicated
-Keyspace, coordinator identity and no CDC. No Flashlight, SMTP, application
+Keyspace per Namespace, a coordinator identity and no CDC. No Flashlight, SMTP, application
 database or cloud provider participates in a Whistle transaction.
 
 At startup, the Server applies [CFG-01 through CFG-07](environment.md)
@@ -130,10 +124,7 @@ and any redrive Topic exposed as a publish target. Check the operator's
 manifest against the provisioned policy and verify available live Group
 fields using Inspect. Match the full bootstrap PolicyDigest because
 Inspect alone cannot enumerate publisher grants, other Groups or CDC.
-Pin the deployment history. A restore or topology migration requires a
-coordinated stop, a new history ID (`manifest.Namespace`) for new publications,
-fencing of old Receipts and reconciliation of outstanding obligations and
-external effects.
+Verify each Namespace's routing manifest before serving. Never reset history after a failed check.
 
 [Hitch policy limits](https://github.com/anaregdesign/hitch/blob/v0.19.0/store/internal/messaging/policy.go)
 apply to the whole cluster. Count other workloads, original Topics and

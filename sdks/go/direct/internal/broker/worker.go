@@ -4,63 +4,164 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"log/slog"
-	"sync"
+	"sync/atomic"
 	"time"
+
+	"github.com/anaregdesign/camp/workerpool"
 
 	pb "github.com/anaregdesign/whistle/pb/whistle/v1"
 	"github.com/anaregdesign/whistle/sdks/go/direct/internal/storage"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
-func (b *Broker) signal(s storage.Scope) {
-	select {
-	case b.wake[s] <- struct{}{}:
-	default:
-	}
+func (b *Broker) id(kind string) string {
+	return "whistle/" + b.namespace + "/" + b.meta.Namespace + "/" + kind
 }
 
-func (b *Broker) Run(ctx context.Context) {
-	var workers sync.WaitGroup
+func (b *Broker) scopeID(kind string, s storage.Scope) string {
+	return fmt.Sprintf("%s/%s/%s/%d", b.id(kind), component(s.Group), component(s.Topic), s.Partition)
+}
+func (b *Broker) wake(id string) {
+	if pool := b.pool.Load(); pool != nil {
+		_ = pool.Wake(id)
+	}
+}
+func (b *Broker) signal(s storage.Scope) { b.wake(b.scopeID("head", s)) }
+
+// Register installs metadata only. Camp owns scheduling and all timers.
+// Each task is serial. Each assignment retains just its stable Consumer
+// and at most one transport identity, never a payload or a waiting goroutine.
+func (b *Broker) Register(pool *workerpool.Pool, register func(workerpool.Task) error) error {
+	b.pool.Store(pool)
+	add := func(id, kind string, cost workerpool.Cost, step func(context.Context) workerpool.Result) error {
+		return register(workerpool.Task{ID: id, Path: []string{b.namespace, "whistle", kind, id}, Cost: cost, Step: step})
+	}
+	worker := workerpool.Cost{Workers: 1, Bytes: 2 << 20}
+	if err := add(b.id("maintenance"), "maintenance", worker, b.maintenanceStep()); err != nil {
+		return err
+	}
 	for _, g := range b.grants {
 		for _, grant := range g.publishers {
 			if grant.tickInterval > 0 {
-				workers.Go(func() { b.runTicks(ctx, grant) })
+				if err := add(b.id("tick/"+grant.publisher), "tick", worker, b.tickStep(grant)); err != nil {
+					return err
+				}
 			}
 		}
 	}
 	if b.metrics != nil {
-		workers.Go(func() { b.sampleQueues(ctx) })
+		idx := 0
+		if err := add(b.id("sample"), "sample", workerpool.Cost{Controls: 1, Bytes: 1 << 20}, func(ctx context.Context) workerpool.Result {
+			b.sampleQueue(ctx, b.scopes[idx])
+			idx = (idx + 1) % len(b.scopes)
+			return after(max(500*time.Millisecond, 15*time.Second/time.Duration(len(b.scopes))))
+		}); err != nil {
+			return err
+		}
 	}
-	workers.Go(func() { b.runMaintenance(ctx) })
+	// Inspect in rotation even when every stream slot belongs to another
+	// Namespace. A hint never grants permission to advance the native Group.
+	idx := 0
+	if err := add(b.id("inspect"), "inspect", workerpool.Cost{Controls: 1, Bytes: 64 << 10}, func(ctx context.Context) workerpool.Result {
+		s := b.scopes[idx]
+		idx = (idx + 1) % len(b.scopes)
+		check, cancel := context.WithTimeout(ctx, time.Second)
+		defer cancel()
+		if p, err := b.store.Inspect(check, s); err == nil && p.Next < p.End {
+			b.wake(b.scopeID("receive", s))
+		}
+		return after(250 * time.Millisecond)
+	}); err != nil {
+		return err
+	}
 	for _, scope := range b.scopes {
-		workers.Go(func() {
-			owner := "whistle-" + rand.Text()
-			delay := 250 * time.Millisecond
-			for ctx.Err() == nil {
-				err := b.process(ctx, scope, owner)
-				if ctx.Err() != nil {
-					return
-				}
-				if err == nil {
-					delay = 250 * time.Millisecond
-					continue
-				}
-				if b.metrics != nil {
-					b.metrics.workerRetries.WithLabelValues(b.scopeLabels(scope)...).Inc()
-				}
-				// Never log a storage or transport error with embedded message material.
-				slog.Warn("retrying transport", "topic", scope.Topic, "group", scope.Group, "partition", scope.Partition, "delay", delay, "cause", workerErrorClass(err))
-				select {
-				case <-ctx.Done():
-					return
-				case <-time.After(delay):
-				}
-				delay = min(4*time.Second, delay*2)
-			}
-		})
+		a := &assignment{b: b, scope: scope, owner: "whistle-" + rand.Text(), backoff: 250 * time.Millisecond}
+		if err := add(b.scopeID("receive", scope), "receive", workerpool.Cost{Streams: 1, Bytes: 2 << 20}, a.receive); err != nil {
+			return err
+		}
+		if err := add(b.scopeID("head", scope), "head", worker, a.progress); err != nil {
+			return err
+		}
 	}
-	workers.Wait()
+	return nil
+}
+
+type transportHead struct {
+	frame   storage.Frame
+	settled bool
+}
+type assignment struct {
+	b       *Broker
+	scope   storage.Scope
+	owner   string
+	head    atomic.Pointer[transportHead]
+	backoff time.Duration // owned by the receive task
+}
+
+func after(d time.Duration) workerpool.Result { return workerpool.Result{Next: time.Now().Add(d)} }
+
+func (a *assignment) retry(err error, d time.Duration) workerpool.Result {
+	b, s := a.b, a.scope
+	if b.metrics != nil {
+		b.metrics.workerRetries.WithLabelValues(b.scopeLabels(s)...).Inc()
+	}
+	slog.Warn("retrying transport", "namespace", b.namespace, "topic", s.Topic, "group", s.Group, "partition", s.Partition, "delay", d, "cause", workerErrorClass(err))
+	return workerpool.Result{More: true, RetryAt: time.Now().Add(d)}
+}
+
+func (a *assignment) receive(ctx context.Context) workerpool.Result {
+	if a.head.Load() != nil {
+		return workerpool.Result{}
+	}
+	b, s := a.b, a.scope
+	// Bound even an entirely idle stream. Keep its byte reservation through
+	// the synchronous bind, then release it while waiting for application ACK.
+	read, cancel := context.WithTimeout(ctx, 350*time.Millisecond)
+	f, err := b.store.Receive(read, s, a.owner)
+	idle := read.Err() != nil
+	cancel()
+	if idle && err != nil {
+		return after(100 * time.Millisecond)
+	}
+	if err != nil {
+		d := a.backoff
+		a.backoff = min(4*time.Second, d*2)
+		return a.retry(err, d)
+	}
+	a.backoff = 250 * time.Millisecond
+	return workerpool.WithWorker(ctx, func(ctx context.Context) workerpool.Result {
+		bound, stop := context.WithTimeout(ctx, 5*time.Second)
+		defer stop()
+		done, err := b.bind(bound, s, f)
+		if err != nil {
+			return a.retry(err, a.backoff)
+		}
+		a.head.Store(&transportHead{frame: storage.Frame{ID: f.ID, Token: f.Token, Offset: f.Offset}, settled: done})
+		b.signal(s)
+		return workerpool.Result{}
+	})
+}
+
+func (a *assignment) progress(ctx context.Context) workerpool.Result {
+	h := a.head.Load()
+	if h == nil {
+		return workerpool.Result{}
+	}
+	// Hold the worker and send budget before reserving a Push attempt.
+	step, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	done, delay, err := a.advance(step, h)
+	if err != nil || done {
+		a.head.Store(nil)
+		a.b.wake(a.b.scopeID("receive", a.scope))
+		if err != nil {
+			return a.retry(err, 250*time.Millisecond)
+		}
+		return workerpool.Result{}
+	}
+	return after(delay)
 }
 
 func workerErrorClass(err error) string {
@@ -80,79 +181,51 @@ func workerErrorClass(err error) string {
 	}
 }
 
-func (b *Broker) process(ctx context.Context, s storage.Scope, owner string) error {
-	f, err := b.store.Receive(ctx, s, owner)
-	if err != nil {
-		return err
-	}
-	done, err := b.bind(ctx, s, f)
-	if err != nil {
-		return err
-	}
+// One bounded application decision. Retry, Pull and remote settlement
+// checks become deadlines, never sleeps while holding pool capacity.
+func (a *assignment) advance(ctx context.Context, h *transportHead) (bool, time.Duration, error) {
+	b, s, owner, f := a.b, a.scope, a.owner, h.frame
 	r := b.routes[s.Group]
-	l := r.laneFor(s)
-	for !done {
-		var delay time.Duration
-		if r.push != nil {
-			// Drop earlier hints (including our own retry settlement)
-			// before reserve reads and guards this exact transport head.
-			select {
-			case <-b.wake[s]:
-			default:
-			}
-			claim, retryWait, err := b.reserve(ctx, r, l, s.Partition, owner, &f)
-			if err != nil {
-				return err
-			}
-			if claim != nil {
-				result, err := b.send(ctx, r, claim)
-				if errors.Is(err, ErrStale) {
-					slog.Warn("stale Push attempt", "group", s.Group, "partition", s.Partition,
-						"attempt", claim.delivery.Attempt, "conflicts", claim.pushLease.conflicts)
-				}
-				if err != nil && !errors.Is(err, ErrStale) {
-					return err
-				}
-				// Only the confirmed KV decision can retire this offset.
-				if err == nil && result.SettledNext > f.Offset {
-					break
-				}
-				continue
-			}
-			delay = retryWait
+	if !h.settled && r.push != nil {
+		claim, retryWait, err := b.reserve(ctx, r, r.laneFor(s), s.Partition, owner, &f)
+		if err != nil {
+			return false, 0, err
 		}
-		if delay == 0 {
-			// Pull or a Push with no known retry deadline. Check for a
-			// settlement by another invocation before waiting.
-			c, err := cursorFor(b.transaction(ctx), s)
+		if claim != nil {
+			result, err := b.send(ctx, r, claim)
+			if errors.Is(err, ErrStale) {
+				return false, 0, nil
+			}
 			if err != nil {
-				return err
+				return false, 0, err
 			}
-			if c.Next > f.Offset {
-				break
+			if result.SettledNext <= f.Offset {
+				return false, 0, nil
 			}
-			if c.Next != f.Offset || c.ID == "" {
-				return errInvariant
-			}
-			delay = 500 * time.Millisecond
-		}
-		// Wake promptly for local completions. Periodically recheck KV for
-		// settlements committed by another instance or a lost notification.
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-b.wake[s]:
-		case <-time.After(delay):
+			h.settled = true
+		} else if retryWait > 0 {
+			return false, retryWait, nil
 		}
 	}
-	if err = b.store.Ack(ctx, s, owner, f.Token); err != nil {
+	if !h.settled {
+		c, err := cursorFor(b.transaction(ctx), s)
+		if err != nil {
+			return false, 0, err
+		}
+		if c.Next == f.Offset && c.ID != "" {
+			return false, 500 * time.Millisecond, nil
+		}
+		if c.Next <= f.Offset {
+			return false, 0, errInvariant
+		}
+	}
+	if err := b.store.Ack(ctx, s, owner, f.Token); err != nil {
 		info, inspectErr := b.store.Inspect(ctx, s)
-		if inspectErr == nil && info.Next > f.Offset {
-			return nil
+		if inspectErr != nil || info.Next <= f.Offset {
+			return false, 0, err
 		}
-		return err
 	}
-	return nil
+	return true, 0, nil
 }
 
 func (b *Broker) send(ctx context.Context, r route, res *reservation) (*pb.HistoryRecord, error) {

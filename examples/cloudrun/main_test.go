@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"cloud.google.com/go/auth"
-	"github.com/anaregdesign/whistle/sdks/go"
+	sdk "github.com/anaregdesign/whistle/sdks/go"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
@@ -58,7 +58,7 @@ func TestDispatch(t *testing.T) {
 			return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
 		})}
 		d := dispatcher{topic: "jobs", subscription: "reports", job: job, container: "worker", identity: identity{}, client: client}
-		body, err := protojson.Marshal(&sdk.Delivery{
+		body, err := protojson.Marshal(&sdk.Delivery{Namespace: "flint",
 			Subscription: tc.sub, PublicationId: "pub-a", Attempt: 1, DeliveryId: "delivery-a", Lane: sdk.LaneNormal,
 			Deadline: time.Now().Add(30 * time.Second).UnixMilli(), PushDeadline: pushDeadline,
 			Origin: &sdk.Origin{EventId: make([]byte, 32)}, TransportEventId: make([]byte, 32),

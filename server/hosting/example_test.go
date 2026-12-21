@@ -7,6 +7,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/anaregdesign/camp/workerpool"
 	"github.com/anaregdesign/whistle/server/hosting"
 )
 
@@ -29,8 +30,16 @@ func Example() {
 			mux.Handle("GET /whistle/metrics", metrics)
 		}
 		srv.Handler = mux
+		pool, err := workerpool.New(workerpool.DefaultLimits())
+		if err != nil {
+			return err
+		}
+		if err := rt.RegisterWorkers(pool); err != nil {
+			return err
+		}
+		// Register other products before activating this host-owned pool.
 		worker := make(chan error, 1)
-		go func() { worker <- rt.RunWorkers(ctx) }()
+		go func() { worker <- pool.Run(ctx) }()
 		listener := make(chan error, 1)
 		go func() { listener <- srv.ListenAndServeTLS("", "") }()
 		select {
@@ -42,6 +51,8 @@ func Example() {
 			}
 		}
 		rt.Drain()
+		pool.Drain()
+		<-pool.Done()
 		timeout, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if shutdownErr := srv.Shutdown(timeout); shutdownErr != nil {

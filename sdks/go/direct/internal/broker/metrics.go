@@ -112,24 +112,6 @@ func (m *brokerMetrics) observePush(group string, status int, reason pb.Reason, 
 	m.pushDuration.WithLabelValues(group, result).Observe(elapsed.Seconds())
 }
 
-// Sampling runs independently of scrapes and request admission. A single worker
-// visits each scope once per round without fan-out, even during an outage.
-func (b *Broker) sampleQueues(ctx context.Context) {
-	interval := max(500*time.Millisecond, 15*time.Second/time.Duration(len(b.scopes)))
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	for ctx.Err() == nil {
-		for _, s := range b.scopes {
-			b.sampleQueue(ctx, s)
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-			}
-		}
-	}
-}
-
 func (b *Broker) sampleQueue(ctx context.Context, s storage.Scope) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()

@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	"github.com/anaregdesign/whistle/sdks/go"
+	sdk "github.com/anaregdesign/whistle/sdks/go"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -26,7 +26,7 @@ func exerciseHitch(t *testing.T, embedded bool) {
 	f := newFixture(t)
 	f.embedded = embedded
 	for i, env := range f.env {
-		if strings.HasPrefix(env, "WHISTLE_TOPICS=") {
+		if strings.HasPrefix(env, "WHISTLE_NAMESPACES=") {
 			env = strings.Replace(env, `"name":"pull"`, `"name":"pull","max_in_flight":1,"min_interval":"5ms"`, 1)
 			f.env[i] = strings.Replace(env, `"name":"push"`, `"name":"push","retry":{"max_attempts":2,"initial_backoff":"250ms","jitter":true}`, 1)
 		}
@@ -72,6 +72,7 @@ func exerciseHitch(t *testing.T, embedded bool) {
 	expectCode(t, err, connect.CodePermissionDenied)
 
 	reserved := f.receive(sdk.LaneNormal, pub.PublicationId, 1)
+	checkReopen := f.checkNamespaces(reserved)
 	if !proto.Equal(reserved.Delivery.Message, first) {
 		t.Fatal("payload or metadata changed")
 	}
@@ -98,6 +99,7 @@ func exerciseHitch(t *testing.T, embedded bool) {
 	f.stop()
 	f.split = embedded
 	f.start()
+	checkReopen()
 	f.checkDuplicate(first, pub)
 	expiryDeadline := time.Now().Add(45 * time.Second)
 	for {
@@ -147,7 +149,7 @@ func exerciseHitch(t *testing.T, embedded bool) {
 	t.Log("enable periodic ticks and observe authenticated Push and Pull without a publisher")
 	f.stop()
 	for i, env := range f.env {
-		if strings.HasPrefix(env, "WHISTLE_TOPICS=") {
+		if strings.HasPrefix(env, "WHISTLE_NAMESPACES=") {
 			f.env[i] = strings.Replace(env, `"name":"jobs"`, `"name":"jobs","tick_interval":"2s"`, 1)
 		}
 	}

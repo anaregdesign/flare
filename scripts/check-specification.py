@@ -9,16 +9,17 @@ AUTH = "docs/authentication.md"
 VERIFY = "docs/verification.md"
 SECTIONS = {
     README: ["Overview", "Quick start", "SDKs", "Configuration", "Authentication",
-             "Operations", "Specification", "Migration", "Product guide"],
+             "Operations", "Specification", "Provisioning", "Product guide"],
     SPEC: ["Scope", "Common glossary", "Requirements", "Accepted and rejected examples",
-           "Verification", "Migration", "Product contract"],
+           "Verification", "Provisioning", "Product contract"],
     AUTH: ["Scope", "Glossary", "Requirements", "Accepted and rejected examples",
-           "Verification", "Migration"],
+           "Verification", "Provisioning"],
     VERIFY: ["Scope", "Requirements and evidence", "Verification commands",
              "Verification boundary", "Product evidence"],
 }
 # The reference must lead to the file defining each requirement in the range.
 CONTRACTS = {
+    "WH-NS": (5, "docs/namespace.md", r"^\*\*{}\*\* "),
     "WH-EVT": (3, "docs/hosting.md", r"^\*\*{}\*\* "),
     "WH-HOST": (6, "docs/hosting.md", r"^\*\*{}\*\* "),
     "GO": (6, "sdks/go/contract.md", r"^## {} "),
@@ -71,7 +72,7 @@ if __name__ == "__main__":
     check(files)
     for path, old, new in [("docs/hosting.md", "**WH-HOST-02**", "**WH-HOST-01**"),
                            ("docs/hosting.md", "**WH-EVT-02**", "**WH-EVT-01**"),
-                           (SPEC, "## Migration", "## Scope"),
+                           (SPEC, "## Provisioning", "## Scope"),
                            (SPEC, "](authentication.md)", "](environment.md)"),
                            (SPEC, "#health-probes", "#unknown"),
                            (AUTH, "**AUTH-01**", "**AUTH-02**"),
@@ -83,4 +84,4 @@ if __name__ == "__main__":
         except ValueError:
             continue
         raise SystemExit(f"Accepted invalid {path} after replacing {old}")
-    print("Checked README, service contract, 34 requirements and eight negative cases")
+    print("Checked README, service contract, 39 requirements and eight negative cases")

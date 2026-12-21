@@ -14,7 +14,7 @@ import (
 	"connectrpc.com/connect"
 	pb "github.com/anaregdesign/whistle/pb/whistle/v1"
 	pbconnect "github.com/anaregdesign/whistle/pb/whistle/v1/whistlev1connect"
-	"github.com/anaregdesign/whistle/sdks/go"
+	sdk "github.com/anaregdesign/whistle/sdks/go"
 	"github.com/anaregdesign/whistle/server/hosting"
 )
 
@@ -76,7 +76,7 @@ func (f *fixture) checkHostedRoutes() {
 		}
 	}
 	// The listener trusts both issuers. Only one may grant access to this product.
-	foreign, err := sdk.NewClient(applicationClient(t, "foreign-publisher"), base)
+	foreign, err := sdk.NewClient(applicationClient(t, "foreign-publisher"), base, "flint")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func (f *fixture) confirmUnderPressure(p *sdk.PullResponse) {
 		base = f.direct.server.URL
 	}
 	client := applicationClient(t, "pull")
-	puller, err := sdk.NewClient(client, base)
+	puller, err := sdk.NewClient(client, base, "flint")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func (f *fixture) checkLostPublish() {
 	t, ctx := f.t, f.t.Context()
 	hc := applicationClient(t, "publisher")
 	lost := &lostReply{RoundTripper: hc.Transport}
-	client, err := sdk.NewClient(&http.Client{Transport: lost, Timeout: 10 * time.Second}, f.direct.server.URL)
+	client, err := sdk.NewClient(&http.Client{Transport: lost, Timeout: 10 * time.Second}, f.direct.server.URL, "flint")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func (f *fixture) checkLostPublish() {
 // long poll ends, independently of the host closing the listener.
 func (f *fixture) checkDrain() {
 	t := f.t
-	client, err := sdk.NewClient(applicationClient(t, "pull"), f.direct.server.URL)
+	client, err := sdk.NewClient(applicationClient(t, "pull"), f.direct.server.URL, "flint")
 	if err != nil {
 		t.Fatal(err)
 	}

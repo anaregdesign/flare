@@ -61,8 +61,7 @@ func loadProduct(env *environment) (Product, error) {
 		ClientCAFile: read(env, tlsClientCA),
 		Config: direct.Config{
 			Hitch:             sdk.DirectConfig{SeedStores: route.Seeds},
-			Keyspace:          read(env, hitchKeyspace),
-			Topics:            read(env, topics),
+			Namespaces:        read(env, namespaces),
 			MetricsClientURIs: read(env, tlsMetricsClientURIs),
 			ReadCredential:    func(path string) ([]byte, error) { return readFile(path, 4098) },
 		},

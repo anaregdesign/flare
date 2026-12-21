@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/anaregdesign/camp/workerpool"
+
 	"github.com/anaregdesign/whistle/sdks/go/direct/internal/storage"
 )
 
@@ -31,9 +33,9 @@ func earlier(a, b int64) int64 {
 // One pending deadline and one wake per broker, including RPC-only replicas.
 // Further writes only wake the worker if they move the deadline earlier.
 type maintenanceAlarm struct {
-	mu      sync.Mutex
-	next    int64
-	changed chan struct{}
+	mu   sync.Mutex
+	next int64
+	wake func()
 }
 
 func (a *maintenanceAlarm) hint(at int64) {
@@ -41,9 +43,8 @@ func (a *maintenanceAlarm) hint(at int64) {
 	defer a.mu.Unlock()
 	if earlier(a.next, at) != a.next {
 		a.next = at
-		select {
-		case a.changed <- struct{}{}:
-		default:
+		if a.wake != nil {
+			a.wake()
 		}
 	}
 }
@@ -53,6 +54,13 @@ func (a *maintenanceAlarm) hint(at int64) {
 func (b *Broker) apply(ctx context.Context, change storage.Change) error {
 	if err := b.store.Apply(ctx, change); err != nil {
 		return err
+	}
+	if change.Publish != nil && b.pool.Load() != nil {
+		for _, scope := range b.scopes {
+			if scope.Topic == change.Publish.Topic {
+				b.wake(b.scopeID("receive", scope))
+			}
+		}
 	}
 	var next int64
 	for key, value := range change.Writes {
@@ -92,44 +100,27 @@ func maintenanceDelay(now, next int64, remaining time.Duration) time.Duration {
 	return min(time.Duration(ms)*time.Millisecond, remaining)
 }
 
-func (b *Broker) runMaintenance(ctx context.Context) {
-	for ctx.Err() == nil {
-		// All earlier hints refer to confirmed writes visible to this scan.
-		// Keep any hints racing the scan, including writes to visited indexes.
+// Hints can shorten, never postpone, a monotonic recovery cutoff.
+func (b *Broker) maintenanceStep() func(context.Context) workerpool.Result {
+	var end time.Time
+	b.alarm.mu.Lock()
+	b.alarm.wake = func() { b.wake(b.id("maintenance")) }
+	b.alarm.mu.Unlock()
+	return func(ctx context.Context) workerpool.Result {
+		now := time.Now()
 		b.alarm.mu.Lock()
+		if d := maintenanceDelay(b.now(), b.alarm.next, end.Sub(now)); d > 0 {
+			b.alarm.mu.Unlock()
+			end = now.Add(d)
+			return workerpool.Result{Next: end}
+		}
+		// Preserve hints racing the scan, including writes to visited indexes.
 		b.alarm.next = 0
 		b.alarm.mu.Unlock()
-		next, busy := b.sweep(ctx)
-		b.waitMaintenance(ctx, next, busy)
-	}
-}
-
-func (b *Broker) waitMaintenance(ctx context.Context, next int64, busy bool) {
-	// Keep the original monotonic cutoff even if wall time rolls back
-	// before a later notification. Always re-read durable state on wake.
-	start := time.Now()
-	end := start.Add(maintenanceDelay(b.now(), next, recoveryDelay(busy)))
-	timer := time.NewTimer(time.Until(end))
-	defer timer.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-timer.C:
-			return
-		case <-b.alarm.changed:
-			b.alarm.mu.Lock()
-			hint := b.alarm.next
-			b.alarm.mu.Unlock()
-			now := time.Now()
-			delay := maintenanceDelay(b.now(), hint, end.Sub(now))
-			if delay <= 0 {
-				return
-			}
-			if candidate := now.Add(delay); candidate.Before(end) {
-				end = candidate
-				timer.Reset(time.Until(end))
-			}
-		}
+		pass, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		next, busy := b.sweep(pass)
+		end = time.Now().Add(maintenanceDelay(b.now(), next, recoveryDelay(busy)))
+		return workerpool.Result{Next: end}
 	}
 }

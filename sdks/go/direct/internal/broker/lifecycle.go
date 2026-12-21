@@ -201,7 +201,7 @@ func (b *Broker) reserveBefore(ctx context.Context, r route, l pb.Lane, p uint32
 		identity := binary.BigEndian.AppendUint64(composite(x.ID, x.Group), x.Cycle)
 		deliveryID = enc(binary.BigEndian.AppendUint32(identity, x.Attempt))
 		x.Owner, x.Delivery = proof, deliveryID
-		rec := &pb.Receipt{PublicationId: x.ID, Subscription: x.Group, Lane: l, Partition: p, Cycle: x.Cycle, Consumer: consumer, DeliveryId: deliveryID, AckToken: token}
+		rec := &pb.Receipt{Namespace: b.namespace, PublicationId: x.ID, Subscription: x.Group, Lane: l, Partition: p, Cycle: x.Cycle, Consumer: consumer, DeliveryId: deliveryID, AckToken: token}
 		if r.push == nil {
 			x.Verifier = receiptHash(rec)
 		}
@@ -209,7 +209,7 @@ func (b *Broker) reserveBefore(ctx context.Context, r route, l pb.Lane, p uint32
 		tx.put(rowKey(x.ID, x.Group), x)
 		tx.put(dueKey("lease", end, key), workRef{x.ID, x.Group})
 		claim = &reservation{
-			delivery: &pb.Delivery{
+			delivery: &pb.Delivery{Namespace: b.namespace,
 				Message: msg, PublicationId: x.ID, Origin: x.Origin, Subscription: x.Group,
 				Lane: l, Partition: p, TransportEventId: x.Transport, Offset: x.Offset,
 				Cycle: x.Cycle, Attempt: x.Attempt, DeliveryId: x.Delivery, Deadline: end,
@@ -336,7 +336,7 @@ type savedDecision struct {
 }
 
 func (b *Broker) pullOwner(caller string, receipt *pb.Receipt) (route, error) {
-	if receipt == nil || len(receipt.AckToken) != 32 || !validID(receipt.PublicationId) || !validID(receipt.DeliveryId) || !sdk.ValidKeyspace(receipt.Consumer) {
+	if receipt == nil || receipt.Namespace != b.namespace || len(receipt.AckToken) != 32 || !validID(receipt.PublicationId) || !validID(receipt.DeliveryId) || !sdk.ValidKeyspace(receipt.Consumer) {
 		return route{}, ErrInvalid
 	}
 	a := b.auth(caller).groups[receipt.Subscription]

@@ -4,7 +4,7 @@ Use Direct in a trusted Go process that can hold the Hitch coordinator identity
 and authenticate its callers. Install the separate module with
 
 ```sh
-go get github.com/anaregdesign/whistle/sdks/go/direct@v0.9.0
+go get github.com/anaregdesign/whistle/sdks/go/direct@v0.10.0
 ```
 
 For a service that only needs a Whistle client certificate, use the
@@ -17,7 +17,7 @@ See the [shared contract](../contract.md).
 Use the [same dedicated Keyspace and bootstrap policy](../../../docs/configuration.md#hitch-bootstrap)
 as the Server. Pass the public Hitch SDK's `DirectConfig` with the coordinator
 certificate, trusted roots and seed Stores. Supply the full policy as JSON
-bytes. `Config.Topics` uses the [Whistle routes JSON](../../../docs/configuration.md#topics-and-credentials).
+bytes. `direct.ParseNamespaces` accepts the [Whistle routes JSON](../../../docs/configuration.md#topics-and-credentials).
 Set `publish_client_uri`, `pull_client_uri`, `history_client_uri` and each
 operator's `client_uri` to the caller URIs granted those roles. A URI may
 hold multiple explicit grants. Each Subscription maps a given URI to at
@@ -43,8 +43,12 @@ import (
 func run(ctx context.Context, hc hitch.DirectConfig, policy []byte,
     topics string, secrets map[string]string,
     work func(context.Context, *sdk.Client) error) error {
+    namespaces, err := direct.ParseNamespaces(topics)
+    if err != nil {
+        return err
+    }
     rt, err := direct.Open(ctx, direct.Config{
-        Hitch: hc, Keyspace: "whistle", Policy: policy, Topics: topics,
+        Hitch: hc, Policy: policy, Namespaces: namespaces,
         ReadCredential: func(ref string) ([]byte, error) {
             token, ok := secrets[ref]
             if !ok {
@@ -57,7 +61,7 @@ func run(ctx context.Context, hc hitch.DirectConfig, policy []byte,
         return err
     }
     defer rt.Close()
-    publisher, err := rt.NewClient("spiffe://whistle.test/publisher")
+    publisher, err := rt.NewClient("spiffe://whistle.test/publisher", "flint")
     if err != nil {
         return err
     }
@@ -71,7 +75,7 @@ func run(ctx context.Context, hc hitch.DirectConfig, policy []byte,
 ```
 
 Open checks live Groups and initializes or checks the routing manifest.
-In v0.8.0, `Runtime.NewClient` accepts an absolute client URI. The example
+`Runtime.NewClient` requires an absolute client URI and a registered Namespace. The example
 uses a fixed identity for the host's own work. For calls on another
 application's behalf, the host must authenticate that application before
 binding its URI. Never use a request header or untrusted input for this
@@ -97,14 +101,13 @@ Call `rt.Ping(ctx)` with a readiness deadline. Direct and Remote share
 [admission limits](../../../docs/configuration.md#operations).
 The Handler alone exposes no readiness, liveness or metrics routes.
 The [Prometheus contract](../../../docs/prometheus.md) counts Connect handlers
-separately from the admission pools shared with Direct calls. Update
-[admission queries](../../../docs/metrics.md#upgrade-to-v070) for v0.7.0.
+separately from the admission pools shared with Direct calls.
 
 Opening a Runtime starts no listener or delivery worker. Keep at least one
 `RunWorkers` instance running for delivery, scheduled work, retries, expiry
 and ticks. Calling it twice concurrently on one Runtime returns an error.
 
-Direct v0.9.0 keeps one pending maintenance deadline per broker. A local
+A shared host calls `RegisterWorkers(pool)` before running the [Camp pool](../../../docs/hosting.md#worker-ownership) and joins the pool before `Close`. Direct keeps one pending maintenance deadline per broker. A local
 commit can shorten the wait. A worker reads the durable indexes at startup
 and waits up to five seconds after an idle pass or one second after due
 work or a failed scan. A remote write or an uncertain reply may therefore

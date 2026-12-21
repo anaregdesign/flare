@@ -41,7 +41,7 @@ func (p pool) acquire() bool {
 // Service owns one set of admission pools for both entry points. The HTTP
 // handler reserves before decoding, while a local call reserves on entry.
 type Service struct {
-	broker                                *broker.Broker
+	brokers                               map[string]*broker.Broker
 	path                                  string
 	handler                               http.Handler
 	polls, calls, settlements, operations pool
@@ -59,9 +59,9 @@ type api struct {
 	local   bool
 }
 
-func New(b *broker.Broker, m *metrics.Metrics) *Service {
+func New(b map[string]*broker.Broker, m *metrics.Metrics) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Service{broker: b, ctx: ctx, cancel: cancel}
+	s := &Service{brokers: b, ctx: ctx, cancel: cancel}
 	opts := []connect.HandlerOption{connect.WithReadMaxBytes(maxBytes), connect.WithSendMaxBytes(maxBytes)}
 	if m != nil {
 		opts = append(opts, connect.WithInterceptors(connect.UnaryInterceptorFunc(m.Intercept)))
@@ -161,7 +161,7 @@ func rpcError(err error) error {
 	return connect.NewError(connect.CodeUnavailable, errors.New("store unavailable"))
 }
 
-func call[Req, Res any](a *api, path string, ctx context.Context, req *connect.Request[Req], f func(context.Context, string, *Req) (*Res, error)) (*connect.Response[Res], error) {
+func call[Req, Res any](a *api, path string, ctx context.Context, req *connect.Request[Req], f func(*broker.Broker, context.Context, string, *Req) (*Res, error)) (*connect.Response[Res], error) {
 	s := a.service
 	if !s.enter() {
 		return nil, connect.NewError(connect.CodeUnavailable, errors.New("Whistle runtime closed"))
@@ -197,7 +197,12 @@ func call[Req, Res any](a *api, path string, ctx context.Context, req *connect.R
 	defer cancel()
 	stop := context.AfterFunc(s.ctx, cancel)
 	defer stop()
-	response, err := f(ctx, caller, req.Msg)
+	namespace := any(req.Msg).(interface{ GetNamespace() string }).GetNamespace()
+	b := s.brokers[namespace]
+	if b == nil {
+		return nil, rpcError(broker.ErrInvalid)
+	}
+	response, err := f(b, ctx, caller, req.Msg)
 	if err != nil {
 		return nil, rpcError(err)
 	}
@@ -208,65 +213,65 @@ func call[Req, Res any](a *api, path string, ctx context.Context, req *connect.R
 }
 
 func (a *api) Publish(ctx context.Context, req *connect.Request[pb.PublishRequest]) (*connect.Response[pb.PublishResponse], error) {
-	return call(a, pbconnect.WhistleServicePublishProcedure, ctx, req, a.service.broker.Publish)
+	return call(a, pbconnect.WhistleServicePublishProcedure, ctx, req, (*broker.Broker).Publish)
 }
 
 func (a *api) LookupPublish(ctx context.Context, req *connect.Request[pb.LookupPublishRequest]) (*connect.Response[pb.PublishResponse], error) {
-	return call(a, pbconnect.WhistleServiceLookupPublishProcedure, ctx, req, a.service.broker.LookupPublish)
+	return call(a, pbconnect.WhistleServiceLookupPublishProcedure, ctx, req, (*broker.Broker).LookupPublish)
 }
 
 func (a *api) CancelScheduled(ctx context.Context, req *connect.Request[pb.CancelScheduledRequest]) (*connect.Response[pb.CancelScheduledResponse], error) {
-	return call(a, pbconnect.WhistleServiceCancelScheduledProcedure, ctx, req, a.service.broker.CancelScheduled)
+	return call(a, pbconnect.WhistleServiceCancelScheduledProcedure, ctx, req, (*broker.Broker).CancelScheduled)
 }
 
 func (a *api) Pull(ctx context.Context, req *connect.Request[pb.PullRequest]) (*connect.Response[pb.PullResponse], error) {
-	return call(a, pbconnect.WhistleServicePullProcedure, ctx, req, a.service.broker.Pull)
+	return call(a, pbconnect.WhistleServicePullProcedure, ctx, req, (*broker.Broker).Pull)
 }
 
 func (a *api) Ack(ctx context.Context, req *connect.Request[pb.AckRequest]) (*connect.Response[pb.AckResponse], error) {
-	return call(a, pbconnect.WhistleServiceAckProcedure, ctx, req, a.service.broker.Ack)
+	return call(a, pbconnect.WhistleServiceAckProcedure, ctx, req, (*broker.Broker).Ack)
 }
 
 func (a *api) Nack(ctx context.Context, req *connect.Request[pb.NackRequest]) (*connect.Response[pb.NackResponse], error) {
-	return call(a, pbconnect.WhistleServiceNackProcedure, ctx, req, a.service.broker.Nack)
+	return call(a, pbconnect.WhistleServiceNackProcedure, ctx, req, (*broker.Broker).Nack)
 }
 
 func (a *api) ExtendLease(ctx context.Context, req *connect.Request[pb.ExtendLeaseRequest]) (*connect.Response[pb.ExtendLeaseResponse], error) {
-	return call(a, pbconnect.WhistleServiceExtendLeaseProcedure, ctx, req, a.service.broker.ExtendLease)
+	return call(a, pbconnect.WhistleServiceExtendLeaseProcedure, ctx, req, (*broker.Broker).ExtendLease)
 }
 
 func (a *api) GetSubscription(ctx context.Context, req *connect.Request[pb.GetSubscriptionRequest]) (*connect.Response[pb.GetSubscriptionResponse], error) {
-	return call(a, pbconnect.WhistleServiceGetSubscriptionProcedure, ctx, req, a.service.broker.GetSubscription)
+	return call(a, pbconnect.WhistleServiceGetSubscriptionProcedure, ctx, req, (*broker.Broker).GetSubscription)
 }
 
 func (a *api) SetPaused(ctx context.Context, req *connect.Request[pb.SetPausedRequest]) (*connect.Response[pb.SetPausedResponse], error) {
-	return call(a, pbconnect.WhistleServiceSetPausedProcedure, ctx, req, a.service.broker.SetPaused)
+	return call(a, pbconnect.WhistleServiceSetPausedProcedure, ctx, req, (*broker.Broker).SetPaused)
 }
 
 func (a *api) GetProgress(ctx context.Context, req *connect.Request[pb.GetProgressRequest]) (*connect.Response[pb.GetProgressResponse], error) {
-	return call(a, pbconnect.WhistleServiceGetProgressProcedure, ctx, req, a.service.broker.GetProgress)
+	return call(a, pbconnect.WhistleServiceGetProgressProcedure, ctx, req, (*broker.Broker).GetProgress)
 }
 
 func (a *api) GetEvent(ctx context.Context, req *connect.Request[pb.GetEventRequest]) (*connect.Response[pb.GetEventResponse], error) {
-	return call(a, pbconnect.WhistleServiceGetEventProcedure, ctx, req, a.service.broker.GetEvent)
+	return call(a, pbconnect.WhistleServiceGetEventProcedure, ctx, req, (*broker.Broker).GetEvent)
 }
 
 func (a *api) ListDeliveryHistory(ctx context.Context, req *connect.Request[pb.ListDeliveryHistoryRequest]) (*connect.Response[pb.ListDeliveryHistoryResponse], error) {
-	return call(a, pbconnect.WhistleServiceListDeliveryHistoryProcedure, ctx, req, a.service.broker.ListDeliveryHistory)
+	return call(a, pbconnect.WhistleServiceListDeliveryHistoryProcedure, ctx, req, (*broker.Broker).ListDeliveryHistory)
 }
 
 func (a *api) ListDeadLetters(ctx context.Context, req *connect.Request[pb.ListDeadLettersRequest]) (*connect.Response[pb.ListDeadLettersResponse], error) {
-	return call(a, pbconnect.WhistleServiceListDeadLettersProcedure, ctx, req, a.service.broker.ListDeadLetters)
+	return call(a, pbconnect.WhistleServiceListDeadLettersProcedure, ctx, req, (*broker.Broker).ListDeadLetters)
 }
 
 func (a *api) GetDeadLetter(ctx context.Context, req *connect.Request[pb.GetDeadLetterRequest]) (*connect.Response[pb.GetDeadLetterResponse], error) {
-	return call(a, pbconnect.WhistleServiceGetDeadLetterProcedure, ctx, req, a.service.broker.GetDeadLetter)
+	return call(a, pbconnect.WhistleServiceGetDeadLetterProcedure, ctx, req, (*broker.Broker).GetDeadLetter)
 }
 
 func (a *api) Redrive(ctx context.Context, req *connect.Request[pb.RedriveRequest]) (*connect.Response[pb.RedriveResponse], error) {
-	return call(a, pbconnect.WhistleServiceRedriveProcedure, ctx, req, a.service.broker.Redrive)
+	return call(a, pbconnect.WhistleServiceRedriveProcedure, ctx, req, (*broker.Broker).Redrive)
 }
 
 func (a *api) Discard(ctx context.Context, req *connect.Request[pb.DiscardRequest]) (*connect.Response[pb.DiscardResponse], error) {
-	return call(a, pbconnect.WhistleServiceDiscardProcedure, ctx, req, a.service.broker.Discard)
+	return call(a, pbconnect.WhistleServiceDiscardProcedure, ctx, req, (*broker.Broker).Discard)
 }

@@ -8,6 +8,9 @@ trap 'rm -rf "$out"' EXIT
 (
     cd formal
     lake env leanchecker Hosting
+    lake env leanchecker Namespace
+    lake env lean -DwarningAsError=true --run ../scripts/verify-namespace.lean > "$out/namespaces"
+    lake env lean -DwarningAsError=true --run ../scripts/verify-namespace.lean history > "$out/history"
     lake env lean -DwarningAsError=true --run ../scripts/verify-hosting.lean > "$out/hosting" || {
         cat "$out/hosting" >&2
         exit 1
@@ -18,7 +21,10 @@ cat server/internal/config/testdata/hosting.tsv \
     sdks/go/direct/internal/broker/testdata/maintenance.tsv \
     server/hosting/testdata/hosting.tsv > "$out/expected"
 diff -u "$out/expected" "$out/hosting"
+diff -u sdks/go/direct/testdata/namespaces.tsv "$out/namespaces"
+diff -u sdks/go/direct/internal/broker/testdata/history.tsv "$out/history"
 tests=(
+    NamespaceVectors NamespaceHistory NamespaceRestart NamespaceRotation BorrowedReady
     MaintenanceVectors MaintenanceDeadlines MaintenanceRecovery MaintenanceRollback
     StorageReady HostingLifecycle HostingTrust HostingScope HostingPools
     ReadyAcrossWorkerChanges DrainAndConcurrentClose SharedAdmission
@@ -26,7 +32,7 @@ tests=(
 )
 pattern=$(IFS='|'; echo "${tests[*]}")
 go test -count=1 -race -v -run "^Test($pattern)$" \
-    ./server/hosting ./server/internal/config \
+    ./sdks/go/direct ./server/hosting ./server/internal/config \
     ./sdks/go/direct/internal/broker ./sdks/go/direct/internal/connectapi | tee "$out/tests"
 for name in "${tests[@]}"; do
     grep -q "^--- PASS: Test$name " "$out/tests"

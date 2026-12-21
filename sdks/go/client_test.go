@@ -11,12 +11,12 @@ import (
 	"connectrpc.com/connect"
 	pb "github.com/anaregdesign/whistle/pb/whistle/v1"
 	pbconnect "github.com/anaregdesign/whistle/pb/whistle/v1/whistlev1connect"
-	"github.com/anaregdesign/whistle/sdks/go"
+	sdk "github.com/anaregdesign/whistle/sdks/go"
 	"google.golang.org/protobuf/proto"
 )
 
 func delivery() *sdk.Delivery {
-	return &sdk.Delivery{
+	return &sdk.Delivery{Namespace: "flint",
 		Message: &sdk.Message{
 			Topic: "jobs", Id: "mail-a", Data: []byte{0, 1, 255}, Source: "flint",
 			Attributes: map[string]string{"lang": "ja"},
@@ -32,7 +32,7 @@ func delivery() *sdk.Delivery {
 }
 
 func receiptForDelivery() *sdk.Receipt {
-	return &sdk.Receipt{
+	return &sdk.Receipt{Namespace: "flint",
 		Lane: sdk.LaneNormal, PublicationId: "publication-a", DeliveryId: "attempt-a",
 		Subscription: "mail", Partition: 1, Consumer: "worker", AckToken: bytes.Repeat([]byte{2}, 32),
 	}
@@ -129,7 +129,7 @@ func TestClient(t *testing.T) {
 		handler.ServeHTTP(w, r)
 	}))
 	defer server.Close()
-	client, err := sdk.NewClient(server.Client(), server.URL+"/")
+	client, err := sdk.NewClient(server.Client(), server.URL+"/", "flint")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,11 +196,11 @@ func TestNewClient(t *testing.T) {
 		"https://:443", "https://user@host", "https://host?key=x", "https://host#x", "https://host:99999",
 		"http://[::1]:8080", "http://127.0.0.1", "http://localhost", "http://127.0.0.1.example", "http://192.168.1.1", "file:///example",
 	} {
-		if _, err := sdk.NewClient(nil, endpoint); err == nil {
+		if _, err := sdk.NewClient(nil, endpoint, "flint"); err == nil {
 			t.Errorf("accepted %s", endpoint)
 		}
 	}
-	if _, err := sdk.NewClient(nil, "https://[::1]:8080"); err != nil {
+	if _, err := sdk.NewClient(nil, "https://[::1]:8080", "flint"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -215,7 +215,7 @@ func TestClientRefusesRedirects(t *testing.T) {
 	}))
 	defer server.Close()
 	httpClient := server.Client()
-	client, err := sdk.NewClient(httpClient, server.URL)
+	client, err := sdk.NewClient(httpClient, server.URL, "flint")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,10 +228,10 @@ func TestClientRefusesRedirects(t *testing.T) {
 }
 
 func TestServiceBinding(t *testing.T) {
-	if _, err := sdk.NewServiceClient(nil); err == nil {
+	if _, err := sdk.NewServiceClient(nil, "flint"); err == nil {
 		t.Fatal("accepted missing service")
 	}
-	c, err := sdk.NewServiceClient(service{t: t})
+	c, err := sdk.NewServiceClient(service{t: t}, "flint")
 	if err != nil {
 		t.Fatal(err)
 	}

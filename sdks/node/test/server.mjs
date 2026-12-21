@@ -28,6 +28,6 @@ export async function fixture(t, reply) {
     server.closeAllConnections();
   });
   const baseUrl = `https://127.0.0.1:${server.address().port}/api/`;
-  const options = { baseUrl, ...pki.client };
+  const options = { namespace: "flint", baseUrl, ...pki.client };
   return { calls, options, client: new WhistleClient(options) };
 }

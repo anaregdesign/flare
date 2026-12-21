@@ -19,7 +19,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/anaregdesign/whistle/sdks/go"
+	sdk "github.com/anaregdesign/whistle/sdks/go"
 )
 
 var jobID = regexp.MustCompile(`^mail-[A-Za-z0-9_-]{1,59}$`)
@@ -59,7 +59,7 @@ func newMailClient() (*sdk.Client, error) {
 	transport := &http.Transport{TLSClientConfig: &tls.Config{
 		MinVersion: tls.VersionTLS13, RootCAs: roots, Certificates: []tls.Certificate{pair},
 	}}
-	return sdk.NewClient(&http.Client{Transport: transport}, setting("WHISTLE_URL", "https://127.0.0.1:8080"))
+	return sdk.NewClient(&http.Client{Transport: transport}, setting("WHISTLE_URL", "https://127.0.0.1:8080"), os.Getenv("WHISTLE_NAMESPACE"))
 }
 
 func run() error {

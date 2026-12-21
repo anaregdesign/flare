@@ -45,24 +45,12 @@ sample freshness before interpreting an old value. For a busy partition,
 consecutive samples with lag can refer to different offsets. Confirm whether
 `HitchNext` is advancing with `GetProgress`.
 
-## Upgrade to v0.7.0
+## Namespace labels
 
-Direct and Server v0.7.0 use the [shared Prometheus contract](prometheus.md).
-Update recording rules, alerts and dashboards for the following changes.
-
-| Previous family | New family | Query change |
-| --- | --- | --- |
-| `whistle_admission_rejections_total` | `whistle_rpc_admission_rejections_total` | Include `reason="overloaded"` or aggregate by `pool` for the previous grouping. |
-| `whistle_admission_in_flight` | `whistle_rpc_admission_in_flight` | Keep the `pool` label. |
-| `whistle_admission_capacity` | `whistle_rpc_admission_capacity` | Keep the `pool` label. |
-
-New replicas emit only the new admission names. During a rolling update,
-monitor old and new replicas separately until all targets have switched.
-Revert the dashboard and alerts with the binary on rollback. Handler latency
-now includes additional bucket boundaries at 0.00025, 30, 60 and 120 seconds.
-Wait one full query window after rollout before combining replica histograms.
-The new `whistle_rpc_in_flight` gauge counts executing Connect handlers.
-Pool occupancy also includes Direct work, HTTP decoding and response writes.
+Storage and broker metrics include `namespace` from the bounded registration
+list. Never use unchecked request fields as label values. Handler and admission
+metrics remain shared by the process. Include `namespace` when grouping queue,
+dead-letter and delivery alerts.
 
 ## Request and storage metrics
 
@@ -73,9 +61,9 @@ Pool occupancy also includes Direct work, HTTP decoding and response writes.
 | `whistle_rpc_in_flight` | `method` | Active unary handlers including Pull wait, from handler entry to return. |
 | `whistle_rpc_admission_in_flight`, `whistle_rpc_admission_capacity` | `pool` | Current occupancy and limit across decoding, handling and response writing. |
 | `whistle_rpc_admission_rejections_total` | `pool, reason` | A full pool (`reason="overloaded"`) rejects Remote requests with HTTP 503 before decoding and Direct calls as unavailable. Pools are `calls`, `pull`, `settlements` and `operations`. |
-| `whistle_storage_operations_total` | `source, operation, result` | Broker calls returning `ok`, `conflict`, `unknown`, `full`, `deadline_exceeded`, `canceled` or `error`. |
-| `whistle_storage_operation_duration_seconds` | `source, operation` | Histogram of elapsed time for `get`, `scan`, `apply`, `inspect`, `receive` or `ack`. |
-| `whistle_storage_mutations_total` | `source` | Keys put or deleted in confirmed successful Apply calls. |
+| `whistle_storage_operations_total` | `namespace, source, operation, result` | Broker calls returning `ok`, `conflict`, `unknown`, `full`, `deadline_exceeded`, `canceled` or `error`. |
+| `whistle_storage_operation_duration_seconds` | `namespace, source, operation` | Histogram of elapsed time for `get`, `scan`, `apply`, `inspect`, `receive` or `ack`. |
+| `whistle_storage_mutations_total` | `namespace, source` | Keys put or deleted in confirmed successful Apply calls. |
 
 Method names come from generated procedures. A source is a Direct or Remote method or
 `background` for bootstrap, sampling, periodic publications, maintenance and transport workers.
