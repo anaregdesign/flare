@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -66,28 +67,10 @@ func (b *Broker) Register(pool *workerpool.Pool, register func(workerpool.Task) 
 			return err
 		}
 	}
-	// Inspect in rotation even when every stream slot belongs to another
-	// Namespace. A hint never grants permission to advance the native Group.
-	idx := 0
-	if err := add(b.id("inspect"), "inspect", workerpool.Cost{Controls: 1, Bytes: 64 << 10}, func(ctx context.Context) workerpool.Result {
-		s := b.scopes[idx]
-		idx = (idx + 1) % len(b.scopes)
-		check, cancel := context.WithTimeout(ctx, time.Second)
-		defer cancel()
-		if p, err := b.store.Inspect(check, s); err == nil && p.Next < p.End {
-			b.wake(b.scopeID("receive", s))
-		}
-		return after(250 * time.Millisecond)
-	}); err != nil {
-		return err
-	}
 	b.assignments = nil
 	for _, scope := range b.scopes {
-		a := &assignment{b: b, scope: scope, tick: acquisitions[scope.Topic], owner: "whistle-" + rand.Text(), backoff: 250 * time.Millisecond}
+		a := &assignment{b: b, scope: scope, tick: acquisitions[scope.Topic], owner: "whistle-" + rand.Text()}
 		b.assignments = append(b.assignments, a)
-		if err := add(b.scopeID("receive", scope), "receive", workerpool.Cost{Streams: 1, Bytes: 2 << 20}, a.receive); err != nil {
-			return err
-		}
 		if err := add(b.scopeID("head", scope), "head", worker, a.progress); err != nil {
 			return err
 		}
@@ -96,17 +79,20 @@ func (b *Broker) Register(pool *workerpool.Pool, register func(workerpool.Task) 
 }
 
 type transportHead struct {
-	frame   storage.Frame
-	settled bool
+	bindErr  error
+	delaying bool
+	frame    storage.Frame
+	settled  bool
 }
 type assignment struct {
+	mu        sync.Mutex
+	resume    func()
 	b         *Broker
 	scope     storage.Scope
 	owner     string
 	attempted bool // receive task writes, cleanup reads only after join
 	tick      *acquisition
 	head      atomic.Pointer[transportHead]
-	backoff   time.Duration // owned by the receive task
 }
 
 func after(d time.Duration) workerpool.Result { return workerpool.Result{Next: time.Now().Add(d)} }
@@ -120,46 +106,17 @@ func (a *assignment) retry(err error, d time.Duration) workerpool.Result {
 	return workerpool.Result{More: true, RetryAt: time.Now().Add(d)}
 }
 
-func (a *assignment) receive(ctx context.Context) workerpool.Result {
-	if a.head.Load() != nil {
-		return workerpool.Result{}
-	}
-	b, s := a.b, a.scope
-	// Bound even an entirely idle stream. Keep its byte reservation through
-	// the synchronous bind, then release it while waiting for application ACK.
-	read, cancel := context.WithTimeout(ctx, 350*time.Millisecond)
-	a.attempted = true
-	f, err := b.store.Receive(read, s, a.owner, a.observe)
-	idle := read.Err() != nil
-	cancel()
-	// Ownership contention is not a transport failure. A wake may
-	// supersede this short rotation delay, unlike a RetryAt deadline.
-	if err != nil && (idle || errors.Is(err, storage.ErrAssignmentChanged)) {
-		a.backoff = 250 * time.Millisecond
-		return after(100 * time.Millisecond)
-	}
-	if err != nil {
-		d := a.backoff
-		a.backoff = min(4*time.Second, d*2)
-		return a.retry(err, d)
-	}
-	a.backoff = 250 * time.Millisecond
-	return workerpool.WithWorker(ctx, func(ctx context.Context) workerpool.Result {
-		bound, stop := context.WithTimeout(ctx, 5*time.Second)
-		defer stop()
-		done, err := b.bind(bound, s, f)
-		if err != nil {
-			return a.retry(err, a.backoff)
-		}
-		a.head.Store(&transportHead{frame: storage.Frame{ID: f.ID, Token: f.Token, Offset: f.Offset}, settled: done})
-		b.signal(s)
-		return workerpool.Result{}
-	})
-}
-
 func (a *assignment) progress(ctx context.Context) workerpool.Result {
 	h := a.head.Load()
 	if h == nil {
+		return workerpool.Result{}
+	}
+	if h.bindErr != nil {
+		if !h.delaying {
+			h.delaying = true
+			return a.retry(h.bindErr, 250*time.Millisecond)
+		}
+		a.unpark()
 		return workerpool.Result{}
 	}
 	// Hold the worker and send budget before reserving a Push attempt.
@@ -167,8 +124,7 @@ func (a *assignment) progress(ctx context.Context) workerpool.Result {
 	defer cancel()
 	done, delay, err := a.advance(step, h)
 	if err != nil || done {
-		a.head.Store(nil)
-		a.b.wake(a.b.scopeID("receive", a.scope))
+		a.unpark()
 		// A fenced ACK needs a new native token. Reacquire and recheck
 		// the durable prefix instead of delaying the next head.
 		if err != nil && !errors.Is(err, storage.ErrAssignmentChanged) {
@@ -177,6 +133,17 @@ func (a *assignment) progress(ctx context.Context) workerpool.Result {
 		return workerpool.Result{}
 	}
 	return after(delay)
+}
+
+func (a *assignment) unpark() {
+	a.mu.Lock()
+	a.head.Store(nil)
+	resume := a.resume
+	a.resume = nil
+	a.mu.Unlock()
+	if resume != nil {
+		resume()
+	}
 }
 
 func workerErrorClass(err error) string {

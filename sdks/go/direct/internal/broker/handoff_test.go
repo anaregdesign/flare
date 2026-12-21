@@ -156,19 +156,13 @@ func TestAcquisitionTick(t *testing.T) {
 
 type fencedStore struct{ handoffStore }
 
-func (s *fencedStore) Receive(context.Context, storage.Scope, string, func(uint64)) (storage.Frame, error) {
-	return storage.Frame{}, storage.ErrAssignmentChanged
-}
 func (s *fencedStore) Ack(context.Context, storage.Scope, string, []byte) error {
 	return storage.ErrAssignmentChanged
 }
 
 func TestFencedTransport(t *testing.T) {
 	s := new(fencedStore)
-	a := assignment{b: &Broker{store: s}, backoff: 4 * time.Second}
-	if r := a.receive(t.Context()); r.Next.IsZero() || !r.RetryAt.IsZero() || a.backoff != 250*time.Millisecond {
-		t.Fatalf("pinned stale opening entered hard backoff: %+v", r)
-	}
+	a := assignment{b: &Broker{store: s}}
 	a.head.Store(&transportHead{settled: true})
 	if r := a.progress(t.Context()); !r.RetryAt.IsZero() || a.head.Load() != nil {
 		t.Fatalf("stale ACK retained a token or delayed progress: %+v", r)

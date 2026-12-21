@@ -7,8 +7,8 @@ import (
 	sdk "github.com/anaregdesign/whistle/sdks/go"
 )
 
-// WH-NS-02..04. Leave flint unacknowledged. The hosted variant permits
-// just one stream, worker and queued notification for both Namespaces.
+// WH-NS-02..04 and WH-MANY-01..03. Leave flint unacknowledged.
+// Both Namespaces must keep receiving from a single Camp receiver.
 func (f *fixture) checkNamespaces(first *sdk.PullResponse) func() {
 	t, ctx, base := f.t, f.t.Context(), address
 	if f.embedded {
@@ -40,6 +40,12 @@ func (f *fixture) checkNamespaces(first *sdk.PullResponse) func() {
 	second, err := pull.Pull(ctx, "pull", sdk.LaneNormal, 0, "other")
 	if err != nil || second.GetDelivery().GetNamespace() != "preview" || second.GetReceipt().GetPublicationId() != p.PublicationId {
 		t.Fatalf("starved independent Namespace: %v %v", second, err)
+	}
+	if f.embedded {
+		used := f.direct.pool.Stats().Used
+		if used.Receivers != 1 || used.Streams != 0 || used.Workers > 1 {
+			t.Fatalf("unexpected live pool reservations with two held Pull heads: %+v", used)
+		}
 	}
 	receiver := pbconnect.NewWhistleServiceClient(applicationClient(t, "pull"), base)
 	for ns, r := range map[string]*sdk.Receipt{"flint": second.Receipt, "preview": first.Receipt} {

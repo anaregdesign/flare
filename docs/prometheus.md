@@ -57,6 +57,12 @@ The common finite bucket limits in seconds are
 `0.0001, 0.00025, 0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 15, 20, 25, 30, 60, 120`.
 The final bucket is `+Inf`. Series can appear only after the first event.
 
+For the [shared receiver](receiver.md), the `receive` storage operation
+counts each member frame or member error. Attribute the wait for that frame
+to its Namespace. A wait can span a long idle period. It does not measure
+the time between Publish and delivery. A failure of the entire set has no
+single member and appears in the worker log.
+
 **MET-04** Use separate jobs and filter out old histograms without a method
 during upgrades. This PromQL example reports handler p95 in seconds per
 product job and method. Wait for a full fresh window after a bucket change.

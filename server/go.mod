@@ -4,11 +4,11 @@ go 1.26.11
 
 require (
 	connectrpc.com/connect v1.21.1
-	github.com/anaregdesign/camp v0.2.0
+	github.com/anaregdesign/camp v0.3.0
 	github.com/anaregdesign/hitch/sdk v0.16.0
 	github.com/anaregdesign/whistle/pb v0.6.0
 	github.com/anaregdesign/whistle/sdks/go v0.9.0
-	github.com/anaregdesign/whistle/sdks/go/direct v0.11.0
+	github.com/anaregdesign/whistle/sdks/go/direct v0.12.0
 	github.com/prometheus/client_model v0.6.3
 	github.com/prometheus/common v0.72.0
 	google.golang.org/protobuf v1.36.12

@@ -22,6 +22,7 @@ defines handler and admission measurements. The [hosting glossary](hosting.md#gl
 | IDs | Contract | Responsibility |
 | --- | --- | --- |
 | GO-01 to GO-06 | [Go SDK](../sdks/go/contract.md) | Bind the caller and execution route. Share behavior across Direct and Remote. |
+| WH-MANY-01 to WH-MANY-04 | [Event-driven delivery](receiver.md) | Bound frame credit, park slow members and recover from stale ownership. |
 | WH-HO-01 to WH-HO-04 | [Assignment handoff](handoff.md) | Release after drain, wait for ownership and request an acquisition Tick. |
 | WH-NS-01 to WH-NS-05 | [Namespaces](namespace.md) | Bind clients, derive storage, isolate histories and schedule bounded workers. |
 | WH-EVT-01 to WH-EVT-03 | [Worker scheduling and RPC-only replicas](hosting.md) | Keep deadline recovery and readiness separate. |
@@ -127,7 +128,7 @@ fields using Inspect. Match the full bootstrap PolicyDigest because
 Inspect alone cannot enumerate publisher grants, other Groups or CDC.
 Verify each Namespace's routing manifest before serving. Never reset history after a failed check.
 
-[Hitch policy limits](https://github.com/anaregdesign/hitch/blob/v0.21.0/store/internal/messaging/policy.go)
+[Hitch policy limits](https://github.com/anaregdesign/hitch/blob/v0.22.0/store/internal/messaging/policy.go)
 apply to the whole cluster. Count other workloads, original Topics and
 private Topics together against 64 Topics. A Topic supports at most 128
 bootstrap Groups and 256 partitions. Each partition has at most 1,572,864
@@ -459,7 +460,7 @@ or in a redrive cycle. Treating all retired offsets as successes would be wrong.
 | Redrive committed before relay | The protected publication obligation and queued row survive. Recover by operation ID. |
 | GC races with an old worker | Require observed state and prefix. Reject stale writes. A removed row never reopens from an old transport replay. |
 
-Hitch's [native quarantine](https://github.com/anaregdesign/hitch/blob/v0.21.0/docs/design/subscriptions.md)
+Hitch's [native quarantine](https://github.com/anaregdesign/hitch/blob/v0.22.0/docs/design/subscriptions.md)
 holds a single failure per Group partition. A second poison event can block
 the head. AckWithEffects requires anchor-shard locality and forbids a new
 Publication. Whistle uses multiple durable DLQ records, guarded ordinary Apply

@@ -41,7 +41,7 @@ func TestPushKeepsHTTPOutcomeAcrossFlowConflicts(t *testing.T) {
 					}
 					return f.db.Apply(ctx, c)
 				}}
-				if err := f.b.process(f.ctx, s, "native"); err != nil {
+				if err := f.process(f.ctx, s, "native"); err != nil {
 					t.Fatal(err)
 				}
 				rows := f.history(p.PublicationId)

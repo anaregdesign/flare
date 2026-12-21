@@ -99,8 +99,7 @@ Hitch Direct connections and delivery decisions.
 A Step releases its slot after persisting a delivery for Pull or recording
 a delayed retry. Acquire send capacity before reserving a Push attempt.
 Preserve the [maintenance deadlines and recovery delay](hosting.md#separate-replicas).
-A Wake triggers a fresh check. Rotate bounded receive opportunities and
-inspect uncovered scopes fairly. A pending head awaiting settlement must
+A Wake triggers a fresh check. Use one [receiver](receiver.md) across Namespaces. A pending head awaiting settlement must
 not monopolize reception. Keep the Hitch Consumer stable for the [Assignment](handoff.md#glossary)
 when Steps change workers. A Hitch takeover alone cannot invalidate an active
 Whistle attempt. Issue a native ACK only for a confirmed settled prefix using

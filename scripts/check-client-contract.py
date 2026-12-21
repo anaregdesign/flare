@@ -7,6 +7,7 @@ from pathlib import Path
 DOC = Path(__file__).resolve().parents[1] / "sdks/go/contract.md"
 HOST = DOC.parents[2] / "docs/hosting.md"
 HANDOFF = HOST.with_name("handoff.md")
+RECEIVER = HOST.with_name("receiver.md")
 WORD = re.compile(r"[\w]+(?:-[\w]+)*")
 FIXED = set("""API Flashlight Searchlight Whistle Go HTTP ID Lean Node SDK""".split())
 LITERALS = {
@@ -52,6 +53,7 @@ writer writes package trust together closing binds
 HOST_NAMES = set("""CA TLS HTTP HTTPS JSON URI RPCs Topic Topics Push Pull Ack Publish
 Gateway Keyspace Issue 1 2 3 4 16 32 503 Camp 350 ms 30-second""".split())
 HOST_TERMS = {
+    "MR01": ["receiver"], "WH-HO-02": ["committed"],
     "HO01": ["Assignment"], "WN03": ["histories"], "WN04": ["scopes"],
     "WH-NS-04": ["activation", "pool", "registrations", "registration", "tasks", "Worker",
                  "callbacks", "stream", "Step", "Steps", "frame", "dispatch", "attempts",
@@ -75,11 +77,12 @@ HOST_TERMS = {
 }
 HOST_LITERALS = {
     "ReleaseAssignments(ctx)", "Quiesce", "RunWorkers", "Load", "LoadServer", "Drain", "Close", "LookupPublish",
-    "github.com/anaregdesign/whistle/server/hosting@v0.12.0", "StorageReady", "ClientCAFile", "Keyspaces",
+    "github.com/anaregdesign/whistle/server/hosting@v0.13.0", "StorageReady", "ClientCAFile", "Keyspaces",
     "Run", "RegisterWorkers(pool)", "pool.Run(ctx)", "RunWorkers(ctx)", "NewClient(callerURI, namespace)",
     "Open", "Handler", "/whistle.v1.WhistleService/", "Metrics", "Ready", "NewClient",
 }
 HOST_PROSE = set("""
+supplies change
 always see absent accepted action active address against all allow also apply arrange available back binds
 blocked bounded cancel canceled checked cleanup clients collisions combined command complete confer
 connections connects considering credentials dedicated delivery diagnostics distinct down duplicate
@@ -140,8 +143,32 @@ values vocabulary yield
 """.split())
 
 
+RECEIVER_TERMS = {
+    **HANDOFF_TERMS,
+    "HO01": ["Assignment"], "HO02": ["epoch"], "HO04": ["release"],
+    "MR01": ["SubscribeMany", "receiver", "Task", "receivers", "Keyspaces"],
+    "MR02": ["member", "members"],
+    "MR03": ["frame credit", "frame credits", "credit", "byte", "event", "frames"],
+    "MR04": ["park", "resume", "bind", "binding", "replay", "ACK", "resumes", "acknowledges",
+             "acknowledging", "attempts", "heads", "range", "ranges"],
+    "WH-MANY-01": ["Subscription", "activation", "hosts", "scopes", "index", "indexes"],
+    "WH-MANY-02": ["Event-driven", "backlog", "deadlines", "maintenance", "pin", "queue",
+                   "renewal", "rotation", "sample", "sampling", "scan", "scheduled"],
+    "WH-MANY-03": ["MiB", "deliveries", "body", "function", "goroutine", "physical", "streams",
+                   "timer", "slot", "events", "enforcement", "entries"],
+    "WH-MANY-04": ["callback", "reconnect", "refreshing", "fenced", "Reinspect"],
+}
+RECEIVER_PROSE = set("""
+048 100 192 250 256 30 328 576 8192 8193 eight limit reserve validate wait acquire awaiting
+behind blocking closes confers confirmed contributes could discovers drop eligible extra fit former
+four grow held interrupt list long-lived merge ninth none nonempty nor opens permits persistent
+place produces prompt remain remote removed share suspending truncate unrelated using
+""".split())
+
+
 def check(text, inventory=False, doc=DOC):
-    host = doc in (HOST, HANDOFF)
+    host = doc in (HOST, HANDOFF, RECEIVER)
+    receiver = doc == RECEIVER
     handoff = doc == HANDOFF
     prefix, count = ("WH", 12) if host else ("GT", 22)
     ids = [f"{'WH-HOST' if host else 'GO'}-{i:02}" for i in range(1, 7)]
@@ -152,12 +179,16 @@ def check(text, inventory=False, doc=DOC):
         prefix, count = "HO", 5
         ids = [f"WH-HO-{i:02}" for i in range(1, 5)]
         pattern = r"^\*\*(WH-HO-\d+)\*\* "
+    if receiver:
+        prefix, count = "MR", 4
+        ids = [f"WH-MANY-{i:02}" for i in range(1, 5)]
+        pattern = r"^\*\*(WH-MANY-\d+)\*\* "
     sections = re.split(pattern, text, flags=re.M)
     if sections[1::2] != ids:
         raise ValueError(f"{doc}: missing, reordered or repeated requirements")
     bodies = dict(zip(sections[1::2], sections[2::2]))
     if host:
-        bodies[ids[-1]] = bodies[ids[-1]].split("## Accepted" if handoff else "## Use", 1)[0]
+        bodies[ids[-1]] = bodies[ids[-1]].split("## Accepted" if handoff or receiver else "## Use", 1)[0]
     terms, keys, labels = {}, set(), {}
     for line in text.splitlines():
         if not line.startswith("| " + prefix):
@@ -175,7 +206,7 @@ def check(text, inventory=False, doc=DOC):
     if keys != {f"{prefix}{i:02}" for i in range(1, count + 1)}:
         raise ValueError("Missing or unexpected glossary definition")
     if host:
-        mapping = HANDOFF_TERMS if handoff else HOST_TERMS
+        mapping = RECEIVER_TERMS if receiver else HANDOFF_TERMS if handoff else HOST_TERMS
         labels.update({term: key for key, words in mapping.items() for term in words})
         if handoff:
             labels["epochs"] = "HO02"
@@ -203,6 +234,8 @@ def check(text, inventory=False, doc=DOC):
             refs += r"|\b(?:WH\d+|WH-(?:HOST|EVT)-\d+|AUTH-\d+|OPS-\d+|168f167|23137a0|v0\.(?:[89]|10)\.0)\b"
         if handoff:
             refs += r"|\b(?:HO\d+|WH-HO-\d+)\b"
+        if receiver:
+            refs += r"|\b(?:MR\d+|WH-MANY-\d+)\b"
         line = re.sub(refs,
                       lambda m: record(m, "reference"), raw)
         for literal in re.findall(r"`([^`]+)`", raw):
@@ -214,7 +247,7 @@ def check(text, inventory=False, doc=DOC):
             word = m.group()
             if word in FIXED or host and word in HOST_NAMES:
                 record(m, "name")
-            elif word.casefold() in PROSE or host and word.casefold() in HOST_PROSE or handoff and word.casefold() in HANDOFF_PROSE:
+            elif word.casefold() in PROSE or host and word.casefold() in HOST_PROSE or (handoff or receiver) and word.casefold() in HANDOFF_PROSE or receiver and word.casefold() in RECEIVER_PROSE:
                 record(m, "prose")
             else:
                 unknown.append(f"{doc}:{n}:{m.start()+1} unclassified {word!r}")
@@ -253,4 +286,14 @@ if __name__ == "__main__":
         except ValueError:
             continue
         raise SystemExit("Handoff audit accepted invalid input")
-    print(f"Verified {size + added} glossary entries and 19 requirements.")
+    receiver = RECEIVER.read_text()
+    added += check(receiver, "--inventory" in sys.argv, RECEIVER)
+    for mutation in (receiver + "\nNewConcept", receiver.replace("**WH-MANY-02**", "**WH-MANY-01**"),
+                     receiver.replace("MR01 | receiver", "MR01 | member"),
+                     receiver.replace("SubscribeMany", "subscribemany")):
+        try:
+            check(mutation, doc=RECEIVER)
+        except ValueError:
+            continue
+        raise SystemExit("Receiver audit accepted invalid input")
+    print(f"Verified {size + added} glossary entries and 23 requirements.")

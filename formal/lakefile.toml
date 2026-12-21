@@ -1,5 +1,5 @@
 name = "whistle"
-defaultTargets = ["Handoff", "Namespace", "Hosting", "Authentication", "ServiceOperations", "Configuration", "Whistle"]
+defaultTargets = ["Receiver", "Handoff", "Namespace", "Hosting", "Authentication", "ServiceOperations", "Configuration", "Whistle"]
 
 [[lean_lib]]
 name = "Whistle"
@@ -28,4 +28,8 @@ leanOptions = { warningAsError = true }
 
 [[lean_lib]]
 name = "Handoff"
+leanOptions = { warningAsError = true }
+
+[[lean_lib]]
+name = "Receiver"
 leanOptions = { warningAsError = true }

@@ -41,15 +41,14 @@ may hide a successful commit. Report unconfirmed cleanup and never retry it
 against a refreshed epoch. No release advances the native offset, issues an
 ACK, changes a Whistle lease or alters the durable settled prefix or history.
 
-**WH-HO-03** On each bounded Hitch Subscribe call, set
+**WH-HO-03** On each [receiver](receiver.md) open, set
 `ExpectedAssignmentEpoch` from Inspect, including zero for a fresh Group,
 and enable `WaitForAssignment`. A release increments the epoch, fencing
 a delayed opening request. A rejected opening requires fresh inspection.
 Hitch rejects release at the top two unsigned 64-bit values to avoid
 overflow during release or the next acquisition.
 A competing live Assignment waits inside Hitch for a committed change or
-expiry. Recheck authority on wake. Rotate stream capacity after 350 ms,
-with a short interruptible delay on an idle timeout. Keep transport error
+expiry. Recheck authority on wake. Keep transport error
 backoff for failures. A crash, missed signal or skipped release still
 allows acquisition at the native deadline under fair scheduling and a
 healthy Store. A replacement must follow the [existing settlement

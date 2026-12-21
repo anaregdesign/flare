@@ -9,10 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"testing/synctest"
-	"time"
 
-	"github.com/anaregdesign/camp/workerpool"
 	pb "github.com/anaregdesign/whistle/pb/whistle/v1"
 	"github.com/anaregdesign/whistle/sdks/go/direct/internal/storage"
 	"google.golang.org/protobuf/proto"
@@ -139,84 +136,4 @@ func TestNamespaceRestart(t *testing.T) {
 	if _, err := winners[1].decode("actor", "query", token); !errors.Is(err, ErrStale) {
 		t.Fatal("stale history", err)
 	}
-}
-
-type rotatedStore struct {
-	*memoryStore
-	mu      sync.Mutex
-	owners  map[storage.Scope]string
-	changed bool
-}
-
-func (s *rotatedStore) Receive(ctx context.Context, scope storage.Scope, owner string, observe func(uint64)) (storage.Frame, error) {
-	s.mu.Lock()
-	if prior := s.owners[scope]; prior != "" && prior != owner {
-		s.changed = true
-	}
-	s.owners[scope] = owner
-	s.mu.Unlock()
-	f, err := s.memoryStore.Receive(ctx, scope, owner, observe)
-	if err != nil {
-		<-ctx.Done()
-		return storage.Frame{}, ctx.Err()
-	}
-	return f, nil
-}
-
-func TestNamespaceRotation(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		limits := workerpool.DefaultLimits()
-		limits.Workers, limits.Controls, limits.Streams, limits.Queue = 1, 1, 1, 1
-		pool, err := workerpool.New(limits)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var stores []*rotatedStore
-		var fixtures []*fixture
-		for _, ns := range []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j"} {
-			f := newFixture(t)
-			delete(f.db.rows, "manifest")
-			store := &rotatedStore{memoryStore: f.db, owners: make(map[storage.Scope]string)}
-			stores = append(stores, store)
-			f.b, err = New(f.ctx, store, ns, f.topics)
-			if err != nil {
-				t.Fatal(err)
-			}
-			f.b.now = func() int64 { return f.db.now }
-			f.publish("identical")
-			if err = f.b.Register(pool, pool.Register); err != nil {
-				t.Fatal(err)
-			}
-			fixtures = append(fixtures, f)
-		}
-		if pool.Stats().Running != 0 {
-			t.Fatal("work before activation")
-		}
-		done := make(chan error, 1)
-		go func() { done <- pool.Run(t.Context()) }()
-		defer func() {
-			pool.Drain()
-			if err := <-done; err != nil {
-				t.Error(err)
-			}
-		}()
-		synctest.Wait()
-		time.Sleep(30 * time.Second)
-		synctest.Wait()
-		stats := pool.Stats()
-		if stats.Used.Streams > 1 || stats.Used.Workers > 1 || stats.Used.Controls > 1 || stats.Queued > 1 {
-			t.Fatal(stats)
-		}
-		for i, s := range stores {
-			if len(s.owners) != 4 || s.changed {
-				t.Fatal("starvation or changed Consumer", i, s.owners)
-			}
-			f := fixtures[i]
-			scope := f.b.routes["mail"].lane(normal, 1)
-			c, err := cursorFor(f.b.transaction(f.ctx), scope)
-			if err != nil || c.ID == "" || c.Next != 0 {
-				t.Fatal("pending Pull head", i, c, err)
-			}
-		}
-	})
 }

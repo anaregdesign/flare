@@ -14,6 +14,7 @@ import (
 	"github.com/anaregdesign/hitch/sdk"
 	"github.com/anaregdesign/whistle/sdks/go/direct/internal/broker"
 	"github.com/anaregdesign/whistle/sdks/go/direct/internal/identity"
+	"github.com/anaregdesign/whistle/sdks/go/direct/internal/storage"
 )
 
 // Config describes a trusted broker host. Policy is the complete Hitch
@@ -67,7 +68,7 @@ func validateNamespaces(ns []Namespace) error {
 func (c Config) Keyspaces() []string {
 	result := make([]string, len(c.Namespaces))
 	for i, n := range c.Namespaces {
-		result[i] = "whistle." + n.Name
+		result[i] = storage.Keyspace(n.Name)
 	}
 	return result
 }

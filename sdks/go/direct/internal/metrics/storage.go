@@ -93,11 +93,8 @@ func (s *measuredStore) Apply(ctx context.Context, change storage.Change) error 
 	return err
 }
 
-func (s *measuredStore) Receive(ctx context.Context, scope storage.Scope, owner string, observe func(uint64)) (storage.Frame, error) {
-	start := time.Now()
-	frame, err := s.store.Receive(ctx, scope, owner, observe)
+func (s *measuredStore) ObserveReceive(ctx context.Context, start time.Time, err error) {
 	s.observe(ctx, "receive", start, err)
-	return frame, err
 }
 
 func (s *measuredStore) Inspect(ctx context.Context, scope storage.Scope) (storage.Progress, error) {

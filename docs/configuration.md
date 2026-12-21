@@ -38,7 +38,7 @@ deployed Server.
 ## Hitch bootstrap
 
 Whistle uses the Hitch SDK in Direct mode. Follow the
-[Hitch Store v0.21.0 beta setup](https://github.com/anaregdesign/hitch/blob/v0.21.0/README.md)
+[Hitch Store v0.22.0 beta setup](https://github.com/anaregdesign/hitch/blob/v0.22.0/README.md)
 to provision a fresh cluster.
 Give the coordinator an exact grant on every dedicated Keyspace.
 For a fresh [Namespace](namespace.md), start with an empty `whistle.<namespace>`

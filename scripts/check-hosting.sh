@@ -7,6 +7,8 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 (
     cd formal
+    lake env leanchecker Receiver
+    lake env lean -DwarningAsError=true --run ../scripts/verify-receiver.lean > "$out/receiver"
     lake env leanchecker Handoff
     lake env lean -DwarningAsError=true --run ../scripts/verify-handoff.lean > "$out/handoff"
     lake env leanchecker Hosting
@@ -23,12 +25,13 @@ cat server/internal/config/testdata/hosting.tsv \
     sdks/go/direct/internal/broker/testdata/maintenance.tsv \
     server/hosting/testdata/hosting.tsv > "$out/expected"
 diff -u "$out/expected" "$out/hosting"
+diff -u sdks/go/direct/internal/broker/testdata/receiver.tsv "$out/receiver"
 diff -u sdks/go/direct/internal/broker/testdata/handoff.tsv "$out/handoff"
 diff -u sdks/go/direct/testdata/namespaces.tsv "$out/namespaces"
 diff -u sdks/go/direct/internal/broker/testdata/history.tsv "$out/history"
 tests=(
     HandoffVectors FencedTransport HandoffUnconfirmed AcquisitionTick HandoffLifecycle DedicatedTimeout AssignmentConfiguration
-    NamespaceVectors NamespaceHistory NamespaceRestart NamespaceRotation BorrowedReady
+    NamespaceVectors NamespaceHistory NamespaceRestart NamespaceReceiver ReceiverVectors ReceiverReplay BorrowedReady
     MaintenanceVectors MaintenanceDeadlines MaintenanceRecovery MaintenanceRollback
     StorageReady HostingLifecycle HostingTrust HostingScope HostingPools
     ReadyAcrossWorkerChanges DrainAndConcurrentClose SharedAdmission
