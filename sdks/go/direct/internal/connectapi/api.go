@@ -177,6 +177,7 @@ func call[Req, Res any](a *api, path string, ctx context.Context, req *connect.R
 		return nil, rpcError(err)
 	}
 	if a.local {
+		ctx = metrics.WithDirectMethod(ctx, path)
 		p := s.selectPool(path)
 		if !p.acquire() {
 			return nil, connect.NewError(connect.CodeUnavailable, errors.New("Whistle admission exhausted"))

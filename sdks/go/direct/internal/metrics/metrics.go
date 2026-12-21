@@ -43,7 +43,7 @@ func New(token string) *Metrics {
 			Buckets: []float64{.0001, .0005, .001, .0025, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10, 15, 20, 25},
 		}, []string{"method"}),
 		rejected: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Name: "whistle_admission_rejections_total", Help: "HTTP 503 responses due to a full RPC admission pool.",
+			Name: "whistle_admission_rejections_total", Help: "Direct and Remote requests rejected because an admission pool was full.",
 		}, []string{"pool"}),
 	}
 	reg.MustRegister(m.requests, m.duration, m.rejected, collectors.NewGoCollector(),
@@ -80,6 +80,12 @@ func (m *Metrics) Pool(name string, slots <-chan struct{}) prometheus.Counter {
 }
 
 type methodKey struct{}
+
+// WithDirectMethod attributes in-process storage calls to the same bounded
+// method label as the generated RPC. Only pass generated procedure names.
+func WithDirectMethod(ctx context.Context, procedure string) context.Context {
+	return context.WithValue(ctx, methodKey{}, path.Base(procedure))
+}
 
 func (m *Metrics) Intercept(next connect.UnaryFunc) connect.UnaryFunc {
 	return func(ctx context.Context, request connect.AnyRequest) (connect.AnyResponse, error) {

@@ -49,12 +49,12 @@ consecutive samples with lag can refer to different offsets. Confirm whether
 | `whistle_rpc_requests_total` | `method, code` | Completed unary handlers, including authentication failures and saved replies. Code is `ok` or a Connect code. |
 | `whistle_rpc_duration_seconds` | `method` | Handler histogram from decoded request to result, including polling. |
 | `whistle_admission_in_flight`, `whistle_admission_capacity` | `pool` | Current occupancy and limit across decoding, handling and response writing. |
-| `whistle_admission_rejections_total` | `pool` | Requests rejected with HTTP 503 before decoding. Pools are `calls`, `pull`, `settlements` and `operations`. |
+| `whistle_admission_rejections_total` | `pool` | Remote requests rejected with HTTP 503 before decoding and Direct calls rejected as unavailable. Pools are `calls`, `pull`, `settlements` and `operations`. |
 | `whistle_storage_operations_total` | `source, operation, result` | Broker calls returning `ok`, `conflict`, `unknown`, `full`, `deadline_exceeded`, `canceled` or `error`. |
 | `whistle_storage_operation_duration_seconds` | `source, operation` | Histogram of elapsed time for `get`, `scan`, `apply`, `inspect`, `receive` or `ack`. |
 | `whistle_storage_mutations_total` | `source` | Keys put or deleted in confirmed successful Apply calls. |
 
-Method names come from generated handlers. A source is an RPC method or
+Method names come from generated procedures. A source is a Direct or Remote method or
 `background` for bootstrap, sampling, periodic publications, maintenance and transport workers.
 A storage operation measures one call at the [Store boundary](../sdks/go/direct/internal/storage/storage.go).
 An Apply may include reconciliation. Receive includes idle time. These totals

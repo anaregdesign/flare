@@ -68,3 +68,10 @@ func TestStorageMeasurements(t *testing.T) {
 		}
 	}
 }
+
+func TestDirectMethodLabel(t *testing.T) {
+	ctx := WithDirectMethod(t.Context(), "/whistle.v1.WhistleService/Publish")
+	if source(ctx) != "Publish" || source(t.Context()) != "background" {
+		t.Error("Direct storage calls must preserve method attribution")
+	}
+}
