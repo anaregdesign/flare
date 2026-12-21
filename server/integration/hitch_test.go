@@ -27,11 +27,13 @@ func exerciseHitch(t *testing.T, embedded bool) {
 	f.embedded = embedded
 	for i, env := range f.env {
 		if strings.HasPrefix(env, "WHISTLE_NAMESPACES=") {
+			env = strings.Replace(env, `"name":"reconcile"`, `"name":"reconcile","tick_on_assignment":true,"tick_interval":"24h"`, 1)
 			env = strings.Replace(env, `"name":"pull"`, `"name":"pull","max_in_flight":1,"min_interval":"5ms"`, 1)
 			f.env[i] = strings.Replace(env, `"name":"push"`, `"name":"push","retry":{"max_attempts":2,"initial_backoff":"250ms","jitter":true}`, 1)
 		}
 	}
 	f.start()
+	firstEpoch := f.acquisition(0)
 	f.checkClientIdentities()
 	if embedded {
 		f.checkHostedRoutes()
@@ -93,12 +95,18 @@ func exerciseHitch(t *testing.T, embedded bool) {
 	}
 
 	t.Log("restart with an active Pull attempt, expire without polling, then ACK")
+	stopping := time.Now()
 	if embedded {
 		f.checkDrain()
+		firstEpoch = f.transferToStandby(firstEpoch)
+		stopping = time.Now()
+	} else {
+		f.stop()
 	}
-	f.stop()
 	f.split = embedded
 	f.start()
+	epoch := f.acquisition(firstEpoch)
+	t.Logf("Assignment handoff through authenticated Push, epochs %d to %d in %s", firstEpoch, epoch, time.Since(stopping))
 	checkReopen()
 	f.checkDuplicate(first, pub)
 	expiryDeadline := time.Now().Add(45 * time.Second)
@@ -157,8 +165,7 @@ func exerciseHitch(t *testing.T, embedded bool) {
 	f.start()
 	var previous int64
 	for range 2 {
-		// After a restart the previous native assignment can outlive a
-		// single long poll, even while new publications are accepted.
+		// Periodic slots remain independent of the acquisition Tick on preview.
 		p := f.receiveNext(sdk.LaneNormal, 1)
 		m := p.Delivery.Message
 		var tick struct {
@@ -183,6 +190,22 @@ func exerciseHitch(t *testing.T, embedded bool) {
 		}
 	}
 	f.stop()
+}
+
+// The periodic fallback runs only once per day. A new epoch must
+// drive a distinct Push well before a fresh 30-second native deadline.
+func (f *fixture) acquisition(last uint64) uint64 {
+	f.t.Helper()
+	select {
+	case epoch := <-f.acquired:
+		if epoch <= last {
+			f.t.Fatalf("obsolete or duplicate acquisition %d after %d", epoch, last)
+		}
+		return epoch
+	case <-time.After(12 * time.Second):
+		f.t.Fatal("no acquisition Tick before handoff deadline")
+		return 0
+	}
 }
 
 func expectCode(t *testing.T, err error, want connect.Code) {

@@ -5,8 +5,10 @@ package direct
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/anaregdesign/camp/workerpool"
 	"github.com/prometheus/client_golang/prometheus"
@@ -32,6 +34,7 @@ type Runtime struct {
 	metrics   *metrics.Metrics
 	mu        sync.Mutex
 	closed    bool
+	released  bool
 	closeOnce sync.Once
 	stop      context.CancelFunc
 	done      chan struct{}
@@ -178,17 +181,15 @@ func (r *Runtime) RunWorkers(ctx context.Context) error {
 		return err
 	}
 	r.mu.Lock()
-	child, cancel := context.WithCancel(ctx)
-	defer cancel()
-	if err = r.register(child, pool); err != nil {
+	if err = r.register(context.WithoutCancel(ctx), pool); err != nil {
 		r.mu.Unlock()
 		return err
 	}
 	stop := r.stop
-	r.stop = func() { stop(); cancel() }
+	r.stop = func() { pool.Drain(); stop() }
 	r.done = make(chan struct{})
 	r.mu.Unlock()
-	err = pool.Run(child)
+	err = r.runDedicated(ctx, pool)
 	r.mu.Lock()
 	stop()
 	close(r.done)
@@ -197,6 +198,74 @@ func (r *Runtime) RunWorkers(ctx context.Context) error {
 	r.stop = nil
 	r.mu.Unlock()
 	return err
+}
+
+// runDedicated separates shutdown from cancellation of admitted steps.
+// Closing Direct itself can still interrupt a blocked step with Drain.
+func (r *Runtime) runDedicated(ctx context.Context, pool *workerpool.Pool) error {
+	done := make(chan error, 1)
+	go func() { done <- pool.Run(context.WithoutCancel(ctx)) }()
+	select {
+	case err := <-done:
+		if errors.Is(err, workerpool.ErrStopped) {
+			return nil
+		}
+		return err
+	case <-ctx.Done():
+	}
+	pool.Quiesce()
+	drain, cancel := context.WithTimeout(context.WithoutCancel(ctx), 7*time.Second)
+	defer cancel()
+	select {
+	case err := <-done:
+		if errors.Is(err, workerpool.ErrStopped) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	case <-drain.Done():
+		pool.Drain()
+		slog.Warn("Whistle worker drain timed out, leaving Assignments to expire")
+		return <-done
+	}
+	handoff, stop := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer stop()
+	if err := broker.ReleaseAssignments(handoff, r.brokers); err != nil {
+		slog.Warn("Whistle Assignment release unconfirmed, relying on expiry")
+	}
+	return nil
+}
+
+// ReleaseAssignments attempts one bounded cleanup pass for a borrowed pool.
+// Stop admission, join the pool, call this with the remaining shutdown
+// budget and then Close. A failed or skipped handoff recovers by expiry.
+func (r *Runtime) ReleaseAssignments(ctx context.Context) error {
+	r.mu.Lock()
+	if r.closed {
+		r.mu.Unlock()
+		return errClosed
+	}
+	if r.pool == nil || r.done != nil || r.released {
+		r.mu.Unlock()
+		return errors.New("expected an unreleased host worker pool")
+	}
+	select {
+	case <-r.pool.Done():
+	default:
+		r.mu.Unlock()
+		return errors.New("Whistle workers have not joined")
+	}
+	r.released = true
+	r.active.Add(1)
+	r.mu.Unlock()
+	defer r.active.Done()
+	if _, bounded := ctx.Deadline(); !bounded {
+		var stop context.CancelFunc
+		ctx, stop = context.WithTimeout(ctx, 2*time.Second)
+		defer stop()
+	}
+	return broker.ReleaseAssignments(ctx, r.brokers)
 }
 
 // WorkersReady reports whether every task was registered and that pool

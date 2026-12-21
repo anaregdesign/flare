@@ -148,14 +148,14 @@ type rotatedStore struct {
 	changed bool
 }
 
-func (s *rotatedStore) Receive(ctx context.Context, scope storage.Scope, owner string) (storage.Frame, error) {
+func (s *rotatedStore) Receive(ctx context.Context, scope storage.Scope, owner string, observe func(uint64)) (storage.Frame, error) {
 	s.mu.Lock()
 	if prior := s.owners[scope]; prior != "" && prior != owner {
 		s.changed = true
 	}
 	s.owners[scope] = owner
 	s.mu.Unlock()
-	f, err := s.memoryStore.Receive(ctx, scope, owner)
+	f, err := s.memoryStore.Receive(ctx, scope, owner, observe)
 	if err != nil {
 		<-ctx.Done()
 		return storage.Frame{}, ctx.Err()

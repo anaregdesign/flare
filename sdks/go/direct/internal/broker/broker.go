@@ -58,6 +58,7 @@ type Operator struct {
 type Topic struct {
 	Name, PublishClientURI string
 	TickInterval           time.Duration
+	TickOnAssignment       bool
 	Subscriptions          []Subscription
 }
 type Subscription struct {
@@ -96,6 +97,7 @@ func (r route) check(l pb.Lane, p uint32) error {
 type access struct {
 	publisher, group, operator string
 	consume, payload, discard  bool
+	tickOnAssignment           bool
 	tickInterval               time.Duration // Only the source publisher can own the reserved tick namespace.
 }
 
@@ -134,6 +136,7 @@ type Broker struct {
 	topics      map[string][]string
 	grants      map[string]grants
 	scopes      []storage.Scope
+	assignments []*assignment // fixed until this worker run is joined
 	meta        manifest
 	now         func() int64
 	alarm       maintenanceAlarm
@@ -197,7 +200,10 @@ func New(ctx context.Context, store storage.Store, namespace string, topics []To
 		if t.TickInterval != 0 && !ValidTickInterval(t.TickInterval) {
 			return nil, errors.New("invalid tick interval")
 		}
-		if err := b.grant(t.PublishClientURI, access{publisher: t.Name, tickInterval: t.TickInterval}); err != nil {
+		if err := t.ValidateAcquisition(); err != nil {
+			return nil, err
+		}
+		if err := b.grant(t.PublishClientURI, access{publisher: t.Name, tickInterval: t.TickInterval, tickOnAssignment: t.TickOnAssignment}); err != nil {
 			return nil, err
 		}
 		for _, s := range t.Subscriptions {

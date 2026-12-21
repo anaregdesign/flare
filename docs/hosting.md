@@ -96,7 +96,7 @@ replica. Require confirmed settlement before the Hitch Ack.
 
 ## Use the hosting package
 
-Install `github.com/anaregdesign/whistle/server/hosting@v0.11.0`. The
+Install `github.com/anaregdesign/whistle/server/hosting@v0.12.0`. The
 [Go example](../server/hosting/example_test.go) shows how to mount the
 Handler. The standalone Server and a shared host use the same
 [Runtime](../server/hosting/runtime.go).
@@ -109,13 +109,15 @@ Handler. The standalone Server and a shared host use the same
    Preserve the request TLS state. The hosting package rechecks the client
    leaf against the product roots before Direct binds the caller.
 3. Call `RegisterWorkers(pool)` once before the host starts the shared
-   [Camp pool](https://github.com/anaregdesign/camp/tree/v0.1.0/workerpool).
+   [Camp pool](https://github.com/anaregdesign/camp/tree/v0.2.0/workerpool).
    Discard an unstarted pool if registration fails. Supervise `pool.Run(ctx)`
    and check `Ready`. A standalone process uses `RunWorkers(ctx)` to run
    the same tasks on a dedicated pool. On RPC-only replicas, skip both
    calls and use `StorageReady`. Bind `NewClient(callerURI, namespace)`
    only after authenticating the caller.
-4. Call `Drain`, shut down HTTP with a deadline and call `Close`.
+4. For a shared pool call `Quiesce`. Call `Drain`, shut down HTTP with
+   a deadline and join the pool. Call `ReleaseAssignments(ctx)` before
+   `Close` on the shared worker. Always call `Close` on all replicas.
    The host owns blocked HTTP readers and writers. On timeout, close the
    connections. Keep the delivery policy and routing manifest for restart.
 
@@ -124,9 +126,10 @@ Handler. The standalone Server and a shared host use the same
 The host drains the shared pool and joins `Run` before closing its products.
 Closing a borrowed registration stops Whistle callbacks and waits for active
 work, leaving the pool under host control. Camp rotates stream opportunities
-with a 350 ms read deadline. Each assignment keeps a stable Hitch Consumer
+with a 350 ms read deadline. Each Assignment keeps a stable Hitch Consumer
 while a Step binds a frame and separate Steps check settlement, dispatch
 Push attempts and acknowledge confirmed prefixes. Waiting for Pull or retry
 consumes no worker or stream. One inspection task per Namespace rotates
-through its scopes. Hitch's 30-second assignment can outlive the stream,
-so a new replica may wait for takeover and retry backoff.
+through its scopes. For early takeover, call `Quiesce` before
+drain and `ReleaseAssignments(ctx)` after the pool returns and before
+`Close`. See [Assignment release](handoff.md).

@@ -62,13 +62,13 @@ dead-letter and delivery alerts.
 | `whistle_rpc_admission_in_flight`, `whistle_rpc_admission_capacity` | `pool` | Current occupancy and limit across decoding, handling and response writing. |
 | `whistle_rpc_admission_rejections_total` | `pool, reason` | A full pool (`reason="overloaded"`) rejects Remote requests with HTTP 503 before decoding and Direct calls as unavailable. Pools are `calls`, `pull`, `settlements` and `operations`. |
 | `whistle_storage_operations_total` | `namespace, source, operation, result` | Broker calls returning `ok`, `conflict`, `unknown`, `full`, `deadline_exceeded`, `canceled` or `error`. |
-| `whistle_storage_operation_duration_seconds` | `namespace, source, operation` | Histogram of elapsed time for `get`, `scan`, `apply`, `inspect`, `receive` or `ack`. |
+| `whistle_storage_operation_duration_seconds` | `namespace, source, operation` | Histogram of elapsed time for `get`, `scan`, `apply`, `inspect`, `receive`, `release` or `ack`. |
 | `whistle_storage_mutations_total` | `namespace, source` | Keys put or deleted in confirmed successful Apply calls. |
 
 Method names come from generated procedures. A source is a Direct or Remote method or
-`background` for bootstrap, sampling, periodic publications, maintenance and transport workers.
+`background` for bootstrap, sampling, periodic and acquisition Tick publications, maintenance and transport workers.
 A storage operation measures one call at the [Store boundary](../sdks/go/direct/internal/storage/storage.go).
-An Apply may include reconciliation. Receive includes idle time. These totals
+An Apply may include reconciliation. Receive includes the epoch inspection and idle time. These totals
 cannot establish disk I/O or count internal Hitch requests. Failed decoding,
 route misses and full pools do not enter the unary handler. Monitor HTTP
 errors at ingress as well. Serialization or transport can fail after an

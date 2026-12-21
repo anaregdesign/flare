@@ -113,13 +113,17 @@ func (m *memoryStore) Inspect(_ context.Context, s storage.Scope) (storage.Progr
 	return p, nil
 }
 
-func (m *memoryStore) Receive(_ context.Context, s storage.Scope, _ string) (storage.Frame, error) {
+func (m *memoryStore) Receive(_ context.Context, s storage.Scope, _ string, _ func(uint64)) (storage.Frame, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if s.Partition != 1 || m.next[s] >= uint64(len(m.logs[s.Topic])) {
 		return storage.Frame{}, context.DeadlineExceeded
 	}
 	return m.logs[s.Topic][m.next[s]], nil
+}
+
+func (m *memoryStore) Release(context.Context, storage.Scope, string, uint64) error {
+	return errors.New("unexpected transport release")
 }
 
 func (m *memoryStore) Ack(_ context.Context, s storage.Scope, _ string, token []byte) error {
@@ -196,7 +200,7 @@ func (f *fixture) publish(id string) *pb.PublishResponse {
 func (f *fixture) bind(group string, lane pb.Lane) storage.Frame {
 	f.t.Helper()
 	scope := f.b.routes[group].lane(lane, 1)
-	frame, err := f.db.Receive(f.ctx, scope, "native")
+	frame, err := f.db.Receive(f.ctx, scope, "native", nil)
 	if err != nil {
 		f.t.Fatal(err)
 	}

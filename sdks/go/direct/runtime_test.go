@@ -7,9 +7,13 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
+
+	"github.com/anaregdesign/camp/workerpool"
 
 	"connectrpc.com/connect"
 	pb "github.com/anaregdesign/whistle/pb/whistle/v1"
@@ -23,7 +27,10 @@ import (
 // uncertain. Every worker parks in its first storage operation until canceled.
 type blockingStore struct {
 	storage.Store
-	publishes, waits atomic.Int32
+	publishes, waits    atomic.Int32
+	owners              sync.Map
+	receiving, releases atomic.Int32
+	blockRelease        bool
 }
 
 func (s *blockingStore) Get(context.Context, string) (storage.Record, error) {
@@ -36,8 +43,10 @@ func (s *blockingStore) Apply(_ context.Context, c storage.Change) error {
 	}
 	return nil
 }
-func (s *blockingStore) Inspect(context.Context, storage.Scope) (storage.Progress, error) {
-	return storage.Progress{Partitions: 1, Principals: []string{"coordinator"}, Incarnation: []byte("cluster")}, nil
+func (s *blockingStore) Inspect(_ context.Context, scope storage.Scope) (storage.Progress, error) {
+	v, _ := s.owners.Load(scope)
+	owner, _ := v.(string)
+	return storage.Progress{Owner: owner, Epoch: 7, Partitions: 1, Principals: []string{"coordinator"}, Incarnation: []byte("cluster")}, nil
 }
 func (s *blockingStore) Scan(ctx context.Context, prefix string, _ string, _ int) ([]storage.Record, error) {
 	if prefix == "" {
@@ -47,7 +56,21 @@ func (s *blockingStore) Scan(ctx context.Context, prefix string, _ string, _ int
 	<-ctx.Done()
 	return nil, ctx.Err()
 }
-func (s *blockingStore) Receive(ctx context.Context, _ storage.Scope, _ string) (storage.Frame, error) {
+func (s *blockingStore) Release(ctx context.Context, scope storage.Scope, owner string, epoch uint64) error {
+	if v, ok := s.owners.Load(scope); !ok || owner != v || epoch != 7 || s.receiving.Load() != 0 {
+		return errors.New("premature or stale release")
+	}
+	s.releases.Add(1)
+	if s.blockRelease {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return nil
+}
+func (s *blockingStore) Receive(ctx context.Context, scope storage.Scope, owner string, _ func(uint64)) (storage.Frame, error) {
+	s.owners.Store(scope, owner)
+	s.receiving.Add(1)
+	defer s.receiving.Add(-1)
 	s.waits.Add(1)
 	<-ctx.Done()
 	return storage.Frame{}, ctx.Err()
@@ -211,4 +234,98 @@ func TestTypedNilLookup(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestHandoffLifecycle(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, s := newTestRuntime(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan error, 1)
+		go func() { done <- r.RunWorkers(ctx) }()
+		synctest.Wait()
+		if r.ReleaseAssignments(ctx) == nil {
+			t.Fatal("released standalone pool from outside")
+		}
+		cancel()
+		if err := <-done; err != nil || s.releases.Load() != 2 {
+			t.Fatalf("standalone release %d: %v", s.releases.Load(), err)
+		}
+
+		pool, err := workerpool.New(workerpool.DefaultLimits())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = r.RegisterWorkers(pool); err != nil {
+			t.Fatal(err)
+		}
+		go func() { done <- pool.Run(t.Context()) }()
+		synctest.Wait()
+		pool.Quiesce()
+		if r.ReleaseAssignments(t.Context()) == nil || s.releases.Load() != 2 {
+			t.Fatal("released before join")
+		}
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if err := r.ReleaseAssignments(t.Context()); err != nil || s.releases.Load() != 4 {
+			t.Fatalf("borrowed release %d: %v", s.releases.Load(), err)
+		}
+		if r.ReleaseAssignments(t.Context()) == nil || s.releases.Load() != 4 {
+			t.Fatal("repeated release")
+		}
+	})
+	synctest.Test(t, func(t *testing.T) {
+		r, s := newTestRuntime(t)
+		s.blockRelease = true
+		pool, err := workerpool.New(workerpool.DefaultLimits())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = r.RegisterWorkers(pool); err != nil {
+			t.Fatal(err)
+		}
+		go func() { _ = pool.Run(t.Context()) }()
+		synctest.Wait()
+		pool.Quiesce()
+		<-pool.Done()
+		expired, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		started := time.Now()
+		if err := r.ReleaseAssignments(expired); !errors.Is(err, context.DeadlineExceeded) || time.Since(started) != time.Second {
+			t.Fatalf("shutdown budget ignored: %v", err)
+		}
+		if err := r.Close(); err != nil || s.releases.Load() != 2 {
+			t.Fatalf("timeout cleanup replayed: %v", err)
+		}
+	})
+}
+
+func TestDedicatedTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, s := newTestRuntime(t)
+		pool, err := workerpool.New(workerpool.DefaultLimits())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := pool.Register(workerpool.Task{ID: "blocked", Step: func(ctx context.Context) workerpool.Result {
+			<-ctx.Done()
+			return workerpool.Result{}
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.register(t.Context(), pool); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan error, 1)
+		go func() { done <- r.runDedicated(ctx, pool) }()
+		synctest.Wait()
+		start := time.Now()
+		cancel()
+		if err := <-done; err != nil || time.Since(start) != 7*time.Second || s.releases.Load() != 0 {
+			t.Fatalf("drain timeout: %v after %v, releases=%d", err, time.Since(start), s.releases.Load())
+		}
+	})
 }

@@ -4,12 +4,14 @@ package integration
 
 import (
 	"crypto/rand"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -34,11 +36,12 @@ type fixture struct {
 	embedded bool
 	split    bool
 	direct   *embeddedHost
+	acquired chan uint64
 }
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	f := &fixture{t: t, pushed: make(map[string][]*sdk.Delivery), pushTime: make(map[string]time.Time)}
+	f := &fixture{t: t, acquired: make(chan uint64, 8), pushed: make(map[string][]*sdk.Delivery), pushTime: make(map[string]time.Time)}
 	dir := t.TempDir()
 	pushToken := rand.Text() + rand.Text()
 	if err := os.WriteFile(filepath.Join(dir, "push"), []byte(pushToken), 0600); err != nil {
@@ -86,10 +89,47 @@ func newFixture(t *testing.T) *fixture {
 			              {"name":"limited","client_uri":"spiffe://whistle.test/restricted"}]},
 			{"name":"push","redrive_topic":"retry-push","operators":[{"name":"push-admin","client_uri":"spiffe://whistle.test/push-operator"}],"push":{"endpoint":"%[2]s","token_file":"%[1]s/push"}}
 		]}]`, dir, sub.URL)
+	signalToken := rand.Text() + rand.Text()
+	if err := os.WriteFile(filepath.Join(dir, "signal"), []byte(signalToken), 0600); err != nil {
+		t.Fatal(err)
+	}
+	signal := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer "+signalToken {
+			t.Error("invalid signal credential")
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		d, err := sdk.DecodePush(r.Body)
+		if err != nil || d.Namespace != "preview" || d.Subscription != "signal" || d.Message.Topic != "reconcile" || d.Message.Type != "whistle.tick.v1" {
+			t.Error("invalid Tick", err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if strings.HasPrefix(d.Message.Id, "whistle.tick.v1/assignment/") {
+			var tick struct {
+				Epoch uint64 `json:"assignment_epoch"`
+			}
+			if json.Unmarshal(d.Message.Data, &tick) != nil || tick.Epoch == 0 || d.Message.Id != fmt.Sprintf("whistle.tick.v1/assignment/%d", tick.Epoch) {
+				t.Error("invalid epoch")
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			select {
+			case f.acquired <- tick.Epoch:
+			default:
+				t.Error("unexpected Tick backlog")
+			}
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(signal.Close)
 	registration := `[{"name":"flint","topics":` + config + `},
  {"name":"preview","topics":[{"name":"jobs","publish_client_uri":"spiffe://whistle.test/publisher","subscriptions":[
  {"name":"pull","redrive_topic":"retry-pull","pull_client_uri":"spiffe://whistle.test/pull",
- "operators":[{"name":"admin","client_uri":"spiffe://whistle.test/operator"}]}]}]}]`
+ "operators":[{"name":"admin","client_uri":"spiffe://whistle.test/operator"}]}]},
+ ` + fmt.Sprintf(`{"name":"reconcile","publish_client_uri":"spiffe://whistle.test/publisher",
+      "subscriptions":[{"name":"signal","redrive_topic":"retry-signal","operators":[{"name":"operator","client_uri":"spiffe://whistle.test/operator"}],
+      "push":{"endpoint":"%s","token_file":"%s/signal"}}]}]}]`, signal.URL, dir)
 	f.env = append(os.Environ(), "WHISTLE_NAMESPACES="+registration)
 	t.Cleanup(f.stop)
 	return f

@@ -27,7 +27,7 @@ Use Remote to call a Whistle Server over ConnectRPC. Use Direct to run the same 
 | Client | Install |
 | --- | --- |
 | [Go Remote](sdks/go) | `go get github.com/anaregdesign/whistle/sdks/go@v0.9.0` |
-| [Go Direct](sdks/go/direct) | `go get github.com/anaregdesign/whistle/sdks/go/direct@v0.10.0` |
+| [Go Direct](sdks/go/direct) | `go get github.com/anaregdesign/whistle/sdks/go/direct@v0.11.0` |
 | [Node.js and Bun](sdks/node) | `npm install --save-exact anaregdesign-whistle-sdk@0.3.0` |
 
 The Go and Node.js SDKs support all 16 RPCs and HTTP Push decoding. The TypeScript package supports Node.js 22+ and Bun 1.3.14. You can [install a local npm tarball](sdks/node/README.md#install-from-a-checkout) to test a checkout. A Go host can use the [hosting package](docs/hosting.md) to mount the same ConnectRPC Handler on a shared listener. See the [Go example](server/hosting/example_test.go).
@@ -76,7 +76,7 @@ or retry independently.
 | [Push](#receive-a-push-over-https) | A service exposes an HTTPS endpoint for Whistle to call. | HTTP 2xx | Non-2xx or timeout |
 
 To wake a receiver even when application traffic stops, enable
-[periodic ticks](docs/configuration.md#periodic-ticks) on a dedicated Topic.
+[periodic ticks](docs/configuration.md#periodic-ticks) and an [acquisition Tick](docs/handoff.md) on a dedicated Topic.
 The receiver can then scan its own durable outbox for due work. To
 schedule an individual Message, set `NotBefore` and optionally `ExpiresAt`
 in UTC Unix milliseconds. Whistle stages future work outside the partition
@@ -93,8 +93,8 @@ with a Whistle Server and a local SMTP test sink. The [quick start](#quick-start
 Install the Server command or pull its image.
 
 ```sh
-go install github.com/anaregdesign/whistle/server/cmd/whistle@v0.11.0
-docker pull ghcr.io/anaregdesign/whistle:v0.11.0
+go install github.com/anaregdesign/whistle/server/cmd/whistle@v0.12.0
+docker pull ghcr.io/anaregdesign/whistle:v0.12.0
 ```
 
 Follow the [Server deployment guide](docs/configuration.md#run-whistle) to mount certificates, register Topics and start the process. For a first installation, use a fresh dedicated Keyspace.
@@ -336,8 +336,8 @@ consumers.
 | --- | --- | --- |
 | [`github.com/anaregdesign/whistle/pb`](pb/go.mod) | `pb/v0.6.0` | Protobuf messages and Connect bindings |
 | [`github.com/anaregdesign/whistle/sdks/go`](sdks/go/go.mod) | `sdks/go/v0.9.0` | Go client and Push decoder |
-| [`github.com/anaregdesign/whistle/sdks/go/direct`](sdks/go/direct/go.mod) | `sdks/go/direct/v0.10.0` | Trusted in-process broker, workers and RPC Handler |
-| [`github.com/anaregdesign/whistle/server`](server/go.mod) | `server/v0.11.0` | Hosting package, Server and container image |
+| [`github.com/anaregdesign/whistle/sdks/go/direct`](sdks/go/direct/go.mod) | `sdks/go/direct/v0.11.0` | Trusted in-process broker, workers and RPC Handler |
+| [`github.com/anaregdesign/whistle/server`](server/go.mod) | `server/v0.12.0` | Hosting package, Server and container image |
 
 The [release workflow](.github/workflows/release.yml) checks each tag
 against main and tests the tagged module in a fresh Go consumer. Only a

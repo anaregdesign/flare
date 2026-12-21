@@ -155,7 +155,7 @@ func TestPushWorkerRechecksActiveHeadAfterRemoteSettlement(t *testing.T) {
 
 // Execute exactly one frame with a fixed Consumer for storage fault tests.
 func (b *Broker) process(ctx context.Context, s storage.Scope, owner string) error {
-	f, err := b.store.Receive(ctx, s, owner)
+	f, err := b.store.Receive(ctx, s, owner, nil)
 	if err != nil {
 		return err
 	}
@@ -192,7 +192,7 @@ func (b *Broker) runMaintenance(ctx context.Context) {
 	b.runTask(ctx, b.id("maintenance"), b.maintenanceStep())
 }
 func (b *Broker) runTicks(ctx context.Context, grant access) {
-	b.runTask(ctx, b.id("tick/"+grant.publisher), b.tickStep(grant))
+	b.runTask(ctx, b.id("tick/"+grant.publisher), b.tickStep(grant, nil))
 }
 func (b *Broker) Run(ctx context.Context) {
 	p, _ := workerpool.New(workerpool.DefaultLimits())

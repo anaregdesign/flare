@@ -43,5 +43,23 @@
     "groups": {"pull": ["whistle-fixture"]},
     "retention_bytes": 1048576,
     "retain_until_ack": true
+  },
+  {
+    "keyspace": "whistle.preview",
+    "id": "reconcile",
+    "partitions": 1,
+    "publishers": ["whistle-fixture"],
+    "groups": {"signal": ["whistle-fixture"]},
+    "retention_bytes": 1048576,
+    "retain_until_ack": true
+  },
+  {
+    "keyspace": "whistle.preview",
+    "id": "retry-signal",
+    "partitions": 1,
+    "publishers": ["whistle-fixture"],
+    "groups": {"signal": ["whistle-fixture"]},
+    "retention_bytes": 1048576,
+    "retain_until_ack": true
   }
 ]

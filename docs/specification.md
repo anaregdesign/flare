@@ -22,6 +22,7 @@ defines handler and admission measurements. The [hosting glossary](hosting.md#gl
 | IDs | Contract | Responsibility |
 | --- | --- | --- |
 | GO-01 to GO-06 | [Go SDK](../sdks/go/contract.md) | Bind the caller and execution route. Share behavior across Direct and Remote. |
+| WH-HO-01 to WH-HO-04 | [Assignment handoff](handoff.md) | Release after drain, wait for ownership and request an acquisition Tick. |
 | WH-NS-01 to WH-NS-05 | [Namespaces](namespace.md) | Bind clients, derive storage, isolate histories and schedule bounded workers. |
 | WH-EVT-01 to WH-EVT-03 | [Worker scheduling and RPC-only replicas](hosting.md) | Keep deadline recovery and readiness separate. |
 | WH-HOST-01 to WH-HOST-06 | [Hosting](hosting.md) | Reuse the Server configuration and supervise delivery on a shared listener. |
@@ -126,7 +127,7 @@ fields using Inspect. Match the full bootstrap PolicyDigest because
 Inspect alone cannot enumerate publisher grants, other Groups or CDC.
 Verify each Namespace's routing manifest before serving. Never reset history after a failed check.
 
-[Hitch policy limits](https://github.com/anaregdesign/hitch/blob/v0.19.0/store/internal/messaging/policy.go)
+[Hitch policy limits](https://github.com/anaregdesign/hitch/blob/v0.21.0/store/internal/messaging/policy.go)
 apply to the whole cluster. Count other workloads, original Topics and
 private Topics together against 64 Topics. A Topic supports at most 128
 bootstrap Groups and 256 partitions. Each partition has at most 1,572,864
@@ -287,6 +288,8 @@ do not change the transport topology. A receiver must tolerate missed,
 repeated and late wake-ups and maintain its own durable work schedule.
 Whistle has no access to application records or business deadlines.
 
+A Topic may also request an [acquisition Tick](handoff.md) on a new Assignment.
+
 Scheduled messages follow [the guarded release protocol](scheduling.md).
 
 ## 4. Delivery and completion
@@ -418,7 +421,7 @@ Consumers. Never forward a native receipt. Never use native Nack or allow
 an administrative seek or a second writer on a managed route.
 
 The authoritative state is Whistle KV. The Hitch Group holds the unretired
-suffix. Only Whistle holds the native token. Its assignment and 30-second
+suffix. Only Whistle holds the native token. Its [Assignment](handoff.md#glossary) and 30-second
 native deadline are independent of the Whistle lease. A native lease change
 does not cancel an active application attempt. A new owner re-reads the same
 KV state and cannot reissue that attempt.
@@ -433,7 +436,9 @@ Retry, operator actions and GC never advance it. A worker must revalidate
 the prefix and KV binding to the same head on every application decision.
 A live result requires the Whistle lease holder. Only the expiry worker may
 close without that holder after expiry.
-The current native assignment is checked for transport cleanup only.
+The current Assignment is necessary for transport cleanup. Observing a new
+Assignment can trigger an acquisition Tick. Neither observation nor release
+establishes application settlement.
 No storage of a secret in the audit trail is needed for cleanup.
 
 Issue a native ACK only after confirmed settlement. A successful guarded
@@ -454,7 +459,7 @@ or in a redrive cycle. Treating all retired offsets as successes would be wrong.
 | Redrive committed before relay | The protected publication obligation and queued row survive. Recover by operation ID. |
 | GC races with an old worker | Require observed state and prefix. Reject stale writes. A removed row never reopens from an old transport replay. |
 
-Hitch's [native quarantine](https://github.com/anaregdesign/hitch/blob/v0.19.0/docs/design/subscriptions.md)
+Hitch's [native quarantine](https://github.com/anaregdesign/hitch/blob/v0.21.0/docs/design/subscriptions.md)
 holds a single failure per Group partition. A second poison event can block
 the head. AckWithEffects requires anchor-shard locality and forbids a new
 Publication. Whistle uses multiple durable DLQ records, guarded ordinary Apply

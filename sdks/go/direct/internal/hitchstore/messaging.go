@@ -8,6 +8,7 @@ import (
 	"math"
 	"slices"
 
+	"connectrpc.com/connect"
 	"github.com/anaregdesign/hitch/sdk"
 	"github.com/anaregdesign/whistle/sdks/go/direct/internal/storage"
 )
@@ -66,37 +67,55 @@ func (s *Store) Inspect(ctx context.Context, scope storage.Scope) (storage.Progr
 		return storage.Progress{}, errors.New("Hitch cluster incarnation changed")
 	}
 	return storage.Progress{
-		Partitions: info.Partitions, Next: info.NextOffset, End: info.EndOffset, OldestAgeMillis: info.OldestAgeMillis,
+		Owner: info.Owner, Epoch: info.Epoch, Partitions: info.Partitions, Next: info.NextOffset, End: info.EndOffset, OldestAgeMillis: info.OldestAgeMillis,
 		Principals: slices.Clone(info.Policy.Principals), Incarnation: bytes.Clone(info.Incarnation),
 	}, nil
 }
 
 // Receive resumes at the durable Group head. Closing the stream releases only
-// the transport. Hitch retains its own assignment and token until expiry,
+// the transport. The Assignment survives until expiry or explicit release,
 // independently of any application lease persisted by Whistle.
-func (s *Store) Receive(ctx context.Context, scope storage.Scope, owner string) (storage.Frame, error) {
+func (s *Store) Receive(ctx context.Context, scope storage.Scope, owner string, observe func(uint64)) (storage.Frame, error) {
 	sub := s.subscription(scope, owner)
 	if len(sub.ClusterIncarnation) == 0 {
 		return storage.Frame{}, errors.New("Hitch inspection required before delivery")
 	}
+	// Fence even a delayed initial RPC. A concurrent release changes the
+	// epoch and the next bounded attempt takes a fresh observation.
+	p, err := s.Inspect(ctx, scope)
+	if err != nil {
+		return storage.Frame{}, err
+	}
+	sub.ExpectedAssignmentEpoch = &p.Epoch
+	sub.WaitForAssignment = true
 	stream, err := s.space.Subscribe(ctx, sub, nil, 1, MinimumRetentionBytes)
 	if err != nil {
-		return storage.Frame{}, storageError(err)
+		return storage.Frame{}, transportError(err)
 	}
 	defer stream.Close()
-	return receive(scope.Topic, stream.Receive)
+	return receive(scope.Topic, observe, stream.Receive)
 }
 
-func receive(topic string, next func() (*sdk.Delivery, error)) (storage.Frame, error) {
+func transportError(err error) error {
+	if connect.CodeOf(err) == connect.CodeAborted {
+		return storage.ErrAssignmentChanged
+	}
+	return storageError(err)
+}
+
+func receive(topic string, observe func(uint64), next func() (*sdk.Delivery, error)) (storage.Frame, error) {
 	for {
 		d, err := next()
 		if err != nil {
-			return storage.Frame{}, storageError(err)
+			return storage.Frame{}, transportError(err)
 		}
 		if d == nil {
 			return storage.Frame{}, errors.New("missing Hitch delivery")
 		}
 		if len(d.Events) == 0 && len(d.AckToken) == 0 {
+			if observe != nil {
+				observe(d.AssignmentEpoch)
+			}
 			continue // readiness or heartbeat
 		}
 		if len(d.Events) != 1 || len(d.AckToken) != 32 {
@@ -109,11 +128,24 @@ func receive(topic string, next func() (*sdk.Delivery, error)) (storage.Frame, e
 			len(p.GetKey()) == 0 || len(p.Key) > maxPublicationKey || len(p.Payload) == 0 || len(p.Payload) > maxPayloadBytes {
 			return storage.Frame{}, errors.New("invalid Hitch publication")
 		}
+		if observe != nil {
+			observe(d.AssignmentEpoch)
+		}
 		return storage.Frame{
 			ID: e.EventId, Payload: p.Payload, Token: d.AckToken, Key: string(p.Key),
 			Offset: e.Offset, Published: int64(e.SourceUnixMillis), Appended: e.AcceptedUnixMillis,
 		}, nil
 	}
+}
+
+// Release is conditional at Hitch commit. Never ACK pending work, even
+// if the client cannot determine the outcome of this request.
+func (s *Store) Release(ctx context.Context, scope storage.Scope, owner string, epoch uint64) error {
+	sub := s.subscription(scope, owner)
+	if len(sub.ClusterIncarnation) == 0 || owner == "" || epoch == 0 {
+		return errors.New("missing Assignment identity")
+	}
+	return storageError(s.space.ReleaseAssignment(ctx, sub, epoch))
 }
 
 // Ack performs physical cleanup. Call only after confirming a settled prefix
@@ -124,5 +156,5 @@ func (s *Store) Ack(ctx context.Context, scope storage.Scope, owner string, toke
 		return errors.New("Hitch inspection required before ACK")
 	}
 	_, err := s.space.Ack(ctx, sub, token)
-	return storageError(err)
+	return transportError(err)
 }

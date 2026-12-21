@@ -42,10 +42,15 @@ func (b *Broker) Register(pool *workerpool.Pool, register func(workerpool.Task) 
 	if err := add(b.id("maintenance"), "maintenance", worker, b.maintenanceStep()); err != nil {
 		return err
 	}
+	acquisitions := make(map[string]*acquisition)
 	for _, g := range b.grants {
 		for _, grant := range g.publishers {
 			if grant.tickInterval > 0 {
-				if err := add(b.id("tick/"+grant.publisher), "tick", worker, b.tickStep(grant)); err != nil {
+				id := b.id("tick/" + grant.publisher)
+				if grant.tickOnAssignment {
+					acquisitions[grant.publisher] = &acquisition{wake: func() { b.wake(id) }}
+				}
+				if err := add(id, "tick", worker, b.tickStep(grant, acquisitions[grant.publisher])); err != nil {
 					return err
 				}
 			}
@@ -76,8 +81,10 @@ func (b *Broker) Register(pool *workerpool.Pool, register func(workerpool.Task) 
 	}); err != nil {
 		return err
 	}
+	b.assignments = nil
 	for _, scope := range b.scopes {
-		a := &assignment{b: b, scope: scope, owner: "whistle-" + rand.Text(), backoff: 250 * time.Millisecond}
+		a := &assignment{b: b, scope: scope, tick: acquisitions[scope.Topic], owner: "whistle-" + rand.Text(), backoff: 250 * time.Millisecond}
+		b.assignments = append(b.assignments, a)
 		if err := add(b.scopeID("receive", scope), "receive", workerpool.Cost{Streams: 1, Bytes: 2 << 20}, a.receive); err != nil {
 			return err
 		}
@@ -93,11 +100,13 @@ type transportHead struct {
 	settled bool
 }
 type assignment struct {
-	b       *Broker
-	scope   storage.Scope
-	owner   string
-	head    atomic.Pointer[transportHead]
-	backoff time.Duration // owned by the receive task
+	b         *Broker
+	scope     storage.Scope
+	owner     string
+	attempted bool // receive task writes, cleanup reads only after join
+	tick      *acquisition
+	head      atomic.Pointer[transportHead]
+	backoff   time.Duration // owned by the receive task
 }
 
 func after(d time.Duration) workerpool.Result { return workerpool.Result{Next: time.Now().Add(d)} }
@@ -119,10 +128,14 @@ func (a *assignment) receive(ctx context.Context) workerpool.Result {
 	// Bound even an entirely idle stream. Keep its byte reservation through
 	// the synchronous bind, then release it while waiting for application ACK.
 	read, cancel := context.WithTimeout(ctx, 350*time.Millisecond)
-	f, err := b.store.Receive(read, s, a.owner)
+	a.attempted = true
+	f, err := b.store.Receive(read, s, a.owner, a.observe)
 	idle := read.Err() != nil
 	cancel()
-	if idle && err != nil {
+	// Ownership contention is not a transport failure. A wake may
+	// supersede this short rotation delay, unlike a RetryAt deadline.
+	if err != nil && (idle || errors.Is(err, storage.ErrAssignmentChanged)) {
+		a.backoff = 250 * time.Millisecond
 		return after(100 * time.Millisecond)
 	}
 	if err != nil {
@@ -156,7 +169,9 @@ func (a *assignment) progress(ctx context.Context) workerpool.Result {
 	if err != nil || done {
 		a.head.Store(nil)
 		a.b.wake(a.b.scopeID("receive", a.scope))
-		if err != nil {
+		// A fenced ACK needs a new native token. Reacquire and recheck
+		// the durable prefix instead of delaying the next head.
+		if err != nil && !errors.Is(err, storage.ErrAssignmentChanged) {
 			return a.retry(err, 250*time.Millisecond)
 		}
 		return workerpool.Result{}

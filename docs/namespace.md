@@ -101,7 +101,7 @@ a delayed retry. Acquire send capacity before reserving a Push attempt.
 Preserve the [maintenance deadlines and recovery delay](hosting.md#separate-replicas).
 A Wake triggers a fresh check. Rotate bounded receive opportunities and
 inspect uncovered scopes fairly. A pending head awaiting settlement must
-not monopolize reception. Keep the Hitch Consumer stable for the assignment
+not monopolize reception. Keep the Hitch Consumer stable for the [Assignment](handoff.md#glossary)
 when Steps change workers. A Hitch takeover alone cannot invalidate an active
 Whistle attempt. Issue a native ACK only for a confirmed settled prefix using
 a valid transport token.
@@ -109,7 +109,8 @@ a valid transport token.
 Use storage readiness on RPC-only replicas. With workers enabled, check the
 same live pool and required registrations before and after the storage check.
 Drain stops admission and fails readiness. Join active work before releasing
-connections. A borrower never closes the pool.
+connections. Follow the [handoff protocol](handoff.md) when stopping a worker.
+A borrower never closes the pool.
 
 ## Initialization and restart
 
