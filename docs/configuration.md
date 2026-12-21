@@ -119,22 +119,51 @@ policy digest.
 
 ## Environment
 
-The [configuration loader](../server/internal/config/config.go) reads these
-variables. Resolve paths inside the Server's filesystem.
+The [Server schema](../server/internal/config/schema.go) defines the settings
+for the `whistle` command. See the [environment contract](environment.md) for
+the shared terminology and acceptance rules. Resolve paths inside the Server's
+filesystem. Supply only file paths for credentials, and put the contents of
+`topics.json` in `WHISTLE_TOPICS`. The Direct SDK checks the complete routing
+policy, grants and credential references before starting work.
 
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `WHISTLE_LISTEN_ADDR` | `127.0.0.1:8080` | TCP address with numeric port. Plain HTTP is restricted to literal loopback addresses. |
-| `WHISTLE_METRICS_TOKEN_FILE` | Unset | Dedicated bearer file enabling [Prometheus metrics](metrics.md) on `GET /metrics`. |
-| `WHISTLE_TLS_CERT_FILE` | Unset | PEM server certificate chain for the public API hostname. Supply with the server key. |
-| `WHISTLE_TLS_KEY_FILE` | Unset | Matching PEM private key. Both TLS files are required outside loopback. |
-| `WHISTLE_HITCH_KEYSPACE` | `whistle` | Dedicated Keyspace in the bootstrap policy. |
-| `WHISTLE_HITCH_SEEDS` | Required | Three comma-separated `id=https://host:port` origins with distinct positive decimal IDs and endpoints. Omit paths, credentials, queries, fragments and whitespace. |
-| `WHISTLE_HITCH_CA_FILE` | Required | PEM CA bundle for the Stores, up to 1 MiB. |
-| `WHISTLE_HITCH_CERT_FILE` | Required | PEM chain for the outbound coordinator client certificate with one `hitch://coordinator/<id>` URI SAN. |
-| `WHISTLE_HITCH_KEY_FILE` | Required | Matching PEM coordinator private key. |
-| `WHISTLE_HITCH_POLICY_FILE` | Required | Path to the complete `HITCH_STORE_MESSAGING` bootstrap JSON array across all Keyspaces, up to 1 MiB. |
-| `WHISTLE_TOPICS` | Required | Nonempty JSON array of source routes. Pass the file contents as the environment value. |
+<!-- schema:start -->
+
+<!-- Generated from server/internal/config/schema.go. Run go generate ./server/internal/config. -->
+
+| Variable | Meaning | Scope | Requirement | Format | Default | Example | Sensitive |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `WHISTLE_LISTEN_ADDR` | Server listen address, port 1 to 65535, plain HTTP only on literal loopback | whistle | optional | host:port | `127.0.0.1:8080` | `127.0.0.1:8080` | false |
+| `WHISTLE_TLS_CERT_FILE` | Server certificate chain for the public API hostname | whistle | required outside literal loopback or with TLS_KEY_FILE | PEM file path | — | `/run/whistle/tls.pem` | false |
+| `WHISTLE_TLS_KEY_FILE` | Server private key matching the certificate chain | whistle | required outside literal loopback or with TLS_CERT_FILE | PEM file path | — | `/run/whistle/tls-key.pem` | true |
+| `WHISTLE_METRICS_TOKEN_FILE` | Dedicated bearer token file enabling GET /metrics | whistle | optional | file path | — | `/run/whistle/metrics` | true |
+| `WHISTLE_HITCH_MODE` | Hitch connection mode | whistle | optional | direct | `direct` | `direct` | false |
+| `WHISTLE_HITCH_SEEDS` | Three Hitch Catalog voters with distinct positive decimal Store IDs and distinct HTTPS origins | whistle | required in Direct, forbidden in Gateway | comma-separated id=https://host:port | — | `1=https://a:8443,2=https://b:8443,3=https://c:8443` | false |
+| `WHISTLE_HITCH_ENDPOINT` | Hitch Gateway is unsupported, omit this variable | whistle | forbidden | HTTPS origin | — | — | false |
+| `WHISTLE_HITCH_KEYSPACE` | Dedicated Hitch Keyspace in the bootstrap policy | whistle | optional | canonical Keyspace name | `whistle` | `whistle` | false |
+| `WHISTLE_HITCH_CA_FILE` | Store CA bundle, up to 1 MiB | whistle | required | PEM file path | — | `/run/whistle/hitch-ca.pem` | false |
+| `WHISTLE_HITCH_CERT_FILE` | Hitch client certificate chain with one `hitch://coordinator/<id>` URI SAN | whistle | required | PEM file path | — | `/run/whistle/coordinator.pem` | false |
+| `WHISTLE_HITCH_KEY_FILE` | Hitch client private key matching the coordinator certificate | whistle | required | PEM file path | — | `/run/whistle/coordinator-key.pem` | true |
+| `WHISTLE_HITCH_POLICY_FILE` | Complete HITCH_STORE_MESSAGING bootstrap array across all Keyspaces, up to 1 MiB | whistle | required | JSON file path | — | `/run/whistle/messaging.json` | false |
+| `WHISTLE_TOPICS` | Source Topics and Subscriptions including credential file references | whistle | required | nonempty JSON array | — | — | true |
+
+<!-- schema:end -->
+
+### Upgrade the Server environment to v0.7.0
+
+- Omit optional settings to use their defaults. Remove assignments such as
+  `WHISTLE_LISTEN_ADDR=`. Empty or whitespace-only values fail startup.
+- Omit `WHISTLE_HITCH_MODE` or set it to `direct`. Whistle uses only Hitch
+  Direct. Remove `WHISTLE_HITCH_ENDPOINT`, even when its value is empty.
+- Choose a fixed numeric listener port in the range 1–65535. Replace a
+  port of zero with an available port before starting the new Server.
+- Keep all three Store IDs and specify every port explicitly, using decimal
+  digits without leading zeros. For example, change `1=https://store-1`
+  to `1=https://store-1:443` when the Store listens on the HTTPS default port.
+  Keep the grant, coordinator and Keyspace unchanged.
+- Apply these settings to every replica before replacing the image. The same
+  explicit seeds and omitted optional settings also work on Server v0.6.0
+  during rollout or rollback. This configuration change requires no data
+  migration.
 
 ## Topics and credentials
 
@@ -320,6 +349,7 @@ docker run --rm --name whistle --read-only \
   --env WHISTLE_LISTEN_ADDR=0.0.0.0:8080 \
   --env WHISTLE_TLS_CERT_FILE=/run/whistle/tls.pem \
   --env WHISTLE_TLS_KEY_FILE=/run/whistle/tls-key.pem \
+  --env WHISTLE_HITCH_MODE=direct \
   --env WHISTLE_HITCH_KEYSPACE=whistle \
   --env WHISTLE_HITCH_SEEDS=1=https://store-1.example.com:8443,2=https://store-2.example.com:8443,3=https://store-3.example.com:8443 \
   --env WHISTLE_HITCH_CA_FILE=/run/whistle/hitch-ca.pem \

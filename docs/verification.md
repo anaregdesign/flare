@@ -1,22 +1,23 @@
 # Verification of the Whistle design
 
-The [contract](specification.md) is modeled by twelve Lean 4.36.0 modules.
+The [contract](specification.md) is modeled by thirteen Lean 4.36.0 modules.
 Run from the repository root with the pinned Lean toolchain.
 
 ```sh
 cd formal
 lake build
-for module in Publication Dispatch Recovery Transport Whistle Schedule DeliveryPolicy Flow Settlement History Sdk ClientParity; do
+for module in Publication Dispatch Recovery Transport Whistle Schedule DeliveryPolicy Flow Settlement History Sdk ClientParity Configuration; do
   lake env leanchecker "$module" || exit 1
 done
 lake env lean -DwarningAsError=true Verify.lean
 cd ..
 scripts/check-client-parity.sh server/integration
 scripts/check-differential.sh
+scripts/check-environment.sh
 ```
 
 [Verify.lean](../formal/Verify.lean) checks transitive dependencies of
-theorems in all twelve modules, including private and generated declarations.
+theorems in all thirteen modules, including private and generated declarations.
 Only Lean's standard `propext`, `Quot.sound` and `Classical.choice` are
 allowed. The declaration count includes generated helper proofs. An explicit
 inventory also requires the eight Push settlement results in Settlement.
@@ -36,6 +37,24 @@ inventory also requires the eight Push settlement results in Settlement.
 | [History](../formal/History.lean) | `visible_before_expiry`, `expiry_survives_rollback`, `collected_stays_missing`, `consecutive_revisions`, `complete_page`, `purge_cannot_end_continuation` | A guarded removal carries the first observation of history expiry across conflict retries. The scan through the pinned revision must be complete up to the lookahead before byte fitting. |
 | [Sdk](../formal/Sdk.lean) | `pull_iff`, `unique_binding`, `push_iff`, `disjoint`, `policy_push` | NODE-2 and NODE-3. A nonempty Pull reply binds a receipt to one route, consumer and attempt identity. Pull and Push deadline windows are disjoint. A bounded lease with dispatch at or after reservation, release by reservation and a positive timeout yields a valid Push window. |
 | [ClientParity](../formal/ClientParity.lean) | `parity`, `rejection`, `accepted`, `submissions`, `reconcile`, `knowledge` | See the [scope and assumptions](../sdks/go/contract.md#go-05-check-behavior). |
+| [Configuration](../formal/Configuration.lean) | `required_iff`, `missing_required`, `forbidden_iff`, `invalid_rejected`, `default_iff`, `direct_iff`, `gateway_iff`, `unsupported`, `deterministic`, `isolated` | [CFG-01 through CFG-07](environment.md) on classified inputs, with the `directOnly` profile for Whistle. |
+
+## Server environment
+
+[Issue #37](https://github.com/anaregdesign/whistle/issues/37) starts at
+`332f202`. That Server accepted an implicit Store port and applied defaults
+to empty settings. The [generated reference and migration guide](configuration.md#environment)
+cover the new rules. The [Lean audit](../scripts/verify-configuration.lean)
+checks the statements and emits the expected decisions. The proof assumes
+that the host classifies values correctly and supplies a fixed snapshot.
+
+The [loader tests](../server/internal/config/config_test.go) exercise omitted
+and empty values, invalid inputs, Direct mode, the TLS pair, mounted files
+and other products' settings. Run `go test -race ./server/internal/config`.
+The two [live fixtures](../scripts/check-hitch.sh) below use three disposable
+Stores to exercise file resolution and startup. These tests cover concrete
+values and files. Lean does not model the filesystem, certificates, Docker
+or Hitch availability.
 
 ## Direct and Remote Go SDK
 

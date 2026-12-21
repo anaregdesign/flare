@@ -25,13 +25,15 @@ type embeddedHost struct {
 func (f *fixture) startEmbedded() {
 	t := f.t
 	t.Helper()
+	values := make(map[string]string, len(f.env))
 	for _, env := range f.env {
 		name, value, _ := strings.Cut(env, "=")
-		if name == "WHISTLE_TOPICS" || name == "WHISTLE_METRICS_TOKEN_FILE" {
-			t.Setenv(name, value)
-		}
+		values[name] = value
 	}
-	cfg, err := config.Load()
+	cfg, err := config.Load(func(name string) (string, bool) {
+		value, ok := values[name]
+		return value, ok
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

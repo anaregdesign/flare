@@ -1,0 +1,176 @@
+field	required	missing	reject
+field	required	empty	reject
+field	required	invalid	reject
+field	required	valid	explicit
+field	optional	missing	skip
+field	optional	empty	reject
+field	optional	invalid	reject
+field	optional	valid	explicit
+field	defaulted	missing	fallback
+field	defaulted	empty	reject
+field	defaulted	invalid	reject
+field	defaulted	valid	explicit
+field	forbidden	missing	skip
+field	forbidden	empty	reject
+field	forbidden	invalid	reject
+field	forbidden	valid	reject
+both	missing	missing	missing	reject
+both	missing	missing	empty	reject
+both	missing	missing	invalid	reject
+both	missing	missing	valid	reject
+both	missing	empty	missing	reject
+both	missing	empty	empty	reject
+both	missing	empty	invalid	reject
+both	missing	empty	valid	reject
+both	missing	invalid	missing	reject
+both	missing	invalid	empty	reject
+both	missing	invalid	invalid	reject
+both	missing	invalid	valid	reject
+both	missing	valid	missing	reject
+both	missing	valid	empty	reject
+both	missing	valid	invalid	reject
+both	missing	valid	valid	reject
+both	empty	missing	missing	reject
+both	empty	missing	empty	reject
+both	empty	missing	invalid	reject
+both	empty	missing	valid	reject
+both	empty	empty	missing	reject
+both	empty	empty	empty	reject
+both	empty	empty	invalid	reject
+both	empty	empty	valid	reject
+both	empty	invalid	missing	reject
+both	empty	invalid	empty	reject
+both	empty	invalid	invalid	reject
+both	empty	invalid	valid	reject
+both	empty	valid	missing	reject
+both	empty	valid	empty	reject
+both	empty	valid	invalid	reject
+both	empty	valid	valid	reject
+both	invalid	missing	missing	reject
+both	invalid	missing	empty	reject
+both	invalid	missing	invalid	reject
+both	invalid	missing	valid	reject
+both	invalid	empty	missing	reject
+both	invalid	empty	empty	reject
+both	invalid	empty	invalid	reject
+both	invalid	empty	valid	reject
+both	invalid	invalid	missing	reject
+both	invalid	invalid	empty	reject
+both	invalid	invalid	invalid	reject
+both	invalid	invalid	valid	reject
+both	invalid	valid	missing	reject
+both	invalid	valid	empty	reject
+both	invalid	valid	invalid	reject
+both	invalid	valid	valid	reject
+both	direct	missing	missing	reject
+both	direct	missing	empty	reject
+both	direct	missing	invalid	reject
+both	direct	missing	valid	reject
+both	direct	empty	missing	reject
+both	direct	empty	empty	reject
+both	direct	empty	invalid	reject
+both	direct	empty	valid	reject
+both	direct	invalid	missing	reject
+both	direct	invalid	empty	reject
+both	direct	invalid	invalid	reject
+both	direct	invalid	valid	reject
+both	direct	valid	missing	direct
+both	direct	valid	empty	reject
+both	direct	valid	invalid	reject
+both	direct	valid	valid	reject
+both	gateway	missing	missing	reject
+both	gateway	missing	empty	reject
+both	gateway	missing	invalid	reject
+both	gateway	missing	valid	gateway
+both	gateway	empty	missing	reject
+both	gateway	empty	empty	reject
+both	gateway	empty	invalid	reject
+both	gateway	empty	valid	reject
+both	gateway	invalid	missing	reject
+both	gateway	invalid	empty	reject
+both	gateway	invalid	invalid	reject
+both	gateway	invalid	valid	reject
+both	gateway	valid	missing	reject
+both	gateway	valid	empty	reject
+both	gateway	valid	invalid	reject
+both	gateway	valid	valid	reject
+directOnly	missing	missing	missing	reject
+directOnly	missing	missing	empty	reject
+directOnly	missing	missing	invalid	reject
+directOnly	missing	missing	valid	reject
+directOnly	missing	empty	missing	reject
+directOnly	missing	empty	empty	reject
+directOnly	missing	empty	invalid	reject
+directOnly	missing	empty	valid	reject
+directOnly	missing	invalid	missing	reject
+directOnly	missing	invalid	empty	reject
+directOnly	missing	invalid	invalid	reject
+directOnly	missing	invalid	valid	reject
+directOnly	missing	valid	missing	direct
+directOnly	missing	valid	empty	reject
+directOnly	missing	valid	invalid	reject
+directOnly	missing	valid	valid	reject
+directOnly	empty	missing	missing	reject
+directOnly	empty	missing	empty	reject
+directOnly	empty	missing	invalid	reject
+directOnly	empty	missing	valid	reject
+directOnly	empty	empty	missing	reject
+directOnly	empty	empty	empty	reject
+directOnly	empty	empty	invalid	reject
+directOnly	empty	empty	valid	reject
+directOnly	empty	invalid	missing	reject
+directOnly	empty	invalid	empty	reject
+directOnly	empty	invalid	invalid	reject
+directOnly	empty	invalid	valid	reject
+directOnly	empty	valid	missing	reject
+directOnly	empty	valid	empty	reject
+directOnly	empty	valid	invalid	reject
+directOnly	empty	valid	valid	reject
+directOnly	invalid	missing	missing	reject
+directOnly	invalid	missing	empty	reject
+directOnly	invalid	missing	invalid	reject
+directOnly	invalid	missing	valid	reject
+directOnly	invalid	empty	missing	reject
+directOnly	invalid	empty	empty	reject
+directOnly	invalid	empty	invalid	reject
+directOnly	invalid	empty	valid	reject
+directOnly	invalid	invalid	missing	reject
+directOnly	invalid	invalid	empty	reject
+directOnly	invalid	invalid	invalid	reject
+directOnly	invalid	invalid	valid	reject
+directOnly	invalid	valid	missing	reject
+directOnly	invalid	valid	empty	reject
+directOnly	invalid	valid	invalid	reject
+directOnly	invalid	valid	valid	reject
+directOnly	direct	missing	missing	reject
+directOnly	direct	missing	empty	reject
+directOnly	direct	missing	invalid	reject
+directOnly	direct	missing	valid	reject
+directOnly	direct	empty	missing	reject
+directOnly	direct	empty	empty	reject
+directOnly	direct	empty	invalid	reject
+directOnly	direct	empty	valid	reject
+directOnly	direct	invalid	missing	reject
+directOnly	direct	invalid	empty	reject
+directOnly	direct	invalid	invalid	reject
+directOnly	direct	invalid	valid	reject
+directOnly	direct	valid	missing	direct
+directOnly	direct	valid	empty	reject
+directOnly	direct	valid	invalid	reject
+directOnly	direct	valid	valid	reject
+directOnly	gateway	missing	missing	reject
+directOnly	gateway	missing	empty	reject
+directOnly	gateway	missing	invalid	reject
+directOnly	gateway	missing	valid	reject
+directOnly	gateway	empty	missing	reject
+directOnly	gateway	empty	empty	reject
+directOnly	gateway	empty	invalid	reject
+directOnly	gateway	empty	valid	reject
+directOnly	gateway	invalid	missing	reject
+directOnly	gateway	invalid	empty	reject
+directOnly	gateway	invalid	invalid	reject
+directOnly	gateway	invalid	valid	reject
+directOnly	gateway	valid	missing	reject
+directOnly	gateway	valid	empty	reject
+directOnly	gateway	valid	invalid	reject
+directOnly	gateway	valid	valid	reject

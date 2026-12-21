@@ -46,6 +46,7 @@ services:
     tmpfs: ["/tmp"]
     environment:
       WHISTLE_INTEGRATION: "1"
+      WHISTLE_HITCH_MODE: direct
       WHISTLE_HITCH_SEEDS: *seeds
       WHISTLE_HITCH_CA_FILE: /tls/ca.pem
       WHISTLE_HITCH_CERT_FILE: /tls/cert.pem
