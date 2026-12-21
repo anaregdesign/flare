@@ -1,8 +1,9 @@
 # Subscription flow control
 
-These rules extend the [delivery contract](specification.md). All replicas,
-partitions and lanes of a Subscription share one durable reservation count,
-clock and pause decision. Other Subscriptions have independent state.
+These rules extend the [delivery contract](specification.md).
+Each Subscription has its own durable reservation count,
+[shared reservation clock](specification.md#glossary) and pause decision.
+They apply across all replicas, partitions and lanes of that Subscription.
 
 ## Limits
 
@@ -18,21 +19,25 @@ Reject null and invalid values. The existing limit of one active attempt per
 lane and partition still applies. Count every committed active attempt,
 including lost replies and attempts awaiting expiry processing.
 
-For each eligible Pull or Push reservation, read and guard the shared
-Subscription state, including its absence. Initially the Subscription is
-running at revision zero with no active attempts or time restriction.
+For Pull and Push, guard every reservation against the shared Subscription
+state, including its absence. Initially the Subscription is running at
+revision zero with no active attempts or time restriction.
 
-1. Use the maximum of the lifecycle decision time and the Subscription's
-   last reservation time. At or beyond message expiry, apply the
-   [TTL rules](delivery-policy.md#message-lifetime) even while paused.
-2. Wait while paused, at a positive concurrency limit or before
-   `next_allowed_at`. Consume no attempt or retry budget while blocked.
-3. In the reservation transaction increment the count, advance the clock
-   and set `next_allowed_at` to this reservation time plus `min_interval`,
-   or zero when disabled. Equality permits the next reservation. Idle time
+1. When checking a ready or retrying head, settle it at message expiry
+   even while paused. Either the lifecycle clock or the shared reservation
+   clock can establish expiry. Apply the [TTL rules](delivery-policy.md#message-lifetime)
+   before waiting for the retry due time. No new attempt consumes capacity.
+2. For a live retry, wait until the lifecycle clock reaches its retry due
+   time. A later reservation in another lane cannot make a live retry due.
+3. Use the maximum of both clocks for admission. Wait while paused, at a
+   positive concurrency limit or before `next_allowed_at`. Consume no
+   attempt or retry budget while blocked.
+4. In the reservation transaction increment the count, advance the shared
+   reservation clock and set `next_allowed_at` to this reservation time plus
+   `min_interval`, or zero when disabled. Equality permits the next reservation. Idle time
    earns no extra capacity. The spacing applies to reservation decisions.
    Network dispatch and external effects can occur later.
-4. Decrement the count exactly once in the transaction closing that active
+5. Decrement the count exactly once in the transaction closing that active
    attempt, including retries, dead letters and expiry. Extension, replay
    and expiry without an active attempt leave the count unchanged.
 
@@ -67,5 +72,5 @@ each call, including replays. Scope the ID to the Subscription.
 - A pause blocks new reservations, including retries and redrives. An
   already reserved attempt can dispatch, extend its Pull lease or finish.
   Publication, expiry and settlement continue. Resume preserves the
-  count, retry deadlines and rate limit. Backlog during a pause can
+  count, retry due times and rate limit. Backlog during a pause can
   eventually cause publisher backpressure.

@@ -370,3 +370,62 @@ func TestControlReceiptClockFloor(t *testing.T) {
 	}
 	f.ack(p.Receipt)
 }
+
+// Reserve a redrive after the first normal failure, then restart with
+// the lifecycle clock behind the shared reservation clock.
+func retryAfterRollback(t *testing.T, ttl, shared int64, paused bool) (*fixture, *lifecycle, time.Duration) {
+	t.Helper()
+	f := newFixture(t)
+	f.publish("prior")
+	dl := f.deadLetter(normal)
+	if _, err := f.b.Redrive(f.ctx, "mail-operator", redriveRequest(dl)); err != nil {
+		t.Fatal(err)
+	}
+	f.bind("mail", redrive)
+	t0 := f.db.now
+	id := f.publishUntil("clipped", t0+ttl)
+	f.bind("mail", normal)
+	due := f.failPull(f.pull("mail", normal))
+	if due != t0+min(ttl, 1000) {
+		t.Fatal("missing clipped retry")
+	}
+	f.db.now = t0 + shared
+	f.pull("mail", redrive)
+	if paused {
+		f.pause(pauseRequest("paused", 0, true))
+	}
+	f.db.now = t0
+	f.restart()
+	flow, err := flowFor(f.b.transaction(f.ctx), f.b.routes["mail"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim, delay, err := f.b.reserve(f.ctx, f.b.routes["mail"], normal, 1, "next", nil)
+	if claim != nil || err != nil || flow.Clock != t0+shared || flow.Paused != paused {
+		t.Fatal(claim, err, flow)
+	}
+	x, err := f.b.visible(f.ctx, id, "mail")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f, x, delay
+}
+
+func TestFlowClippedRetryAtWatermarkWhilePaused(t *testing.T) {
+	f, x, delay := retryAfterRollback(t, 500, 500, true)
+	if x.State != ttlExpired || x.Attempt != 1 || x.Due != 0 || delay != 0 {
+		t.Fatalf("clipped retry should settle without waiting: %v, wait %v", x, delay)
+	}
+	h := f.history(x.ID)
+	if len(h) != 3 || h[2].Outcome != ttlExpired || h[2].SettledNext != x.Offset+1 ||
+		h[2].FinishedAt != x.TTL || h[2].DeliveryId != "" || f.flow().InFlight != 1 {
+		t.Fatalf("expiry disturbed active redrive or cursor: %v", h)
+	}
+}
+
+func TestFlowReservationClockCannotAdvanceRetry(t *testing.T) {
+	f, x, delay := retryAfterRollback(t, 2000, 1500, false)
+	if x.State != waiting || x.Attempt != 1 || x.Due != f.db.now+1000 || delay != time.Second || f.flow().InFlight != 1 {
+		t.Fatalf("early retry after rollback: %v, wait %v", x, delay)
+	}
+}

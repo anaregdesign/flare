@@ -60,7 +60,7 @@ func (x *lifecycle) expireIdle(tx *transaction, r route, c *cursor, now int64) e
 
 // Active attempts have a lease timer capped by TTL. Rechecking the row on
 // each retry keeps a stale TTL scan from releasing their shared capacity.
-func (b *Broker) expireHead(ctx context.Context, job workRef) error {
+func (b *Broker) expireHead(ctx context.Context, job workRef, observed int64) error {
 	r, ok := b.routes[job.Group]
 	if !ok {
 		return errInvariant
@@ -72,8 +72,8 @@ func (b *Broker) expireHead(ctx context.Context, job workRef) error {
 		if err != nil || x == nil {
 			return err
 		}
-		now := max(x.Clock, b.now())
-		if (x.State != ready && x.State != waiting) || !x.elapsed(now) {
+		observed = max(observed, x.Clock, b.now())
+		if (x.State != ready && x.State != waiting) || !x.elapsed(observed) {
 			return nil
 		}
 		c, err := x.head(tx, r)
@@ -81,7 +81,7 @@ func (b *Broker) expireHead(ctx context.Context, job workRef) error {
 			return err
 		}
 		settled = x
-		return x.expireIdle(tx, r, c, now)
+		return x.expireIdle(tx, r, c, observed)
 	})
 	if err == nil && settled != nil {
 		b.notifyElapsed(r, settled.Lane, settled.Partition)

@@ -49,7 +49,7 @@ func TestLeaseExtensionReindexesOnce(t *testing.T) {
 		t.Fatalf("new timer = %v (%v)", current, err)
 	}
 	f.db.now = old
-	if err = f.b.maintain(f.ctx, "lease", rows[0]); err != nil {
+	if err = f.b.maintain(f.ctx, "lease", rows[0], f.db.now); err != nil {
 		t.Fatal(err)
 	}
 	f.b.sweep(f.ctx)
@@ -104,7 +104,7 @@ func TestOldExpiryObservationRacesRenewal(t *testing.T) {
 		}
 		f.db.now = old + 1000
 	}}
-	err := f.b.maintain(f.ctx, "lease", rows[0])
+	err := f.b.maintain(f.ctx, "lease", rows[0], f.db.now)
 	if !errors.Is(err, ErrStale) || len(f.history(id)) != 2 {
 		t.Fatalf("old timer closed renewed lease: %v", err)
 	}

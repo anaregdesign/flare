@@ -102,4 +102,56 @@ theorem expired_gate (p : Flow.Limits) (s : Flow.State) (id now ttl k a : Nat)
   simp [DeliveryPolicy.Live] at expired
   exact ⟨Flow.expired_blocks _ _ _ _ _ expired.1 expired.2, cleanup_while_paused _ _⟩
 
+-- The elapsed time is sampled immediately before submitting a guarded
+-- reservation. Only a confirmed conflict permits the next submission.
+-- An unknown outcome requires reconciliation with the same identity.
+inductive ApplyResult | committed | conflict | unknown deriving DecidableEq
+
+def pullSubmissions : List (Nat × ApplyResult) → List Nat
+  | [] => []
+  | (elapsed, outcome) :: rest =>
+    if elapsed < 15000 then
+      elapsed :: (if outcome = .conflict then pullSubmissions rest else [])
+    else []
+
+theorem within_poll_budget (attempts : List (Nat × ApplyResult)) :
+    ∀ t ∈ pullSubmissions attempts, t < 15000 := by
+  induction attempts with
+  | nil => simp [pullSubmissions]
+  | cons head tail ih =>
+    obtain ⟨elapsed, outcome⟩ := head
+    by_cases before : elapsed < 15000
+    · cases outcome <;> simp [pullSubmissions, before]
+      exact ih
+    · simp [pullSubmissions, before]
+
+theorem no_blind_retry (elapsed : Nat) (steps : List (Nat × ApplyResult))
+    (before : elapsed < 15000) :
+    pullSubmissions ((elapsed, .unknown) :: steps) = [elapsed] := by
+  simp [pullSubmissions, before]
+
+-- A ready or retrying head. Only the lifecycle clock can make a live
+-- retry due. The shared reservation clock can already establish expiry.
+def checkIdle (p : Flow.Limits) (s : Flow.State) (id now ttl due budget closed : Nat) :
+    Flow.State × Head :=
+  let reserved := if due ≤ now ∧ closed < budget then Flow.reserve p s id now ttl else s
+  let elapsed := decide (¬DeliveryPolicy.Live ttl (max s.clock now))
+  (reserved, step budget elapsed ⟨.idle,closed,closed⟩ (.check (decide (reserved ≠ s))))
+
+theorem expiry_before_retry (p : Flow.Limits) (s : Flow.State) (id now ttl due k n : Nat)
+    (expired : ¬DeliveryPolicy.Live ttl (max s.clock now)) :
+    checkIdle p s id now ttl due k n = (s, ⟨.elapsed,n,n⟩) := by
+  obtain ⟨blocked, settled⟩ := expired_gate p s id now ttl k n expired
+  simp [checkIdle, blocked, expired, settled]
+
+theorem live_retry_waits (p : Flow.Limits) (s : Flow.State) (id now ttl due k n : Nat)
+    (live : DeliveryPolicy.Live ttl (max s.clock now)) (early : now < due) :
+    checkIdle p s id now ttl due k n = (s, ⟨.idle,n,n⟩) := by
+  simp [checkIdle, Nat.not_le.mpr early, live, step]
+
+theorem retry_reaches_ack :
+    let trace := [(false, Command.check true), (false, .close true false),
+      (false, .check true), (false, .close true true), (false, .close true false)]
+    run 5 ⟨.idle,0,0⟩ trace = ⟨.acked,2,2⟩ := by decide
+
 end Whistle.Settlement

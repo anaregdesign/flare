@@ -11,7 +11,10 @@ import (
 	"github.com/anaregdesign/whistle/server/internal/storage"
 )
 
-var errExpired = errors.New("history reached expiration")
+// Preserve the time observed by a saved-decision lookup until guarded GC.
+type historyExpired int64
+
+func (historyExpired) Error() string { return "history reached expiration" }
 
 type expirySlot struct{ SlotKey, BucketKey, ID string }
 
@@ -39,10 +42,11 @@ func (b *Broker) sweep(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
-			if prefix != "purge" && row.Key > prefix+"/"+serial(uint64(b.now()))+"/~" {
+			observed := b.now()
+			if prefix != "purge" && row.Key > prefix+"/"+serial(uint64(observed))+"/~" {
 				break
 			}
-			if err = b.maintain(ctx, prefix, row); err != nil && !errors.Is(err, ErrStale) && !errors.Is(err, ErrMissing) && !errors.Is(err, storage.ErrConflict) {
+			if err = b.maintain(ctx, prefix, row, observed); err != nil && !errors.Is(err, ErrStale) && !errors.Is(err, ErrMissing) && !errors.Is(err, storage.ErrConflict) {
 				if b.metrics != nil && ctx.Err() == nil {
 					b.metrics.maintenanceFailures.WithLabelValues(prefix).Inc()
 				}
@@ -52,7 +56,7 @@ func (b *Broker) sweep(ctx context.Context) {
 	}
 }
 
-func (b *Broker) maintain(ctx context.Context, prefix string, row storage.Record) error {
+func (b *Broker) maintain(ctx context.Context, prefix string, row storage.Record, observed int64) error {
 	if prefix == "dedup-gc" {
 		var job expirySlot
 		if json.Unmarshal(row.Value, &job) != nil {
@@ -94,7 +98,7 @@ func (b *Broker) maintain(ctx context.Context, prefix string, row storage.Record
 		if json.Unmarshal(row.Value, &id) != nil || !validID(id) {
 			return errInvariant
 		}
-		_, err := b.publication(ctx, id, access{}, sweepSchedule)
+		_, err := b.publication(ctx, id, access{}, sweepSchedule, observed)
 		return err
 	}
 	var job workRef
@@ -102,10 +106,10 @@ func (b *Broker) maintain(ctx context.Context, prefix string, row storage.Record
 		return errInvariant
 	}
 	if prefix == "ttl" {
-		return b.expireHead(ctx, job)
+		return b.expireHead(ctx, job, observed)
 	}
 	if prefix == "history-gc" {
-		return b.expire(ctx, job.ID, job.Group)
+		return b.expire(ctx, job.ID, job.Group, observed)
 	}
 	if prefix == "purge" {
 		// A tombstone is enqueued only after the entire archive became immutable
@@ -141,7 +145,7 @@ func (b *Broker) maintain(ctx context.Context, prefix string, row storage.Record
 		}
 		return nil
 	}
-	observed := max(b.now(), x.Clock)
+	observed = max(observed, b.now(), x.Clock)
 	if x.State != active || x.Deadline > observed || row.Key != dueKey("lease", x.Deadline, ref(job.ID, job.Group)) {
 		return nil
 	}
@@ -151,13 +155,16 @@ func (b *Broker) maintain(ctx context.Context, prefix string, row storage.Record
 
 // Remove visibility, shared indexes and the history timer in a single Apply.
 // Cleanup never removes the lane's settled prefix or changes another lifecycle.
-func (b *Broker) expire(ctx context.Context, id, group string) error {
+func (b *Broker) expire(ctx context.Context, id, group string, observed int64) error {
 	err := b.update(ctx, func(tx *transaction) error {
 		x, err := read[lifecycle](tx, rowKey(id, group))
 		if err != nil || x == nil {
 			return err
 		}
-		if x.Expires == 0 || x.Expires > max(x.Clock, b.now()) || (x.State != acknowledged && x.State != discarded && x.State != ttlExpired) {
+		// Keep the first expiry observation even if Apply conflicts and
+		// the service clock rolls back before the next guarded attempt.
+		observed = max(observed, x.Clock, b.now())
+		if x.Expires == 0 || x.Expires > observed || (x.State != acknowledged && x.State != discarded && x.State != ttlExpired) {
 			return ErrStale
 		}
 		d, err := read[descriptor](tx, pk(id))
@@ -165,6 +172,10 @@ func (b *Broker) expire(ctx context.Context, id, group string) error {
 			return err
 		}
 		if d == nil || d.Origin == nil || d.Expired == nil || d.Expired[group] {
+			// A competing collector can remove x between our two reads.
+			if _, err := tx.get(rowKey(id, group)); err != nil {
+				return err
+			}
 			return errInvariant
 		}
 		d.Expired[group] = true
@@ -193,8 +204,8 @@ func (b *Broker) visible(ctx context.Context, id, group string) (*lifecycle, err
 	if x == nil {
 		return nil, ErrMissing
 	}
-	if x.Expires != 0 && x.Expires <= max(x.Clock, b.now()) {
-		return nil, b.expire(ctx, id, group)
+	if now := max(x.Clock, b.now()); x.Expires != 0 && x.Expires <= now {
+		return nil, b.expire(ctx, id, group, now)
 	}
 	return x, nil
 }

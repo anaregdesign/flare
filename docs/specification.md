@@ -6,6 +6,28 @@ This contract covers the [Protobuf API](../pb/proto/whistle/v1/whistle.proto),
 The [v0.3 delivery decisions](delivery-plan.md) and the linked scheduling,
 flow and delivery policy specifications are part of this contract.
 
+## Glossary
+
+These terms apply to delivery, retention and pagination in sections 4–7
+and in the linked policy documents. Times are UTC Unix milliseconds
+unless a duration is specified. Capitalized RPC names and wire fields
+retain the spellings in the [schema](../pb/proto/whistle/v1/whistle.proto).
+
+| ID | Term | Meaning | Lean and Go |
+| --- | --- | --- | --- |
+| W01 | message expiry | Exclusive `Message.expires_at` (TTL). Zero disables this bound. An elapsed head settles as `STATE_TTL_EXPIRED`. | `DeliveryPolicy.Live`, `lifecycle.TTL` |
+| W02 | history expiry | Exclusive end of 30 days from final resolution. A removed Subscription history can appear as `STATE_EXPIRED` alongside a retained peer. | `History.collect`, `lifecycle.Expires`, `descriptor.HistoryEnd` |
+| W03 | lease deadline | Exclusive end of one Whistle attempt. Capped by message expiry. | `DeliveryPolicy.extend`, `lifecycle.Deadline` |
+| W04 | lifecycle clock | Maximum of the current service time and the persisted decision time of one publication and Subscription, subject to any later observation carried by the decision. | `Settlement.checkIdle` input `now`, `lifecycle.Clock` |
+| W05 | shared reservation clock | Last committed reservation time across both lanes and every partition of one Subscription. Initially zero. | `Flow.State.clock`, `flowState.Clock` |
+| W06 | retry due time | First eligible lifecycle clock reading after backoff, capped by message expiry. Equality with expiry permits settlement only. | `DeliveryPolicy.failure`, `lifecycle.Due`, `retry_at` |
+| W07 | Pull budget | 15 seconds of monotonic elapsed time from the start of polling. Bounds new reservation submissions. | `Settlement.pullSubmissions`, `Broker.reserveBefore` |
+| W08 | history revision | Consecutive record number from 1 within one publication and Subscription, across cycles. | `History.page`, `HistoryRecord.Revision` |
+| W09 | pinned revision | Inclusive last history revision visible to a paginated query, fixed on its first page. Zero means no records. | `History.page` input `high`, `page.High` |
+| W10 | continuation token | Authenticated position after the last returned key. A history token also carries the pinned revision. | `History.page` input `cursor`, `page.After`, `page_token` |
+| W11 | settled prefix | Contiguous physical offsets below `settled_next` for a Subscription, lane and partition. Authorizes native ACK. | `Settlement.watermark`, `cursor.Next` |
+| W12 | native ACK | Hitch cleanup of the settled range with the current transport token. The Pull consumer submits a Whistle `Ack` using its Receipt. | `Transport.retire`, `Broker.process` |
+
 ## 1. Service boundary
 
 Whistle is a general-purpose asynchronous Pub/Sub service alongside Flashlight.
@@ -85,7 +107,8 @@ is also unambiguous between canonical IDs whose grammars exclude NUL. The operat
 supplies operation IDs. Event IDs are 32-byte values, revision is a
 monotonically increasing uint64 per lifecycle, attempt is uint32 and
 timestamps are int64. A revision and a Hitch KV precondition are distinct.
-History uses the logical revision. Check both before changing a row.
+Use the history revision for the audit trail. Guard changes with the
+relevant logical state and Hitch KV preconditions.
 
 Message also accepts optional strings `source`, `type`, `content_type`,
 `correlation_id`, `causation_id` and `traceparent`, plus an `attributes`
@@ -115,7 +138,7 @@ fits. Do not split a single record.
 - External times are UTC Unix milliseconds. All elapsed durations below are
   fixed SI seconds, independent of calendar time. Offset and cycle counters
   are unsigned 64-bit. Fail closed on overflow. Default-policy Lean examples use seconds.
-  The scheduling, retry, flow and settlement projections use milliseconds.
+  The scheduling, retry, flow, settlement and history projections use milliseconds.
   All use unbounded natural counters.
 
 ## 3. Publish and deduplication
@@ -200,11 +223,11 @@ revision, cycle, phase and attempt identity.
 
 | Current state | Input | Atomic result |
 | --- | --- | --- |
-| Ready or retrying at message expiry | TTL check | Settle as TTL_EXPIRED without another reservation, including during pause. |
+| Ready or retrying at message expiry | Either the lifecycle clock or the shared reservation clock reaches TTL during reservation checks | Settle as `STATE_TTL_EXPIRED` without another reservation, even before the retry due time or during pause. |
 | Live, due and admitted | Reserve | Issue a unique lease, increment attempt and append a reservation before sending bytes. |
-| Active before deadline | Matching Pull Ack or timely Push HTTP 200–299 | Append success, settle this offset and release Whistle's payload reference. |
-| Active before deadline | Matching Nack, HTTP non-2xx, or transport failure | Close once. Retry after the delay below or enter DLQ at the configured limit. |
-| Active at or after deadline | Expiry worker | Close once as unknown outcome. Resolve elapsed TTL first, otherwise apply the same retry budget. |
+| Active before the lease deadline | Matching Pull Ack or timely Push HTTP 200–299 | Append success, settle this offset and release Whistle's payload reference. |
+| Active before the lease deadline | Matching Nack, HTTP non-2xx, or transport failure | Close once. Retry after the delay below or enter DLQ at the configured limit. |
+| Active at or after the lease deadline | Expiry worker | Close once as unknown outcome. Resolve elapsed TTL first, otherwise apply the same retry budget. |
 | Active | Wrong receipt, mode, owner, cycle, expired client response, or early expiry worker | Reject without closing or consuming a new attempt. |
 | Held in DLQ | Authorized Redrive before message expiry | Audit and enqueue exactly one new cycle to the private Topic. |
 | Held in DLQ | Authorized Discard | Audit, resolve as discarded and release the payload reference. |
@@ -243,18 +266,25 @@ publishes when exhausted.
 
 ### Pull
 
-`Pull(subscription, lane, partition, consumer)` waits at most 15 seconds
-and returns either an empty result or a Delivery and its Receipt. Clients
-poll both lanes to receive redrives. No reservation is created without a
-live Pull request. A due scan only makes Pull work eligible and can close
-expired attempts. Use stable, distinct live Consumer IDs.
+`Pull(subscription, lane, partition, consumer)` starts one Pull budget after
+validation. Use its absolute deadline for reads, waits and conflict retries.
+Check it again immediately before submitting a guarded reservation. At or
+after 15 seconds return an empty result without a new submission. An earlier
+caller cancellation or deadline takes precedence. For an Apply already
+submitted, keep the caller context for the result and any reconciliation.
+A confirmed, still-live reservation can therefore return a Delivery and its
+Receipt after the Pull budget. The budget does not bound RPC response time.
+
+Clients poll both lanes to receive redrives. A due scan can make work
+eligible or close expired attempts. Only a live Pull request can start a
+Pull reservation. Use stable, distinct live Consumer IDs.
 
 After a local bind commits, the Server can wake a waiting Pull for that
 Subscription, lane and partition. Notifications are hints. Periodic checks
 cover remote binds and missed signals. For a retry, the Server can use the
 remaining delay on the current head to schedule its next check. Every wake
 requires a fresh guarded reservation before delivery. No wait extends the
-original poll budget.
+original Pull budget.
 
 No second Pull can reclaim an outstanding attempt. The receipt contains a
 fresh 32-byte secret distinct from the native Hitch token. Keep a bound
@@ -264,7 +294,7 @@ reads until history expiry. Bind each to actor and scope.
 
 `Ack(receipt)` follows durable processing. `Nack(receipt, reason_code)`
 reports a failed attempt. Return disposition, settled prefix at that
-decision, and retry time or dead-letter reference when applicable. Repeating
+decision, and retry due time or dead-letter reference when applicable. Repeating
 an identical, authenticated, already-recorded decision returns the saved
 result while history exists, including after its lease expires. It cannot
 mutate state. Reject a conflicting or stale decision. An expired attempt
@@ -300,7 +330,7 @@ on a fresh log. A native delivery below it is cleanup only, even after
 history GC. At equality, use a guarded transaction to bind the original head or match
 the queued redrive cycle. Never open a missing row from a private Topic. A gap
 above it requires a fresh consistent observation and then a stop if unresolved.
-Success, durable TTL expiry or a complete DLQ decision at the head advances it by exactly one.
+Success, durable message expiry or a complete DLQ decision at the head advances it by exactly one.
 Retry, operator actions and GC never advance it. A worker must revalidate
 the prefix and KV binding to the same head on every application decision.
 A live result requires the Whistle lease holder. Only the expiry worker may
@@ -308,8 +338,10 @@ close without that holder after expiry.
 The current native assignment is checked for transport cleanup only.
 No storage of a secret in the audit trail is needed for cleanup.
 
-After and only after confirmed settlement, ACK the native range. If the
-native token expired or the ACK reply was lost, inspect progress and reacquire
+Issue a native ACK only after confirmed settlement. A successful guarded
+close for the same frame can supply the settled prefix directly. A stale
+result, an uncertain Apply or a local wake signal requires fresh evidence.
+If the native token expired or the ACK reply was lost, inspect progress and reacquire
 as needed. Suppress any repeat of the settled work and retire the same offset
 with a live token. Full payload protection and durable disposition precede
 reclamation. A terminal event on the normal lane might still be in the DLQ
@@ -385,13 +417,20 @@ OBSOLETE or UNPROCESSABLE for Discard. Derive HTTP_REJECTED,
 TRANSPORT_UNKNOWN and LEASE_EXPIRED on the server. All failure codes
 consume one attempt, including INVALID_DATA. No code bypasses the budget.
 
-Use 50 records by default,
-1–100 per page, and cap encoded bytes. Bind opaque authenticated page
-tokens to access scope, query and last key. Reauthorize each request.
-Include the continuation token in the encoded page budget when more
-records remain. Pin a history high-water revision at the first page. Return a stale-page
-error if history expires between pages. Live DLQ pages may reflect concurrent
-changes. GetEvent lists independently observed states, with their revisions.
+Use 50 records by default, 1–100 per page. Bind each continuation token
+to access scope, query and last key. Reauthorize each request. Count the
+token toward the encoded page budget whenever more records remain.
+
+For `ListDeliveryHistory`, fix the pinned revision on page one. Ignore
+later appends. Read consecutive history revisions through that bound or
+one record beyond the requested count, whichever comes first. A complete
+scan can serve the page as of the initial visibility check. If any required
+revision is missing, including between short scans, recheck visibility.
+After history expiry return `FAILED_PRECONDITION` for a continuation and
+`NOT_FOUND` for a direct lookup. Fail closed on a gap in live history.
+Never present an incomplete scan as the final page. Live DLQ pages may
+reflect concurrent changes. GetEvent lists independently observed states,
+with their revisions.
 There is no cross-subscription snapshot. A bind racing the query can
 supply the publication Origin while a Subscription still shows its earlier
 awaiting-relay state.
@@ -412,17 +451,17 @@ established. A client-side timeout can also mask a commit.
 | Dedup slot | Exactly 7 days from Whistle admission, independent of delivery and history. |
 | Scheduled, awaiting relay, active, retrying, queued or held | Retain pending work until resolution. An optional message TTL prevents new delivery and settles elapsed heads. |
 | Open DLQ | Preserve payload and all prior cycles until authorized action. No implicit discard. |
-| Success, cancellation, TTL expiry or discard | Release the application payload reference immediately. Preserve all cycles of metadata and saved decisions for the affected Subscription for 30 days (2,592,000 seconds) from that final resolution. |
+| Success, cancellation, message expiry or discard | Release the application payload reference immediately. Preserve all cycles of metadata and saved decisions for the affected Subscription for 30 days (2,592,000 seconds) from that final resolution. |
 | Settlement and ID allocation | Keep permanent per-scope prefixes, bucket serials and clock floors through ordinary GC. |
 
 The end of each retention interval is exclusive. Enforce history expiry on
-all reads, saved replies, indexes and page tokens even if the sweeper is
-behind. Do not make an expired history visible again after a clock rollback.
-Persist clock advances used to observe expiry or logical tombstones. At
-the history boundary remove logical visibility with a guarded transition. Expired
-history lookups return NOT_FOUND. Mark the Subscription expired in the
-shared descriptor until the last history expires, then remove the shared
-lookup references. GC cannot remove an active or held row, change a cursor,
+all reads, saved replies, indexes and continuation tokens even if the
+sweeper is behind. Carry the first observation of history expiry into the
+guarded removal and across conflict retries. Confirm logical removal before
+reporting expiry. A clock rollback or restart cannot restore visibility.
+Direct lookups of expired history return NOT_FOUND. Mark the Subscription
+expired in the shared descriptor until the last history expires, then
+remove the shared lookup references. GC cannot remove an active or held row, change a cursor,
 delete another publication or affect its redrive. Physical reclamation,
 Hitch log trim, MVCC and backup expiry are separate from logical retention.
 Long outages and unbounded redrive cycles can consume storage. Monitor
@@ -430,9 +469,12 @@ oldest pending age, backlog, open DLQ, disk, cleanup lag and GC lag.
 
 Use trusted service UTC and persisted nondecreasing clock floors within
 the guarded decision domains (publish bucket, schedule, Subscription and delivery lifecycle).
-Use the maximum of the saved floor and observed time. A deadline is tested
-at guarded decision time and a late commit response does not change the
-stored decision. Validate revisions and re-evaluate time on a new attempt
+Use the maximum of the saved floor and observed time. At each reservation
+check, either the lifecycle clock or the shared reservation clock can
+establish message expiry. Only the lifecycle clock makes a live retry due.
+The [flow rules](flow-control.md#limits) give the decision order.
+Test deadlines at guarded decision time. A late commit response does
+not change the stored decision. Validate revisions and re-evaluate time on a new attempt
 after contention. The SDK has no wall-clock predicate evaluated at commit.
 A fast clock can shorten real elapsed time. Stop issuing time-sensitive
 decisions on known clock faults. Apply, ACK and operator errors with uncertain

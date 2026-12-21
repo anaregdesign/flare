@@ -96,11 +96,11 @@ func TestSchedulePromotionAndBinding(t *testing.T) {
 	due := dueKey("schedule", start, id)
 	row := f.db.rows[due]
 	f.db.loseReply = true
-	if err := f.b.maintain(f.ctx, "schedule", row); !errors.Is(err, storage.ErrUnknown) {
+	if err := f.b.maintain(f.ctx, "schedule", row, f.db.now); !errors.Is(err, storage.ErrUnknown) {
 		t.Fatalf("unconfirmed release = %v", err)
 	}
 	f.restart()
-	if err := f.b.maintain(f.ctx, "schedule", row); err != nil {
+	if err := f.b.maintain(f.ctx, "schedule", row, f.db.now); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.db.logs["jobs"]) != 2 || f.db.rows[stagedKey(id)].Value != nil || f.db.rows[due].Value != nil {

@@ -2,6 +2,7 @@
 
 [Issue #22](https://github.com/anaregdesign/whistle/issues/22) covers the
 following additions to the [external contract](specification.md). The
+terms follow the [contract glossary](specification.md#glossary). The
 scope is a generic broker. Subscriber-specific business deadlines and
 side effects stay with the application.
 
@@ -29,18 +30,19 @@ side effects stay with the application.
    ready or retrying head must settle even while paused, rate-limited or
    without a Pull caller. An active lease expires at or before the TTL.
    Recovery always rechecks the observed head, attempt, version and timer.
-4. For an eligible reservation check due time and the shared admission gate
-   with the lifecycle revision. Accept only if the effective timestamp is
-   before the TTL. Persist the reservation, lease timer and active count in
-   one guarded transaction. An extension changes the deadline and timer,
+4. At a reservation check, message expiry on either the shared reservation
+   clock or the lifecycle clock wins before pause or retry. A live retry
+   needs its retry due time on the lifecycle clock and admission under
+   the [flow rules](flow-control.md#limits). Persist the reservation, lease
+   timer and active count in one guarded transaction. An extension changes the deadline and timer,
    preserving that reservation and its one unit of capacity.
 5. A live, authorized outcome or expiry of the exact current attempt closes
    it once. Apply TTL before retry or DLQ. Remove its timer and return shared
    capacity in the same transaction. A saved Ack, Nack, failed guard or
    stale timer cannot return capacity. A retry retains the head. Success,
-   TTL expiry and a committed DLQ advance the physical watermark. A new
+   message expiry and a committed DLQ advance the settled prefix. A new
    redrive must still satisfy TTL and uses the independent redrive lane.
-6. Only a durable watermark allows native ACK. A redelivered settled range
+6. Only a durable settled prefix allows native ACK. A redelivered settled range
    requires cleanup only. Schedule cancellation and expiry before promotion
    have no native ACK. Keep the seven-day producer window independent of
    30-day terminal history retention and the operator audit buffer.
@@ -51,7 +53,7 @@ side effects stay with the application.
   block ready messages. Promotion creates the transport event only when due.
 - The five-failure model is a default instance. A one-attempt policy goes
   directly to DLQ on failure. TTL wins at equality even on the last attempt.
-  The original history-expiry marker cannot represent message expiry.
+  The original history expiry marker cannot represent message expiry.
 - A pause blocks new reservations, including retries and redrives. It
   cannot stop settlement, expiration, operator repair or physical cleanup.
 - The Push HTTP deadline includes authorization and network time. It

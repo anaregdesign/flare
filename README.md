@@ -51,18 +51,19 @@ discard, scheduling, TTL, pause, resume and lease extension. It removes the temp
 See the [configuration guide](docs/configuration.md) for setup with your
 own cluster, TLS, roles and Push endpoints.
 
-## Install v0.3.0
+## Install v0.3.1
 
 ```sh
-go get github.com/anaregdesign/whistle/sdk@v0.3.0
-go install github.com/anaregdesign/whistle/server/cmd/whistle@v0.3.0
-docker pull ghcr.io/anaregdesign/whistle:v0.3.0
+go get github.com/anaregdesign/whistle/sdk@v0.3.1
+go install github.com/anaregdesign/whistle/server/cmd/whistle@v0.3.1
+docker pull ghcr.io/anaregdesign/whistle:v0.3.1
 ```
 
 The SDK, Protobuf bindings and Server share a root Go module and release
 tag. Follow the [Hitch bootstrap guide](docs/configuration.md#hitch-bootstrap)
-to set up the Stores. **Use a fresh dedicated Keyspace for v0.3.0.**
-Drain and fence the previous installation first. Review the
+to set up the Stores. v0.3.1 retains the v0.3.0 wire schema and route
+manifest. For an initial v0.3 installation, use a fresh dedicated Keyspace.
+Drain and fence any pre-v0.3 installation first. Review the
 [cutover instructions](docs/delivery-plan.md#storage-and-rollout) before
 moving traffic. Upgrade subscribers with the Server. Push requires
 `pushDeadline` and the SDK rejects deliveries missing it.

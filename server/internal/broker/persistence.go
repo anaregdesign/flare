@@ -80,11 +80,37 @@ func (tx *transaction) remove(key string) {
 }
 
 func (b *Broker) update(ctx context.Context, fn func(*transaction) error) error {
+	return b.updateBefore(ctx, time.Time{}, fn)
+}
+
+var errPollElapsed = errors.New("Pull budget elapsed before reservation")
+
+// An optional poll deadline bounds reads and conflict retries. Once an
+// Apply starts, use the caller's full context to resolve its outcome.
+func (b *Broker) updateBefore(ctx context.Context, until time.Time, fn func(*transaction) error) error {
+	reads := ctx
+	if !until.IsZero() {
+		var cancel context.CancelFunc
+		reads, cancel = context.WithDeadline(ctx, until)
+		defer cancel()
+	}
 	for attempt := range 8 {
-		tx := b.transaction(ctx)
+		if !until.IsZero() && time.Until(until) <= 0 {
+			return errPollElapsed
+		}
+		tx := b.transaction(reads)
 		err := fn(tx)
 		if err == nil {
 			err = tx.err
+		}
+		// A Store may return a successful read even at the deadline.
+		if !until.IsZero() {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if time.Until(until) <= 0 {
+				return errPollElapsed
+			}
 		}
 		if err == nil && len(tx.change.Writes) > 0 {
 			err = b.store.Apply(ctx, tx.change)
@@ -93,8 +119,11 @@ func (b *Broker) update(ctx context.Context, fn func(*transaction) error) error 
 			return err
 		}
 		select {
-		case <-ctx.Done():
-			return ctx.Err()
+		case <-reads.Done():
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return errPollElapsed
 		case <-time.After(time.Millisecond << attempt):
 		}
 	}

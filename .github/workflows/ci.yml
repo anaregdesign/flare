@@ -66,6 +66,10 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+
       - name: Install pinned Lean
         run: |
           version=$(sed -n 's|^leanprover/lean4:v\([0-9.]*\)$|\1|p' lean-toolchain)
@@ -86,9 +90,13 @@ jobs:
             exit 1
           fi
           lake build
-          for module in Publication Dispatch Recovery Transport Whistle Schedule DeliveryPolicy Flow Settlement; do
+          for module in Publication Dispatch Recovery Transport Whistle Schedule DeliveryPolicy Flow Settlement History; do
             lake env leanchecker "$module"
           done
+          lake env lean -DwarningAsError=true Verify.lean
+
+      - name: Compare Lean traces with the Go Broker
+        run: ../scripts/check-differential.sh
 
   hitch:
     name: Verify the Whistle image with three Hitch Stores

@@ -13,8 +13,8 @@ go test ./server/internal/broker -run '^$' -bench '^BenchmarkBroker$' \
   -benchmem -benchtime=250ms -count=3
 ```
 
-[BenchmarkBroker](../server/internal/broker/benchmark_test.go) exercises all
-eleven RPC methods directly. It uses the test Store, a fixed decision clock,
+[BenchmarkBroker](../server/internal/broker/benchmark_test.go) exercises the
+eleven RPC methods listed below. It uses the test Store, a fixed decision clock,
 one caller, no background workers and no Prometheus collectors. Each timed operation
 makes one broker call and checks its result. New decisions start from the
 same pre-decision snapshot, refreshed in batches of 32 outside the timer.

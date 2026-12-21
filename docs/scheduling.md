@@ -2,6 +2,7 @@
 
 This section of the [Whistle contract](specification.md) covers one-shot
 publication under [Issue #22](https://github.com/anaregdesign/whistle/issues/22).
+Use the [contract glossary](specification.md#glossary).
 All times are UTC Unix milliseconds. Decisions use the maximum of trusted
 service time and the persisted clock floor for the decision.
 
@@ -14,7 +15,7 @@ negative values. Include both fields in the immutable Message digest.
 After validation and Topic publisher authorization, check the seven-day
 dedup slot **before** testing current eligibility. An identical live replay
 returns the original publication ID and admission times with `duplicate=true`,
-even after cancellation or TTL expiry. Different content in a live slot
+even after cancellation or message expiry. Different content in a live slot
 returns `ALREADY_EXISTS`. For a new admission reject a nonzero
 `expires_at` at or before either `not_before` or the decision time with
 `INVALID_ARGUMENT`.
@@ -67,8 +68,8 @@ govern TTL independently per Subscription.
 and the current state for each authorized Subscription. Until release,
 all share `STATE_SCHEDULED`, `STATE_CANCELED` or `STATE_TTL_EXPIRED`.
 There is no Origin or attempt history before relay. Pre-release cancellation
-and TTL expiry retain the descriptor and saved decision for 30 days
+and message expiry retain the descriptor and saved decision for 30 days
 from the terminal decision. Remove logical visibility at the exclusive
 boundary, even on reads that race physical cleanup. Return `NOT_FOUND`
-afterward. `STATE_EXPIRED` means history retention ended for a Subscription
+afterward. `STATE_EXPIRED` denotes history expiry for a Subscription
 whose peers may still be visible.
