@@ -32,13 +32,15 @@ func (f *fixture) metrics() map[string]*dto.MetricFamily {
 	return families
 }
 
-type storageStats struct {
+type operationStats struct {
 	Calls   uint64
 	Seconds float64
 }
 
 type serverStats struct {
-	Storage         map[string]storageStats
+	Storage         map[string]operationStats
+	StorageNonOK    map[string]uint64
+	Push            map[string]operationStats
 	Mutations       map[string]uint64
 	PullWaitSeconds float64
 	PullWaits       uint64
@@ -46,15 +48,25 @@ type serverStats struct {
 
 func (f *fixture) serverDelta(before serverStats) serverStats {
 	families := f.metrics()
-	result := serverStats{Storage: map[string]storageStats{}, Mutations: map[string]uint64{}}
-	for _, m := range families["whistle_storage_mutations_total"].GetMetric() {
-		for _, l := range m.Label {
-			if l.GetName() == "source" {
-				if n := uint64(m.GetCounter().GetValue()) - before.Mutations[l.GetValue()]; n > 0 {
-					result.Mutations[l.GetValue()] = n
-				}
-			}
+	result := serverStats{
+		Storage: map[string]operationStats{}, Mutations: map[string]uint64{},
+		StorageNonOK: map[string]uint64{}, Push: map[string]operationStats{},
+	}
+	for _, m := range families["whistle_storage_operations_total"].GetMetric() {
+		status := label(m, "result")
+		if status == "ok" {
+			continue
 		}
+		key := label(m, "source") + "." + label(m, "operation") + "." + status
+		f.counterDelta(m, key, before.StorageNonOK, result.StorageNonOK)
+	}
+	for _, m := range families["whistle_push_duration_seconds"].GetMetric() {
+		// The fixture has one Push subscription.
+		key := label(m, "result")
+		f.histogramDelta(m, key, before.Push, result.Push)
+	}
+	for _, m := range families["whistle_storage_mutations_total"].GetMetric() {
+		f.counterDelta(m, label(m, "source"), before.Mutations, result.Mutations)
 	}
 	counter := func(name string) float64 {
 		samples := families[name].GetMetric()
@@ -66,23 +78,40 @@ func (f *fixture) serverDelta(before serverStats) serverStats {
 	result.PullWaitSeconds = counter("whistle_pull_wait_seconds_total") - before.PullWaitSeconds
 	result.PullWaits = uint64(counter("whistle_pull_waits_total")) - before.PullWaits
 	for _, m := range families["whistle_storage_operation_duration_seconds"].GetMetric() {
-		var source, op string
-		for _, label := range m.Label {
-			switch label.GetName() {
-			case "source":
-				source = label.GetValue()
-			case "operation":
-				op = label.GetValue()
-			}
+		source, op := label(m, "source"), label(m, "operation")
+		if source == "" || op == "" {
+			f.t.Fatal("missing storage labels")
 		}
-		key := source + "." + op
-		h := m.GetHistogram()
-		if source == "" || op == "" || h == nil || h.GetSampleCount() < before.Storage[key].Calls {
-			f.t.Fatal("invalid storage histogram")
-		}
-		if count := h.GetSampleCount() - before.Storage[key].Calls; count > 0 {
-			result.Storage[key] = storageStats{count, h.GetSampleSum() - before.Storage[key].Seconds}
-		}
+		f.histogramDelta(m, source+"."+op, before.Storage, result.Storage)
 	}
 	return result
+}
+
+func label(m *dto.Metric, key string) string {
+	for _, l := range m.Label {
+		if l.GetName() == key {
+			return l.GetValue()
+		}
+	}
+	return ""
+}
+
+func (f *fixture) counterDelta(m *dto.Metric, key string, before, result map[string]uint64) {
+	n := uint64(m.GetCounter().GetValue())
+	if key == "" || m.GetCounter() == nil || n < before[key] {
+		f.t.Fatalf("invalid counter %s", key)
+	}
+	if n > before[key] {
+		result[key] = n - before[key]
+	}
+}
+
+func (f *fixture) histogramDelta(m *dto.Metric, key string, before, result map[string]operationStats) {
+	h := m.GetHistogram()
+	if key == "" || h == nil || h.GetSampleCount() < before[key].Calls {
+		f.t.Fatalf("invalid histogram %s", key)
+	}
+	if count := h.GetSampleCount() - before[key].Calls; count > 0 {
+		result[key] = operationStats{count, h.GetSampleSum() - before[key].Seconds}
+	}
 }

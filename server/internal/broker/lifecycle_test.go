@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
+	"testing/synctest"
 
 	pb "github.com/anaregdesign/whistle/pb/whistle/v1"
 	"github.com/anaregdesign/whistle/server/internal/storage"
@@ -218,7 +220,7 @@ func TestPushOutcomesAndPrivateReservation(t *testing.T) {
 			if _, err := f.b.settle(f.ctx, r, outcome{receipt: claim.receipt, nonce: []byte("wrong")}); !errors.Is(err, ErrStale) {
 				t.Fatalf("wrong worker proof = %v", err)
 			}
-			if err := f.b.send(f.ctx, r, claim); err != nil {
+			if _, err := f.b.send(f.ctx, r, claim); err != nil {
 				t.Fatal(err)
 			}
 			var body pb.Delivery
@@ -230,6 +232,88 @@ func TestPushOutcomesAndPrivateReservation(t *testing.T) {
 				rows[1].HttpStatus != uint32(tc.status) || rows[1].Outcome != tc.want {
 				t.Fatalf("history = %v", rows)
 			}
+		})
+	}
+}
+
+func TestSettlementReadsAndSavedReplies(t *testing.T) {
+	f := newFixture(t)
+	id := f.publish("one").PublicationId
+	f.bind("mail", normal)
+	first := f.pull("mail", normal)
+	observe := &afterRead{Store: f.db}
+	f.b.store = observe
+	// The shared permit is released under a revision guard on every close.
+	checkReads := func(claim *pb.PullResponse) {
+		t.Helper()
+		want := []string{rowKey(id, "mail"), laneKey(f.b.routes["mail"].lane(normal, 1)),
+			flowKey("mail"), dueKey("lease", claim.Delivery.Deadline, ref(id, "mail"))}
+		if !slices.Equal(observe.keys, want) {
+			t.Fatalf("settlement reads = %v, want %v", observe.keys, want)
+		}
+	}
+	retry := f.failPull(first)
+	checkReads(first)
+	f.db.now = retry
+	next := f.pull("mail", normal)
+	// The previous decision remains readable while the next attempt is active.
+	if f.failPull(first) != retry {
+		t.Fatal("Nack replay changed its deadline")
+	}
+	f.restart() // the body revision must survive the reserving process
+	observe.keys = nil
+	f.b.store = observe
+	got := f.ack(next.Receipt)
+	checkReads(next)
+	if _, exists := f.db.rows[bodyKey(id, "mail")]; exists {
+		t.Fatal("settled payload retained")
+	}
+	observe.keys = nil
+	if saved := f.ack(next.Receipt); !proto.Equal(saved, got) || len(observe.keys) != 2 {
+		t.Fatalf("Ack replay = %v, reads = %v", saved, observe.keys)
+	}
+}
+
+func TestAckRacingIdenticalClosure(t *testing.T) {
+	for _, elapsed := range []int64{0, lease} {
+		f := newFixture(t)
+		id := f.publish("one").PublicationId
+		f.bind("mail", normal)
+		rec := f.pull("mail", normal).Receipt
+		var winner *pb.AckResponse
+		f.b.store = &afterRead{Store: f.db, key: rowKey(id, "mail"), run: func() {
+			winner = f.ack(rec)
+			f.db.now += elapsed
+		}}
+		if reply := f.ack(rec); !proto.Equal(reply, winner) || len(f.history(id)) != 2 {
+			t.Fatal("racing Ack must return the one saved decision")
+		}
+	}
+}
+
+func TestSettlementGuardsBodyAndSavedDecision(t *testing.T) {
+	for _, key := range []string{"payload", "decision"} {
+		t.Run(key, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newFixture(t)
+				id := f.publish("one").PublicationId
+				f.bind("mail", normal)
+				rec := f.pull("mail", normal).Receipt
+				target := bodyKey(id, "mail")
+				if key == "decision" {
+					target = historyPrefix(id, "mail") + "decision/" + rec.DeliveryId
+				}
+				// Simulate a replacement body or unexpected decision with
+				// no corresponding change to the active lifecycle.
+				bad := storage.Record{Key: target, Revision: []byte("new"), Value: []byte("unexpected")}
+				f.db.rows[target] = bad
+				_, err := f.b.Ack(f.ctx, "mail-worker", &pb.AckRequest{Receipt: rec})
+				if !errors.Is(err, storage.ErrConflict) || !bytes.Equal(f.db.rows[target].Value, bad.Value) ||
+					len(f.history(id)) != 1 {
+					t.Fatalf("unconditional settlement of stale %s, err = %v", key, err)
+				}
+				f.noReservation()
+			})
 		})
 	}
 }

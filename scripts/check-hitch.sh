@@ -45,6 +45,16 @@ if [[ -n ${WHISTLE_BENCH_N:-} ]]; then
     test_name=TestHitchBenchmark
     timeout=1h
     runner+=(-e "WHISTLE_BENCH_N=$WHISTLE_BENCH_N" -e "WHISTLE_BENCH_DLQ_PAIRS=${WHISTLE_BENCH_DLQ_PAIRS:-1}")
+    if [[ -n ${WHISTLE_BENCH_BACKLOG_PARTITIONS:-} ]]; then
+        case "$WHISTLE_BENCH_BACKLOG_PARTITIONS" in
+            1|4) ;;
+            *) echo 'WHISTLE_BENCH_BACKLOG_PARTITIONS must be 1 or 4' >&2; exit 1 ;;
+        esac
+        # Keep the mounted policy and all three voters identical, including
+        # both private Topics. Whistle checks the digest on startup.
+        WHISTLE_FIXTURE_POLICY=$(sed "s/\"partitions\": 1/\"partitions\": $WHISTLE_BENCH_BACKLOG_PARTITIONS/g" deploy/compose/messaging.json)
+        runner+=(-e "WHISTLE_BENCH_BACKLOG_PARTITIONS=$WHISTLE_BENCH_BACKLOG_PARTITIONS")
+    fi
 fi
 if [[ -n ${WHISTLE_TEST_IMAGE:-} ]]; then
     compose+=(--file deploy/compose/image.yaml)

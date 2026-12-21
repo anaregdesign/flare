@@ -109,3 +109,6 @@ jobs:
         run: |
           docker build --tag "$WHISTLE_TEST_IMAGE" .
           scripts/check-hitch.sh
+          # Smoke-test workload correctness on fresh logs, without timing gates.
+          WHISTLE_BENCH_N=4 WHISTLE_BENCH_DLQ_PAIRS=0 scripts/check-hitch.sh
+          WHISTLE_BENCH_N=8 WHISTLE_BENCH_BACKLOG_PARTITIONS=4 scripts/check-hitch.sh

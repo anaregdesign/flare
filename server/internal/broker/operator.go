@@ -172,7 +172,7 @@ func (b *Broker) operate(ctx context.Context, token string, req operation) (*pb.
 			x.Cycle++
 			x.Attempt, x.Delivery, x.Dead, x.Reserved, x.Deadline = 0, "", "", 0, 0
 			envelope := &pb.Delivery{Message: msg, Subscription: x.Group, Cycle: x.Cycle, PublicationId: x.ID, Origin: x.Origin}
-			if err = enqueue(tx, r.retry, rowKey(x.ID, x.Group), envelope); err != nil {
+			if err = enqueue(tx, r.retry, rowKey(x.ID, x.Group), envelope, nil); err != nil {
 				return err
 			}
 		} else if err = x.finish(tx); err != nil {

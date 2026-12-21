@@ -216,7 +216,7 @@ func TestPushDeadlineEquality(t *testing.T) {
 		if err != nil || res == nil {
 			t.Fatalf("reserve %v", err)
 		}
-		if err = f.b.send(f.ctx, r, res); err != nil {
+		if _, err = f.b.send(f.ctx, r, res); err != nil {
 			t.Fatal(err)
 		}
 		h := f.history(id)[1]
@@ -249,7 +249,7 @@ func TestPushResponseClockSurvivesRollback(t *testing.T) {
 	if err != nil || claim == nil {
 		t.Fatalf("reserve %v", err)
 	}
-	if err = f.b.send(f.ctx, r, claim); !errors.Is(err, ErrStale) {
+	if _, err = f.b.send(f.ctx, r, claim); !errors.Is(err, ErrStale) {
 		t.Fatalf("late outcome = %v", err)
 	}
 	f.db.now = ttl

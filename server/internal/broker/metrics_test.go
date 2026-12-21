@@ -167,7 +167,7 @@ func TestPushMetrics(t *testing.T) {
 		if err != nil || claim == nil {
 			t.Fatalf("reserve failed: %v", err)
 		}
-		if err := f.b.send(f.ctx, r, claim); err != nil {
+		if _, err := f.b.send(f.ctx, r, claim); err != nil {
 			t.Fatal(err)
 		}
 		checkMetric(t, m.pushDuration.WithLabelValues("mail", tc.class).(prometheus.Metric), 1)

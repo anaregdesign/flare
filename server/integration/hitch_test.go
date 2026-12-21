@@ -182,14 +182,19 @@ func (f *fixture) checkDuplicate(msg *sdk.Message, original *sdk.PublishResponse
 
 func (f *fixture) waitSettled(sub string, lane sdk.Lane, offset uint64) {
 	f.t.Helper()
+	f.waitPartitionSettled(sub, lane, 0, 1, offset)
+}
+
+func (f *fixture) waitPartitionSettled(sub string, lane sdk.Lane, partition, partitions uint32, offset uint64) {
+	f.t.Helper()
 	deadline := time.Now().Add(45 * time.Second)
 	for {
-		p, err := f.publisher.GetProgress(f.t.Context(), sub, lane, 0)
-		if err == nil && p.Partitions == 1 && p.EndOffset == offset && p.HitchNext == offset && p.SettledNext == offset {
+		p, err := f.publisher.GetProgress(f.t.Context(), sub, lane, partition)
+		if err == nil && p.Partitions == partitions && p.EndOffset == offset && p.HitchNext == offset && p.SettledNext == offset {
 			return
 		}
-		if time.Now().After(deadline) || p.GetEndOffset() > offset {
-			f.t.Fatalf("waiting for %s %v offset %d: %v, %v", sub, lane, offset, p, err)
+		if time.Now().After(deadline) || p.GetEndOffset() > offset || err == nil && p.Partitions != partitions {
+			f.t.Fatalf("waiting for %s %v partition %d offset %d: %v, %v", sub, lane, partition, offset, p, err)
 		}
 		time.Sleep(200 * time.Millisecond)
 	}

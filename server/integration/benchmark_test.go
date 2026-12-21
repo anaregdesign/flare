@@ -29,9 +29,13 @@ func TestHitchBenchmark(t *testing.T) {
 		return n
 	}
 	n := count("WHISTLE_BENCH_N", 1, 500)
-	pairs := count("WHISTLE_BENCH_DLQ_PAIRS", 0, 30)
 	f := newFixture(t)
 	f.start()
+	if os.Getenv("WHISTLE_BENCH_BACKLOG_PARTITIONS") != "" {
+		f.benchmarkBacklog(n, count("WHISTLE_BENCH_BACKLOG_PARTITIONS", 1, 4))
+		return
+	}
+	pairs := count("WHISTLE_BENCH_DLQ_PAIRS", 0, 30)
 	var offset uint64
 	for _, c := range []struct {
 		name        string
@@ -41,6 +45,9 @@ func TestHitchBenchmark(t *testing.T) {
 		{"ready", 1024, 1},
 		{"burst", 1024, 4},
 		{"large", 256 << 10, 1},
+		{"pipeline", 1024, 4},
+		{"contended", 1024, 4},
+		{"push-retry", 1024, 1},
 	} {
 		f.benchmarkFanout(c.name, n, c.size, c.width, offset)
 		offset += uint64(n)
@@ -62,13 +69,14 @@ func TestHitchBenchmark(t *testing.T) {
 
 type phase struct {
 	*fixture
-	before  serverStats
-	start   time.Time
-	samples map[string][]time.Duration
+	before            serverStats
+	start             time.Time
+	samples           map[string][]time.Duration
+	partitionMessages []uint64
 }
 
 func (f *fixture) begin() *phase {
-	return &phase{f, f.serverDelta(serverStats{}), time.Now(), map[string][]time.Duration{}}
+	return &phase{fixture: f, before: f.serverDelta(serverStats{}), start: time.Now(), samples: map[string][]time.Duration{}}
 }
 
 func (p *phase) record(name string, elapsed time.Duration, err error) {
@@ -104,13 +112,22 @@ func (p *phase) report(name string, size, width int, duration time.Duration) {
 		p.t.Fatal("no Publish storage measurements")
 	}
 	unique := ms["Publish"].Calls
+	retries := uint64(ms["PushRetryOvershoot"].Calls)
+	var attempts uint64
+	for _, h := range deltas.Push {
+		attempts += h.Calls
+	}
+	if attempts != uint64(unique)+retries || deltas.Push["2xx"].Calls != uint64(unique) || deltas.Push["5xx"].Calls != retries {
+		p.t.Fatalf("unexpected Push outcomes: %v", deltas.Push)
+	}
 	line, err := json.Marshal(struct {
 		Scenario                                     string
 		NewPublications, PayloadBytes, PublishWindow int
 		Seconds, NewPublicationsPerSecond            float64
 		Latency                                      map[string]latency
+		PartitionMessages                            []uint64 `json:",omitempty"`
 		serverStats
-	}{name, unique, size, width, duration.Seconds(), float64(unique) / duration.Seconds(), ms, deltas})
+	}{name, unique, size, width, duration.Seconds(), float64(unique) / duration.Seconds(), ms, p.partitionMessages, deltas})
 	if err != nil {
 		p.t.Fatal(err)
 	}
@@ -123,83 +140,143 @@ type publication struct {
 	elapsed time.Duration
 	pub     *sdk.PublishResponse
 	err     error
+	origin  *sdk.Origin
 	receipt *sdk.Receipt
 	ack     *sdk.AckResponse
 }
 
-func (f *fixture) benchmarkFanout(name string, n, size, width int, offset uint64) {
-	ctx := f.t.Context()
+func benchmarkData(size int) []byte {
 	data := make([]byte, size)
 	rng := rand.New(rand.NewPCG(1, 2))
 	for i := range data {
 		data[i] = byte(rng.Uint64())
 	}
+	return data
+}
+
+func (job *publication) publish(f *fixture) {
+	job.start = time.Now()
+	job.pub, job.err = f.publisher.Publish(f.t.Context(), job.msg)
+	job.elapsed = time.Since(job.start)
+}
+
+func (p *phase) checkPublications(jobs []publication) {
+	for _, job := range jobs {
+		p.record("Publish", job.elapsed, job.err)
+		if job.pub.GetPublicationId() == "" || job.pub.Duplicate || job.pub.Id != job.msg.Id {
+			p.t.Fatal("missing or duplicate new publication")
+		}
+	}
+}
+
+// Simulate concurrent producer retries. Count only the winner as new work.
+func (p *phase) contend(job *publication, width int) {
+	calls := make([]publication, width)
+	for i := range calls {
+		calls[i].msg = job.msg
+	}
+	p.publishJobs(calls, width)
+	for _, call := range calls {
+		if call.err != nil {
+			p.t.Fatalf("contended Publish: %v", call.err)
+		}
+		if !call.pub.Duplicate {
+			if job.pub != nil {
+				p.t.Fatal("multiple accepted publications for one ID")
+			}
+			*job = call
+		}
+	}
+	if job.pub == nil {
+		p.t.Fatal("no accepted publication for a fresh ID")
+	}
+	want := proto.CloneOf(job.pub)
+	want.Duplicate = true
+	for _, call := range calls {
+		if call.pub.Duplicate {
+			p.record("Publish.duplicate", call.elapsed, nil)
+			if !proto.Equal(call.pub, want) {
+				p.t.Fatal("contending producers received different decisions")
+			}
+		}
+	}
+}
+
+func (p *phase) checkPushes(jobs []publication) time.Time {
+	var last time.Time
+	for i := range jobs {
+		job := &jobs[i]
+		p.mu.Lock()
+		pushes, arrival := p.pushed[job.msg.Id], p.pushTime[job.msg.Id]
+		delete(p.pushed, job.msg.Id)
+		delete(p.pushTime, job.msg.Id)
+		p.mu.Unlock()
+		if job.msg.Id == "first" {
+			p.checkPushRetry(job, pushes)
+		} else if len(pushes) != 1 || pushes[0].Attempt != 1 {
+			p.t.Fatal("missing or repeated Push")
+		}
+		d := pushes[len(pushes)-1]
+		if d.Lane != sdk.LaneNormal || d.PublicationId != job.pub.PublicationId || !proto.Equal(d.Message, job.msg) ||
+			!proto.Equal(d.Origin, job.origin) || d.Partition != job.origin.Partition || d.Offset != job.origin.Offset {
+			p.t.Fatal("unexpected Push identity or payload")
+		}
+		p.record("PublishToPush", arrival.Sub(job.start), nil)
+		if arrival.After(last) {
+			last = arrival
+		}
+	}
+	return last
+}
+
+func (f *fixture) benchmarkFanout(name string, n, size, width int, offset uint64) {
+	ctx := f.t.Context()
+	data := benchmarkData(size)
 	jobs := make([]publication, n)
 	for i := range jobs {
 		jobs[i].msg = &sdk.Message{Topic: "jobs", Id: fmt.Sprintf("%s-%d", name, i), Data: data}
 	}
-	p := f.begin()
-	for window := range slices.Chunk(jobs, width) {
-		// One ordered partition. Publish the window concurrently, then
-		// drain it in Hitch order, which need not match publisher order.
-		var wg sync.WaitGroup
-		for i := range window {
-			job := &window[i]
-			wg.Go(func() {
-				job.start = time.Now()
-				job.pub, job.err = f.publisher.Publish(ctx, job.msg)
-				job.elapsed = time.Since(job.start)
-			})
-		}
-		wg.Wait()
-		pending := map[string]*publication{}
-		for i := range window {
-			job := &window[i]
-			p.record("Publish", job.elapsed, job.err)
-			if job.pub.Duplicate {
-				f.t.Fatal("duplicate new publication")
-			}
-			pending[job.pub.PublicationId] = job
-			if name == "ready" {
-				p.awaitReady(job.pub.PublicationId)
-			}
-		}
-		for range window {
-			start := time.Now()
-			r, err := f.pull.Pull(ctx, "pull", sdk.LaneNormal, 0, "worker")
-			p.record("Pull", time.Since(start), err)
-			job := pending[r.Delivery.GetPublicationId()]
-			if job == nil || r.Delivery.Attempt != 1 || r.Delivery.Offset != offset || !proto.Equal(r.Delivery.Message, job.msg) {
-				f.t.Fatal("missing or unexpected delivery")
-			}
-			delete(pending, job.pub.PublicationId)
-			start = time.Now()
-			ack, err := f.pull.Ack(ctx, r.Receipt)
-			p.record("Ack", time.Since(start), err)
-			p.record("PublishToAck", time.Since(job.start), nil)
-			job.receipt, job.ack = r.Receipt, ack
-			offset++
-			if ack.Disposition != sdk.StateAcknowledged || ack.SettledNext != offset {
-				f.t.Fatal("incorrect settlement")
-			}
-		}
+	windowSize := width
+	switch name {
+	case "pipeline":
+		windowSize = n
+	case "contended":
+		windowSize = 1
+	case "push-retry":
+		jobs[0].msg.Id = "first" // fixture returns HTTP 503 on attempt one
 	}
-	wall := time.Since(p.start)
+	p := f.begin()
+	var lastAck time.Time
+	for window := range slices.Chunk(jobs, windowSize) {
+		// The pipeline has no barrier between producers and consumption.
+		// Keep SDK results separate until the producer goroutines join.
+		var deliveries []drainSample
+		if name == "pipeline" {
+			var wg sync.WaitGroup
+			wg.Go(func() { f.publishJobs(window, width) })
+			deliveries = f.drain(0, offset, len(window))
+			wg.Wait()
+			p.checkPublications(window)
+		} else {
+			if name == "contended" {
+				p.contend(&window[0], width)
+			} else {
+				f.publishJobs(window, width)
+			}
+			p.checkPublications(window)
+			if name == "ready" {
+				p.awaitReady(window[0].pub.PublicationId)
+			}
+			deliveries = f.drain(0, offset, len(window))
+		}
+		lastAck = p.checkDrain(window, deliveries)
+		offset += uint64(len(window))
+	}
 	f.waitSettled("pull", sdk.LaneNormal, offset)
 	f.waitSettled("push", sdk.LaneNormal, offset)
-	for _, job := range jobs {
-		pushes := f.pushes(job.msg.Id)
-		if len(pushes) != 1 || pushes[0].PublicationId != job.pub.PublicationId || !proto.Equal(pushes[0].Message, job.msg) {
-			f.t.Fatal("missing or unexpected Push")
-		}
-		f.mu.Lock()
-		arrival := f.pushTime[job.msg.Id]
-		delete(f.pushed, job.msg.Id)
-		delete(f.pushTime, job.msg.Id)
-		f.mu.Unlock()
-		p.record("PublishToPush", arrival.Sub(job.start), nil)
-	}
-	p.report(name, size, width, wall)
+	lastPush := p.checkPushes(jobs)
+	p.record("PushTail", max(0, lastPush.Sub(lastAck)), nil)
+	p.report(name, size, width, lastAck.Sub(p.start))
 
 	p = f.begin()
 	for _, job := range jobs {

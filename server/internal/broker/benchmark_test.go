@@ -18,11 +18,14 @@ import (
 type benchmarkStore struct {
 	*memoryStore
 	gets, scans, inspects, applies, writes int
+	getBytes                               int64
 }
 
 func (s *benchmarkStore) Get(ctx context.Context, key string) (storage.Record, error) {
 	s.gets++
-	return s.memoryStore.Get(ctx, key)
+	r, err := s.memoryStore.Get(ctx, key)
+	s.getBytes += int64(len(r.Value))
+	return r, err
 }
 
 func (s *benchmarkStore) Scan(ctx context.Context, prefix, after string, limit int) ([]storage.Record, error) {
@@ -96,6 +99,9 @@ func measureRPC(b *testing.B, f *fixture, state workload, call func() (bool, err
 			b.ReportMetric(float64(count)/float64(b.N), unit)
 		}
 	}
+	if s.gets > 0 {
+		b.ReportMetric(float64(s.getBytes)/float64(b.N), "get-bytes/op")
+	}
 }
 
 func benchmarkDecision(b *testing.B, f *fixture, call func() (bool, error)) {
@@ -152,6 +158,16 @@ func BenchmarkBroker(b *testing.B) {
 					len(got.Delivery.GetMessage().GetData()) == kib<<10, err
 			})
 		})
+		b.Run("Ack/"+size, func(b *testing.B) {
+			f := newFixture(b)
+			benchmarkPublish(b, f, benchmarkMessage(kib))
+			f.bind("mail", normal)
+			req := &pb.AckRequest{Receipt: f.pull("mail", normal).Receipt}
+			benchmarkDecision(b, f, func() (bool, error) {
+				got, err := f.b.Ack(f.ctx, "mail-worker", req)
+				return got.GetDisposition() == acknowledged && got.SettledNext == 1, err
+			})
+		})
 		b.Run("GetDeadLetter/"+size, func(b *testing.B) {
 			f := newFixture(b)
 			benchmarkPublish(b, f, benchmarkMessage(kib))
@@ -183,16 +199,6 @@ func BenchmarkBroker(b *testing.B) {
 		measureRPC(b, f, fresh, func() (bool, error) {
 			got, err := f.b.Publish(f.ctx, "publisher", req)
 			return got.GetId() == req.Message.Id && !got.Duplicate, err
-		})
-	})
-	b.Run("Ack", func(b *testing.B) {
-		f := newFixture(b)
-		f.publish("event")
-		f.bind("mail", normal)
-		req := &pb.AckRequest{Receipt: f.pull("mail", normal).Receipt}
-		benchmarkDecision(b, f, func() (bool, error) {
-			got, err := f.b.Ack(f.ctx, "mail-worker", req)
-			return got.GetDisposition() == acknowledged && got.SettledNext == 1, err
 		})
 	})
 	for _, attempt := range []int{1, 5} {

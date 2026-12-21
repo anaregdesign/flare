@@ -82,31 +82,45 @@ func (b *Broker) process(ctx context.Context, s storage.Scope, owner string) err
 	r := b.routes[s.Group]
 	l := r.laneFor(s)
 	for !done {
-		c, err := cursorFor(b.transaction(ctx), s)
-		if err != nil {
-			return err
-		}
-		if c.Next > f.Offset {
-			break
-		}
-		if c.Next != f.Offset || c.ID == "" {
-			return errInvariant
-		}
-		delay := 500 * time.Millisecond
+		var delay time.Duration
 		if r.push != nil {
-			claim, wait, err := b.reserve(ctx, r, l, s.Partition, owner, &f)
+			// Drop earlier hints (including our own retry settlement)
+			// before reserve reads and guards this exact transport head.
+			select {
+			case <-b.wake[s]:
+			default:
+			}
+			claim, retryWait, err := b.reserve(ctx, r, l, s.Partition, owner, &f)
 			if err != nil {
 				return err
 			}
-			if wait > 0 {
-				delay = min(delay, wait)
-			}
 			if claim != nil {
-				if err = b.send(ctx, r, claim); err != nil && !errors.Is(err, ErrStale) {
+				result, err := b.send(ctx, r, claim)
+				if err != nil && !errors.Is(err, ErrStale) {
 					return err
+				}
+				// Only the confirmed KV decision can retire this offset.
+				if err == nil && result.SettledNext > f.Offset {
+					break
 				}
 				continue
 			}
+			delay = retryWait
+		}
+		if delay == 0 {
+			// Pull or a Push with no known retry deadline. Check for a
+			// settlement by another invocation before waiting.
+			c, err := cursorFor(b.transaction(ctx), s)
+			if err != nil {
+				return err
+			}
+			if c.Next > f.Offset {
+				break
+			}
+			if c.Next != f.Offset || c.ID == "" {
+				return errInvariant
+			}
+			delay = 500 * time.Millisecond
 		}
 		// Wake promptly for local completions. Periodically recheck KV for
 		// settlements committed by another instance or a lost notification.
@@ -127,20 +141,20 @@ func (b *Broker) process(ctx context.Context, s storage.Scope, owner string) err
 	return nil
 }
 
-func (b *Broker) send(ctx context.Context, r route, res *reservation) error {
+func (b *Broker) send(ctx context.Context, r route, res *reservation) (*pb.HistoryRecord, error) {
 	start := max(b.now(), res.reserved)
 	if start >= res.delivery.Deadline {
-		return ErrStale
+		return nil, ErrStale
 	}
 	budget := min(r.pushTimeout.Milliseconds(), res.delivery.Deadline-start)
 	res.delivery.PushDeadline = start + budget
 	body, err := (protojson.MarshalOptions{EmitDefaultValues: true}).Marshal(res.delivery)
 	if err != nil || len(body) > 512<<10 {
-		return errInvariant
+		return nil, errInvariant
 	}
 	remaining := res.delivery.PushDeadline - max(start, b.now())
 	if remaining <= 0 {
-		return ErrStale
+		return nil, ErrStale
 	}
 	sendCtx, cancel := context.WithTimeout(ctx, time.Duration(remaining)*time.Millisecond)
 	started := time.Now()
@@ -158,8 +172,7 @@ func (b *Broker) send(ctx context.Context, r route, res *reservation) error {
 		b.metrics.observePush(r.group, status, o.reason, time.Since(started))
 	}
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return nil, ctx.Err()
 	}
-	_, err = b.settle(ctx, r, o)
-	return err
+	return b.settle(ctx, r, o)
 }

@@ -61,6 +61,7 @@ type lifecycle struct {
 	Delivery, Dead                               string
 	Clock, Reserved, Deadline, Due, Expires, TTL int64
 	Owner, Verifier                              []byte
+	BodyRevision                                 []byte `json:",omitempty"`
 }
 
 func (x *lifecycle) record(r route) *pb.HistoryRecord {
@@ -85,7 +86,14 @@ func (x *lifecycle) finish(tx *transaction) error {
 		return err
 	}
 	x.Expires = end
-	tx.remove(bodyKey(x.ID, x.Group))
+	key := bodyKey(x.ID, x.Group)
+	// A reservation read and guarded the immutable body. Delete only
+	// that revision, without fetching the whole payload again. Discard
+	// has no active reservation and obtains its guard through remove.
+	if len(x.BodyRevision) != 0 {
+		tx.change.Expected[key] = x.BodyRevision
+	}
+	tx.remove(key)
 	tx.put(dueKey("history-gc", end, ref(x.ID, x.Group)), workRef{x.ID, x.Group})
 	return nil
 }
@@ -158,6 +166,7 @@ func (b *Broker) reserve(ctx context.Context, r route, l pb.Lane, p uint32, cons
 		if err != nil {
 			return err
 		}
+		x.BodyRevision = tx.change.Expected[bodyKey(x.ID, x.Group)]
 		end, err := x.capped(now, lease)
 		if err != nil {
 			return err
@@ -340,7 +349,13 @@ func (b *Broker) settle(ctx context.Context, r route, o outcome) (*pb.HistoryRec
 		if x.Expires != 0 && x.Expires <= now {
 			return errExpired
 		}
-		if r.push == nil && o.expiry == 0 {
+		current := x.State == active && x.Delivery == rec.DeliveryId && x.Cycle == rec.Cycle
+		// An active attempt and its saved result cannot coexist. On first
+		// closure tx.put guards absence. A racing winner forces a fresh
+		// read of the lifecycle and authentication of the saved decision.
+		// At the deadline we might return stale without an Apply. Look for
+		// a winner that committed between the lifecycle read and that check.
+		if r.push == nil && o.expiry == 0 && (!current || now >= x.Deadline) {
 			previous, err := read[savedDecision](tx, saved)
 			if err != nil {
 				return err
@@ -353,7 +368,7 @@ func (b *Broker) settle(ctx context.Context, r route, o outcome) (*pb.HistoryRec
 				return nil
 			}
 		}
-		if x.State != active || x.Delivery != rec.DeliveryId || x.Cycle != rec.Cycle {
+		if !current {
 			return ErrStale
 		}
 		if o.expiry != 0 {
@@ -408,6 +423,7 @@ func (b *Broker) settle(ctx context.Context, r route, o outcome) (*pb.HistoryRec
 			}
 			tx.put(dueKey("retry", x.Due, ref(id, r.group)), workRef{id, r.group})
 		}
+		x.BodyRevision = nil
 		if x.State != waiting {
 			if err = x.advance(tx, r, c); err != nil {
 				return err

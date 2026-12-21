@@ -165,7 +165,7 @@ func (b *Broker) resolveSchedule(tx *transaction, id string, d *descriptor, op s
 			return errInvariant
 		}
 		d.Schedule, d.ReleasedAt = pb.State_STATE_AWAITING_RELAY, now
-		if err = enqueue(tx, d.Topic, pk(id), &pb.Delivery{Message: &m, PublicationId: id}); err != nil {
+		if err = enqueue(tx, d.Topic, pk(id), &pb.Delivery{Message: &m, PublicationId: id}, nil); err != nil {
 			return err
 		}
 	default:

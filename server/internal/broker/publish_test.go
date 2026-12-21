@@ -2,11 +2,14 @@ package broker
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"math"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	pb "github.com/anaregdesign/whistle/pb/whistle/v1"
 	"github.com/anaregdesign/whistle/server/internal/storage"
@@ -213,4 +216,148 @@ func TestBindingChecksFrameAndFanout(t *testing.T) {
 	}
 	f.ack(mail.Receipt)
 	f.ack(audit.Receipt)
+}
+
+func TestPublishWaitsOnlyForItsBucket(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		// Stall the first publisher after its clock read and cancel a
+		// second one queued behind it. Another bucket remains available.
+		release := make(chan struct{})
+		key := "bucket/" + serial(uint64(hash(composite("jobs", "one"))[0]))
+		f.b.store = &afterRead{Store: f.db, key: key, run: func() { <-release }}
+		done := make(chan error, 1)
+		go func() {
+			_, err := f.b.Publish(f.ctx, "publisher", message("one"))
+			done <- err
+		}()
+		synctest.Wait()
+		ctx, cancel := context.WithTimeout(f.ctx, time.Second)
+		defer cancel()
+		if _, err := f.b.Publish(ctx, "publisher", message("one")); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("queued Publish = %v", err)
+		}
+		f.publish("two")
+		close(release)
+		if err := <-done; err != nil || len(f.db.logs["jobs"]) != 2 {
+			t.Fatalf("independent publications failed: %v", err)
+		}
+	})
+}
+
+func TestPublishChecksRemoteWinnerAndRetriesEnvelope(t *testing.T) {
+	f := newFixture(t)
+	other := f.b
+	f.restart()
+	key := "bucket/" + serial(uint64(hash(composite("jobs", "one"))[0]))
+	var winner *pb.PublishResponse
+	other.store = &afterRead{Store: f.db, key: key, run: func() {
+		winner = f.publish("one")
+	}}
+	got, err := other.Publish(f.ctx, "publisher", message("one"))
+	if err != nil || winner == nil || !got.GetDuplicate() || got.PublicationId != winner.PublicationId || len(f.db.logs["jobs"]) != 1 {
+		t.Fatalf("different local publishers must honor the same KV decision: %v, %v", got, err)
+	}
+
+	// A new publication retried after a conflict must use a complete,
+	// deterministically encoded envelope even after the first buffer was used.
+	f.db.fail = storage.ErrConflict
+	req := benchmarkMessage(256)
+	accepted, err := other.Publish(f.ctx, "publisher", req)
+	if err != nil || len(f.db.logs["jobs"]) != 2 {
+		t.Fatalf("retry failed: %v", err)
+	}
+	want, err := wire.Marshal(&pb.Delivery{PublicationId: accepted.PublicationId, Message: req.Message})
+	if err != nil || !bytes.Equal(want, f.db.logs["jobs"][1].Payload) {
+		t.Fatal("retry changed wire payload")
+	}
+}
+
+func TestNormalBindRequiresAbsentLifecycle(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		p := f.publish("one")
+		key := rowKey(p.PublicationId, "mail")
+		f.db.rows[key] = storage.Record{Key: key, Revision: []byte("occupied"), Value: []byte("{}")}
+		s := f.b.routes["mail"].lane(normal, 1)
+		_, err := f.b.bind(f.ctx, s, f.db.logs["jobs"][0])
+		if !errors.Is(err, storage.ErrConflict) || string(f.db.rows[key].Value) != "{}" || f.db.rows[laneKey(s)].Value != nil {
+			t.Fatalf("normal bind overwrote an existing lifecycle: %v", err)
+		}
+	})
+}
+
+func TestLocalFanoutStillGuardsIndependentBindings(t *testing.T) {
+	for _, slow := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFixture(t, "mail", "audit")
+			id := f.publish("one").PublicationId
+			frame := f.db.logs["jobs"][0]
+			release := make(chan struct{})
+			// Pause after the first Group sees an unassigned origin.
+			f.b.store = &afterRead{Store: f.db, key: pk(id), run: func() { <-release }}
+			bind := func(group string) <-chan error {
+				done := make(chan error, 1)
+				go func() {
+					_, err := f.b.bind(f.ctx, f.b.routes[group].lane(normal, 1), frame)
+					done <- err
+				}()
+				return done
+			}
+			start := time.Now()
+			first := bind("mail")
+			synctest.Wait()
+			second := bind("audit")
+			synctest.Wait()
+			if len(second) != 0 {
+				t.Fatal("second Group raced the initial origin write")
+			}
+			if slow {
+				// The sibling must eventually progress on its own, forcing
+				// the stalled writer to recheck after a real KV conflict.
+				if err := <-second; err != nil || time.Since(start) != 200*time.Millisecond {
+					t.Fatalf("slow binding fallback: %v after %v", err, time.Since(start))
+				}
+			}
+			close(release)
+			if err := <-first; err != nil {
+				t.Fatal(err)
+			}
+			if !slow {
+				if err := <-second; err != nil || time.Since(start) != 0 {
+					t.Fatalf("unnecessary conflict backoff: %v after %v", err, time.Since(start))
+				}
+			}
+			if _, ok := f.b.binding.Load(id); ok {
+				t.Fatal("binding signal retained after completion")
+			}
+			if !proto.Equal(f.pull("mail", normal).Delivery.Origin, f.pull("audit", normal).Delivery.Origin) {
+				t.Fatal("different origins after concurrent bind")
+			}
+		})
+	}
+}
+
+func TestPublishConflictCanRestageAfterRollback(t *testing.T) {
+	f := newFixture(t)
+	req := message("clock-race")
+	req.Message.NotBefore = f.db.now
+	f.db.fail = storage.ErrConflict
+	// Initially due, then no longer due when the guarded write is retried.
+	now := f.db.now
+	f.b.now = func() int64 { observed := now; now--; return observed }
+	accepted, err := f.b.Publish(f.ctx, "publisher", req)
+	if err != nil || len(f.db.logs["jobs"]) != 0 {
+		t.Fatalf("restaging after conflict: %v", err)
+	}
+	raw, err := wire.Marshal(req.Message)
+	if err != nil || !bytes.Equal(f.db.rows[stagedKey(accepted.PublicationId)].Value, raw) {
+		t.Fatal("failed immediate attempt overwrote scheduled body")
+	}
+	f.restart()
+	f.b.sweep(f.ctx)
+	if len(f.db.logs["jobs"]) != 1 {
+		t.Fatal("scheduled publication was not released exactly once")
+	}
+	f.bind("mail", normal)
 }

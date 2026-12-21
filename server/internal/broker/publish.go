@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"math"
 	"slices"
+	"time"
 
 	"github.com/anaregdesign/hitch/sdk"
 	pb "github.com/anaregdesign/whistle/pb/whistle/v1"
@@ -44,8 +45,8 @@ func validMessage(m *pb.Message) bool {
 	return sdk.ValidKeyspace(m.GetTopic()) && sdk.ValidKeyspace(m.GetId()) && m.NotBefore >= 0 && m.ExpiresAt >= 0 &&
 		len(m.Data) > 0 && len(m.Data) <= 256<<10 && proto.Size(m)-len(m.Data) <= 16<<10 && len(m.ProtoReflect().GetUnknown()) == 0
 }
-func enqueue(tx *transaction, topic, key string, envelope *pb.Delivery) error {
-	data, err := wire.Marshal(envelope)
+func enqueue(tx *transaction, topic, key string, envelope *pb.Delivery, buf []byte) error {
+	data, err := wire.MarshalAppend(buf, envelope)
 	if err != nil || len(data) > 320<<10 {
 		return ErrInvalid
 	}
@@ -78,12 +79,23 @@ func (b *Broker) publish(ctx context.Context, grant access, m *pb.Message) (*pb.
 	if grant.publisher != m.Topic {
 		return nil, ErrDenied
 	}
-	payload, err := wire.Marshal(m)
+	// Reuse the digest input buffer for the envelope. The extra capacity
+	// normally fits the publication ID and framing. MarshalAppend can grow it.
+	payload, err := wire.MarshalAppend(make([]byte, 0, proto.Size(m)+64), m)
 	if err != nil {
 		return nil, ErrInvalid
 	}
 	digest := hash(payload)
 	n, bucketKey, slotKey := publicationKeys(m.Topic, m.Id)
+	// All decisions in a bucket update its clock. Avoid racing our own
+	// writes, while retaining both KV guards for GC and other replicas.
+	gate := b.publishGate[n]
+	select {
+	case gate <- struct{}{}:
+		defer func() { <-gate }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 	var result *pb.PublishResponse
 	var conflict bool
 	err = b.update(ctx, func(tx *transaction) error {
@@ -132,7 +144,13 @@ func (b *Broker) publish(ctx context.Context, grant access, m *pb.Message) (*pb.
 				tx.put(dueKey("schedule", m.NotBefore, id), id)
 			} else {
 				d.Schedule, d.ReleasedAt = pb.State_STATE_AWAITING_RELAY, clock.Clock
-				if err = enqueue(tx, m.Topic, pk(id), &pb.Delivery{Message: m, PublicationId: id}); err != nil {
+				// A retry with a regressed clock can stage a scheduled
+				// message. Keep its encoded body immutable across attempts.
+				var buf []byte
+				if m.NotBefore == 0 {
+					buf, payload = payload[:0], nil
+				}
+				if err = enqueue(tx, m.Topic, pk(id), &pb.Delivery{Message: m, PublicationId: id}, buf); err != nil {
 					return err
 				}
 			}
@@ -174,6 +192,26 @@ func (b *Broker) bind(ctx context.Context, s storage.Scope, f storage.Frame) (bo
 	if err != nil || msg.Topic != r.topic {
 		return false, errInvariant
 	}
+	// Only the first normal binding writes the shared origin and event
+	// index. Let overlapping local Groups read after that Apply, avoiding
+	// conflicting writes of the same payload. A slow or failed sibling
+	// cannot block progress indefinitely. Every Group still checks KV.
+	if s.Topic == r.topic && len(b.topics[r.topic]) > 1 {
+		done := make(chan struct{})
+		if first, loaded := b.binding.LoadOrStore(id, done); loaded {
+			select {
+			case <-first.(chan struct{}):
+			case <-time.After(200 * time.Millisecond):
+			case <-ctx.Done():
+				return false, ctx.Err()
+			}
+		} else {
+			defer func() {
+				b.binding.Delete(id)
+				close(done)
+			}()
+		}
+	}
 	var settled, bound bool
 	err = b.update(ctx, func(tx *transaction) error {
 		bound = false
@@ -203,12 +241,11 @@ func (b *Broker) bind(ctx context.Context, s storage.Scope, f storage.Frame) (bo
 			!slices.Contains(d.Groups, s.Group) || !bytes.Equal(d.Digest, hash(body)) {
 			return errInvariant
 		}
-		life, err := read[lifecycle](tx, rowKey(id, s.Group))
-		if err != nil {
-			return err
-		}
+		var life *lifecycle
 		if s.Topic == r.topic {
-			if f.Key != pk(id) || life != nil || envelope.Cycle != 0 || envelope.Subscription != "" || envelope.Origin != nil {
+			// The normal row must be new. tx.put below guards its absence
+			// in the same Apply as the binding.
+			if f.Key != pk(id) || envelope.Cycle != 0 || envelope.Subscription != "" || envelope.Origin != nil {
 				return errInvariant
 			}
 			origin := &pb.Origin{EventId: f.ID, Partition: s.Partition, Offset: f.Offset, PublishedAt: f.Published, AppendedAt: f.Appended}
@@ -222,6 +259,10 @@ func (b *Broker) bind(ctx context.Context, s storage.Scope, f storage.Frame) (bo
 			life = &lifecycle{ID: id, Group: s.Group, Origin: origin, Clock: d.ReleasedAt, TTL: d.TTL, State: ready, Lane: normal}
 			tx.write(bodyKey(id, s.Group), body)
 		} else {
+			life, err = read[lifecycle](tx, rowKey(id, s.Group))
+			if err != nil {
+				return err
+			}
 			if life == nil || life.TTL != d.TTL || life.State != queued || f.Key != rowKey(id, s.Group) || envelope.Subscription != s.Group ||
 				envelope.Cycle != life.Cycle || !proto.Equal(life.Origin, envelope.Origin) || bytes.Equal(f.ID, life.Transport) || bytes.Equal(f.ID, life.Origin.EventId) {
 				return errInvariant
