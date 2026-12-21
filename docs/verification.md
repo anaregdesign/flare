@@ -1,12 +1,12 @@
 # Verification of the Whistle design
 
-The [contract](specification.md) is modeled by thirteen Lean 4.36.0 modules.
+The [contract](specification.md) is modeled by fourteen Lean 4.36.0 modules.
 Run from the repository root with the pinned Lean toolchain.
 
 ```sh
 cd formal
 lake build
-for module in Publication Dispatch Recovery Transport Whistle Schedule DeliveryPolicy Flow Settlement History Sdk ClientParity Configuration; do
+for module in Publication Dispatch Recovery Transport Whistle Schedule DeliveryPolicy Flow Settlement History Sdk ClientParity Configuration ServiceOperations; do
   lake env leanchecker "$module" || exit 1
 done
 lake env lean -DwarningAsError=true Verify.lean
@@ -14,10 +14,11 @@ cd ..
 scripts/check-client-parity.sh server/integration
 scripts/check-differential.sh
 scripts/check-environment.sh
+scripts/check-operations.sh
 ```
 
 [Verify.lean](../formal/Verify.lean) checks transitive dependencies of
-theorems in all thirteen modules, including private and generated declarations.
+theorems in all fourteen modules, including private and generated declarations.
 Only Lean's standard `propext`, `Quot.sound` and `Classical.choice` are
 allowed. The declaration count includes generated helper proofs. An explicit
 inventory also requires the eight Push settlement results in Settlement.
@@ -38,6 +39,7 @@ inventory also requires the eight Push settlement results in Settlement.
 | [Sdk](../formal/Sdk.lean) | `pull_iff`, `unique_binding`, `push_iff`, `disjoint`, `policy_push` | NODE-2 and NODE-3. A nonempty Pull reply binds a receipt to one route, consumer and attempt identity. Pull and Push deadline windows are disjoint. A bounded lease with dispatch at or after reservation, release by reservation and a positive timeout yields a valid Push window. |
 | [ClientParity](../formal/ClientParity.lean) | `parity`, `rejection`, `accepted`, `submissions`, `reconcile`, `knowledge` | See the [scope and assumptions](../sdks/go/contract.md#go-05-check-behavior). |
 | [Configuration](../formal/Configuration.lean) | `required_iff`, `missing_required`, `forbidden_iff`, `invalid_rejected`, `default_iff`, `direct_iff`, `gateway_iff`, `unsupported`, `deterministic`, `isolated` | [CFG-01 through CFG-07](environment.md) on classified inputs, with the `directOnly` profile for Whistle. |
+| [ServiceOperations](../formal/ServiceOperations.lean) | `distinct`, `complete`, `counters`, `histogram`, `handler_labels`, `admission_labels`, `live`, `ready` | [MET-01 through MET-03 and OPS-01](prometheus.md) cover six RPC families and probe status given health and drain inputs. |
 
 ## Server environment
 
@@ -55,6 +57,29 @@ The two [live fixtures](../scripts/check-hitch.sh) below use three disposable
 Stores to exercise file resolution and startup. These tests cover concrete
 values and files. Lean does not model the filesystem, certificates, Docker
 or Hitch availability.
+
+## Prometheus vocabulary
+
+[Issue #39](https://github.com/anaregdesign/whistle/issues/39) applies
+[MET-01 through MET-04 and OPS-01](prometheus.md) to the Direct Runtime
+and Server. The [operation audit](../scripts/verify-operations.lean) checks
+eight theorem signatures and transitive assumptions. In `ServiceOperations`,
+`distinct` and `complete` check the family inventory, `counters` and
+`histogram` characterize types, and `handler_labels` and `admission_labels`
+separate label sets. The `live` and `ready` proofs assume a supplied health
+result and drain flag. The Go tests exercise the actual HTTP responses.
+
+[The Connect tests](../sdks/go/direct/internal/connectapi/api_test.go)
+compare an authenticated scrape to the Lean vocabulary in `TestMetricContract`,
+pause a decoded handler in `TestHandlerInFlight` and check Direct rejection
+with a full HTTP pool in `TestSharedAdmission`. The live fixtures parse all
+six families after publishing. The [migration guide](metrics.md#upgrade-to-v070)
+explains the changes to alert rules. Timing and sampled values depend on
+the running process.
+
+[TestProbeContract](../server/cmd/whistle/probes_test.go) checks GET and HEAD
+status, headers and empty bodies for both probes, including failed storage
+access and cancellation before or during the readiness ping.
 
 ## Direct and Remote Go SDK
 

@@ -6,7 +6,7 @@ require (
 	connectrpc.com/connect v1.21.1
 	github.com/anaregdesign/hitch/sdk v0.15.1
 	github.com/anaregdesign/whistle/sdks/go v0.6.0
-	github.com/anaregdesign/whistle/sdks/go/direct v0.6.0
+	github.com/anaregdesign/whistle/sdks/go/direct v0.7.0
 	github.com/prometheus/client_model v0.6.3
 	github.com/prometheus/common v0.72.0
 	google.golang.org/protobuf v1.36.12

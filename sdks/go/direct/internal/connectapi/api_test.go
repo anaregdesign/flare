@@ -175,10 +175,10 @@ func TestPullPressurePreservesSettlementAndOperatorAdmission(t *testing.T) {
 	}
 	body := scrape(t, h, "Bearer scrape")
 	for _, sample := range []string{
-		`whistle_admission_capacity{pool="pull"} 32`,
-		`whistle_admission_in_flight{pool="pull"} 32`,
-		`whistle_admission_rejections_total{pool="pull"} 1`,
-		`whistle_admission_rejections_total{pool="settlements"} 0`,
+		`whistle_rpc_admission_capacity{pool="pull"} 32`,
+		`whistle_rpc_admission_in_flight{pool="pull"} 32`,
+		`whistle_rpc_admission_rejections_total{pool="pull",reason="overloaded"} 1`,
+		`whistle_rpc_admission_rejections_total{pool="settlements",reason="overloaded"} 0`,
 	} {
 		if !strings.Contains(body, sample+"\n") {
 			t.Errorf("missing %s", sample)
@@ -273,7 +273,8 @@ func TestMetricsAccessAndMethodLabels(t *testing.T) {
 // Filling a pool through HTTP must also block the corresponding Direct
 // operation. Switching entry points must not bypass admission controls.
 func TestSharedAdmission(t *testing.T) {
-	s := New(&broker.Broker{}, nil)
+	m := metrics.New("scrape")
+	s := New(&broker.Broker{}, m)
 	defer s.Close()
 	path, h := s.Handler()
 	if path != "/whistle.v1.WhistleService/" {
@@ -289,5 +290,64 @@ func TestSharedAdmission(t *testing.T) {
 	// A full Pull pool cannot prevent authorization of an ACK.
 	if _, err := c.Ack(t.Context(), connect.NewRequest(&pb.AckRequest{})); connect.CodeOf(err) != connect.CodeUnauthenticated {
 		t.Fatalf("ACK lost reserved capacity: %v", err)
+	}
+
+	body := scrape(t, m, "Bearer scrape")
+	if !strings.Contains(body, `whistle_rpc_admission_rejections_total{pool="pull",reason="overloaded"} 1`+"\n") ||
+		strings.Contains(body, "whistle_rpc_requests_total") || strings.Contains(body, "whistle_rpc_in_flight") || strings.Contains(body, "whistle_rpc_duration_seconds") {
+		t.Fatal("Direct calls must share admission and stay outside the Connect handler metrics")
+	}
+}
+
+// Pause after Connect decodes the request and before a result is returned.
+// This makes both edges of the handler gauge observable without polling.
+func TestHandlerInFlight(t *testing.T) {
+	m := metrics.New("scrape")
+	entered, release, returned := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	pause := connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
+		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
+			close(entered)
+			<-release
+			return next(ctx, req)
+		}
+	})
+	_, h := pbconnect.NewWhistleServiceHandler(pbconnect.UnimplementedWhistleServiceHandler{},
+		connect.WithInterceptors(connect.UnaryInterceptorFunc(m.Intercept), pause))
+	releaseHandler := sync.OnceFunc(func() { close(release) })
+	defer releaseHandler()
+	go func() {
+		defer close(returned)
+		h.ServeHTTP(httptest.NewRecorder(), jsonRPC(pbconnect.WhistleServicePublishProcedure, strings.NewReader("{}")))
+	}()
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("handler did not start")
+	}
+	active := scrape(t, m, "Bearer scrape")
+	if !strings.Contains(active, `whistle_rpc_in_flight{method="Publish"} 1`+"\n") || strings.Contains(active, "whistle_rpc_requests_total") {
+		t.Error("active handler must contribute only to the gauge")
+	}
+	releaseHandler()
+	<-returned
+	done := scrape(t, m, "Bearer scrape")
+	if !strings.Contains(done, `whistle_rpc_in_flight{method="Publish"} 0`+"\n") ||
+		!strings.Contains(done, `whistle_rpc_requests_total{code="unimplemented",method="Publish"} 1`+"\n") ||
+		!strings.Contains(done, `whistle_rpc_duration_seconds_count{method="Publish"} 1`+"\n") {
+		t.Error("completed handler must release the gauge and increment both completion samples")
+	}
+}
+
+func TestMetricContract(t *testing.T) {
+	h := testHandler(&broker.Broker{}, metrics.New("scrape"))
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, jsonRPC(pbconnect.WhistleServicePublishProcedure, strings.NewReader("{}")))
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("Publish returned %d", w.Code)
+	}
+	body := scrape(t, h, "Bearer scrape")
+	assertMetricContract(t, []byte(body))
+	if strings.Contains(body, "whistle_admission_") {
+		t.Error("legacy admission series in scrape")
 	}
 }

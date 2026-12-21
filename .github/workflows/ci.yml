@@ -100,6 +100,9 @@ jobs:
       - name: Check environment reference and compare Go with Lean
         run: ../scripts/check-environment.sh
 
+      - name: Check Prometheus and probe contracts
+        run: ../scripts/check-operations.sh
+
       - name: Compare Lean traces with the Go Broker
         run: ../scripts/check-differential.sh
 

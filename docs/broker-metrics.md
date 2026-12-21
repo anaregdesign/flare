@@ -19,12 +19,14 @@ Scope the examples below to one deployment.
 | `whistle_push_duration_seconds` | Histogram per `subscription` and `result` (`2xx`, `3xx`, `4xx`, `5xx`, `transport_error` or `other`). Times the sender, including credential acquisition. A response can arrive too late to settle. |
 | `whistle_operator_actions_total` | Confirmed actions per `subscription` and `action` (`STATE_REDRIVE_QUEUED` or `STATE_DISCARDED`). |
 
-Saved replies count as RPCs and can read storage. They add no settlement or operator action. Ambiguous writes and
+Saved replies over Connect count as RPCs and can read storage. They add no settlement or operator action. Ambiguous writes and
 process exits can leave decisions unobserved. Use delivery history for
 auditing individual decisions.
 
 To diagnose slow Pull calls, estimate the fraction of handler time spent
 waiting between reservation attempts over a window longer than a poll.
+Use this ratio only for targets serving Pull exclusively over Connect.
+Direct calls share the broker wait counter and bypass the handler histogram.
 
 ```promql
 sum(rate(whistle_pull_wait_seconds_total[5m]))

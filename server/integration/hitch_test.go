@@ -48,7 +48,11 @@ func exerciseHitch(t *testing.T, embedded bool) {
 	}
 	f.checkDuplicate(first, pub)
 	scrape := f.metrics()
-	for _, name := range []string{"whistle_rpc_requests_total", "whistle_storage_operations_total", "whistle_publications_total", "whistle_queue_sample_timestamp_seconds"} {
+	for _, name := range []string{
+		"whistle_rpc_requests_total", "whistle_rpc_duration_seconds", "whistle_rpc_in_flight",
+		"whistle_rpc_admission_capacity", "whistle_rpc_admission_in_flight", "whistle_rpc_admission_rejections_total",
+		"whistle_storage_operations_total", "whistle_publications_total", "whistle_queue_sample_timestamp_seconds",
+	} {
 		if len(scrape[name].GetMetric()) == 0 {
 			t.Fatalf("missing %s after Publish", name)
 		}

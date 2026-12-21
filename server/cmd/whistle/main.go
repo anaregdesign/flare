@@ -17,11 +17,17 @@ import (
 )
 
 func addProbes(mux *http.ServeMux, ping func(context.Context) error) {
-	mux.HandleFunc("GET /livez", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	// ServeMux's GET patterns also handle HEAD. The request context inherits
+	// the Server lifetime through BaseContext, including shutdown during Ping.
+	mux.HandleFunc("GET /livez", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
-		if ping(ctx) != nil {
+		if ctx.Err() != nil || ping(ctx) != nil || ctx.Err() != nil {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
