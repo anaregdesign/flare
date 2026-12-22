@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { Lane, decodePush } from "anaregdesign-whistle-sdk";
 
@@ -12,6 +13,17 @@ const push = { namespace: "flint",
   lane: "LANE_NORMAL", transportEventId: event, partition: 255, offset,
   cycle: "0", attempt: 32, deadline: "200", pushDeadline: "200",
 };
+
+test("zero-based partition numbers fit a uint32 count", () => {
+  const rows = readFileSync(new URL("./partition.tsv", import.meta.url), "utf8");
+  for (const row of rows.trim().split("\n")) {
+    const [p, accepted] = row.split(" ");
+    const partition = Number(p);
+    const raw = JSON.stringify({ ...push, partition, origin: { ...origin, partition } });
+    if (accepted === "true") assert.equal(decodePush(raw).partition, partition);
+    else assert.throws(() => decodePush(raw), /invalid Whistle Push/);
+  }
+});
 
 test("Push preserves opaque data, attributes and 64-bit positions in both lanes", () => {
   const raw = JSON.stringify({

@@ -19,8 +19,8 @@ func validDelivery(d *Delivery) bool {
 	o := d.GetOrigin()
 	if m == nil || !ValidNamespace(d.Namespace) || !name.MatchString(m.Topic) || !name.MatchString(m.Id) ||
 		len(m.Data) == 0 || len(m.Data) > 256<<10 || proto.Size(m)-len(m.Data) > 16<<10 ||
-		!name.MatchString(d.Subscription) || d.Partition >= 256 || len(d.TransportEventId) != 32 ||
-		o == nil || o.Partition >= 256 || len(o.EventId) != 32 || d.Attempt < 1 || d.Attempt > 32 ||
+		!name.MatchString(d.Subscription) || d.Partition == ^uint32(0) || len(d.TransportEventId) != 32 ||
+		o == nil || o.Partition == ^uint32(0) || len(o.EventId) != 32 || d.Attempt < 1 || d.Attempt > 32 ||
 		m.NotBefore < 0 || d.Deadline <= m.NotBefore || m.ExpiresAt != 0 && d.Deadline > m.ExpiresAt ||
 		!opaqueID.MatchString(d.PublicationId) || !opaqueID.MatchString(d.DeliveryId) {
 		return false

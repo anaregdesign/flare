@@ -26,9 +26,9 @@ Use Remote to call a Whistle Server over ConnectRPC. Use Direct to run the same 
 
 | Client | Install |
 | --- | --- |
-| [Go Remote](sdks/go) | `go get github.com/anaregdesign/whistle/sdks/go@v0.9.0` |
+| [Go Remote](sdks/go) | `go get github.com/anaregdesign/whistle/sdks/go@v0.10.0` |
 | [Go Direct](sdks/go/direct) | `go get github.com/anaregdesign/whistle/sdks/go/direct@v0.12.0` |
-| [Node.js and Bun](sdks/node) | `npm install --save-exact anaregdesign-whistle-sdk@0.3.0` |
+| [Node.js and Bun](sdks/node) | `npm install --save-exact anaregdesign-whistle-sdk@0.4.0` |
 
 The Go and Node.js SDKs support all 16 RPCs and HTTP Push decoding. The TypeScript package supports Node.js 22+ and Bun 1.3.14. You can [install a local npm tarball](sdks/node/README.md#install-from-a-checkout) to test a checkout. A Go host can use the [hosting package](docs/hosting.md) to mount the same ConnectRPC Handler on a shared listener. See the [Go example](server/hosting/example_test.go).
 
@@ -54,6 +54,7 @@ Use the [Prometheus contract](docs/prometheus.md) to compare RPC latency, traffi
 
 The [service specification](docs/specification.md) covers publication, delivery, settlement and recovery. The [verification record](docs/verification.md) maps these requirements to Lean proofs and executable tests.
 
+[Client partition range](docs/scaling.md) describes Pull and Push validation.
 [Event-driven delivery](docs/receiver.md) shares one Hitch SubscribeMany receiver across all delivery scopes.
 
 Bind a [Namespace](docs/namespace.md) on every client. The same Topic and Message ID in `flint` and `preview` have independent delivery histories.
@@ -337,7 +338,7 @@ consumers.
 | Module | GitHub tag | Contents |
 | --- | --- | --- |
 | [`github.com/anaregdesign/whistle/pb`](pb/go.mod) | `pb/v0.6.0` | Protobuf messages and Connect bindings |
-| [`github.com/anaregdesign/whistle/sdks/go`](sdks/go/go.mod) | `sdks/go/v0.9.0` | Go client and Push decoder |
+| [`github.com/anaregdesign/whistle/sdks/go`](sdks/go/go.mod) | `sdks/go/v0.10.0` | Go client and Push decoder |
 | [`github.com/anaregdesign/whistle/sdks/go/direct`](sdks/go/direct/go.mod) | `sdks/go/direct/v0.12.0` | Trusted in-process broker, workers and RPC Handler |
 | [`github.com/anaregdesign/whistle/server`](server/go.mod) | `server/v0.13.0` | Hosting package, Server and container image |
 
