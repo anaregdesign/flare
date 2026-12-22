@@ -54,6 +54,7 @@ Use the [Prometheus contract](docs/prometheus.md) to compare RPC latency, traffi
 
 The [service specification](docs/specification.md) covers publication, delivery, settlement and recovery. The [verification record](docs/verification.md) maps these requirements to Lean proofs and executable tests.
 
+[Scaling](docs/scaling.md) covers explicit registration budgets and assignment snapshots.
 [Event-driven delivery](docs/receiver.md) shares one Hitch SubscribeMany receiver across all delivery scopes.
 
 Bind a [Namespace](docs/namespace.md) on every client. The same Topic and Message ID in `flint` and `preview` have independent delivery histories.
