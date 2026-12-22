@@ -74,8 +74,8 @@ type receiveObserver interface {
 }
 
 func (r *receiver) run(ctx context.Context) workerpool.Result {
-	// Only the receive wait must stop on Quiesce. A bind already admitted
-	// under WithWorker retains the Step's own cancellation and time budget.
+	// Quiesce interrupts the receive wait. A bind already admitted in the
+	// member task retains its own cancellation and time budget.
 	read, cancel := context.WithCancel(ctx)
 	joined := make(chan struct{})
 	go func() {

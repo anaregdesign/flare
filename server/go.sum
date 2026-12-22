@@ -14,7 +14,7 @@ github.com/anaregdesign/whistle/pb v0.6.0 h1:gOh2tCbbPU93y3+LmcbA+uRjKWoQnB3Yi00
 github.com/anaregdesign/whistle/pb v0.6.0/go.mod h1:9U9M8kXVrMtk6U+8wI/39dVEAhRgHyWE1CU8mRqdGKM=
 github.com/anaregdesign/whistle/sdks/go v0.9.0 h1:S7CCn0z31dsF6dLFVfc3cjBCa3MdQFQOnAxu/iHcOHs=
 github.com/anaregdesign/whistle/sdks/go v0.9.0/go.mod h1:CzryeAFKhpRAjhVQ1axilbhmJKAePlNuYoA825OIQDg=
-github.com/anaregdesign/whistle/sdks/go/direct v0.12.0 h1:46JVpRy3SzXYGiqhdL0fWR9owTSRM+BUnweeWxdkgaQ=
+github.com/anaregdesign/whistle/sdks/go/direct v0.12.0 h1:uq9lvgmPYqzzlTBQUow87yQRlMyJNiUBsUtT3na1Byo=
 github.com/anaregdesign/whistle/sdks/go/direct v0.12.0/go.mod h1:2EIsHtII8TBk9DhdXN2jnUk+TBRMnJJTKIdniKOns3E=
 github.com/beorn7/perks v1.0.1 h1:VlbKKnNfV8bJzeqoa4cOKqO6bYr3WgKZxO8Z16+hsOM=
 github.com/beorn7/perks v1.0.1/go.mod h1:G2ZrVWU2WbWT9wwq4/hrbKbnv/1ERSJQ0ibhJ6rlkpw=
