@@ -15,13 +15,14 @@ The [Go SDK glossary](../sdks/go/contract.md#glossary) defines Client,
 Direct, Remote and trusted host. The [environment](environment.md) defines
 the product prefix and setting scope. [Authentication](authentication.md#glossary)
 defines the application identity and grant. [Prometheus](prometheus.md)
-defines handler and admission measurements. The [hosting glossary](hosting.md#glossary) covers shared listeners and readiness. The [delivery glossary](#glossary) covers product terms.
+defines handler and admission measurements. The [hosting glossary](hosting.md#glossary) covers shared listeners and readiness. The [delivery glossary](#glossary) covers product terms. The [Continue glossary](push-continue.md#glossary) defines checkpoints and failure counts.
 
 ## Requirements
 
 | IDs | Contract | Responsibility |
 | --- | --- | --- |
 | GO-01 to GO-06 | [Go SDK](../sdks/go/contract.md) | Bind the caller and execution route. Share behavior across Direct and Remote. |
+| WH-CONT-01 to WH-CONT-04 | [Push Continue](push-continue.md) | Keep one publication through bounded units of durable subscriber progress. |
 | WH-CAP-01 to WH-CAP-03 | [Registration and live membership](scaling.md) | Bound registration and preserve history and ownership. |
 | WH-RUN-01 to WH-RUN-03 | [Registration and live membership](scaling.md) | Bound registration and preserve history and ownership. |
 | WH-MANY-01 to WH-MANY-04 | [Event-driven delivery](receiver.md) | Bound frame credit, park slow members and recover from stale ownership. |
@@ -82,7 +83,7 @@ retain the spellings in the [schema](../pb/proto/whistle/v1/whistle.proto).
 | W10 | continuation token | Authenticated position after the last returned key. A history token also carries the pinned revision. | `History.page` input `cursor`, `page.After`, `page_token` |
 | W11 | settled prefix | Contiguous physical offsets below `settled_next` for a Subscription, lane and partition. Authorizes native ACK. | `Settlement.watermark`, `cursor.Next` |
 | W12 | native ACK | Hitch cleanup of the settled range with the current transport token. The Pull consumer submits a Whistle `Ack` using its Receipt. | `Transport.retire`, `Broker.process` |
-| W13 | observed Push outcome | HTTP status, reason and observation time from one dispatch of one delivery. A transport error can leave the external effect unknown. | `Settlement.pushTrace`, `outcome`, `Broker.send` |
+| W13 | observed Push outcome | HTTP status, parsed marker, reason and observation time from one dispatch of one delivery. A transport error can leave the external effect unknown. | `Settlement.pushTrace`, `outcome`, `Broker.send` |
 | W14 | confirmed conflict | A changed revision invalidated a read or guard. No settlement write from this transaction could have committed. An uncertain Apply is excluded. | `Settlement.pushTrace`, `storage.ErrConflict` |
 | W15 | Push settlement budget | Monotonic time remaining to start a guarded settlement. Starts when the worker selects the reservation and includes confirmation and dispatch. A later clock observation can shorten it. Clock rollback cannot extend it. | `Settlement.PushObservation.cutoff`, `pushLease.live`, `Broker.updateSettlement` |
 
@@ -155,7 +156,7 @@ lowerCamelCase names and decimal strings for 64-bit integers.
 | Origin | `event_id: bytes`, `partition: uint32`, `offset: uint64`, `published_at`, `appended_at` | Original Hitch event, transport publication time and partition append time. Stable across fan-out, retry and redrive. Available after relay is observed. |
 | Delivery | `message`, `publication_id`, `origin`, `subscription`, `lane`, `transport_event_id`, `partition`, `offset`, `cycle`, `attempt`, `delivery_id`, `deadline`, `push_deadline` | Current transport and attempt plus original identity. No ACK credential. |
 | Receipt | `subscription`, `lane`, `partition`, `consumer`, `publication_id`, `cycle`, `delivery_id`, `ack_token: bytes` | Whistle capability scoped to one active Pull attempt. Pass back unchanged. |
-| Attempt history | `publication_id`, `origin`, `subscription`, `lane`, current transport coordinates, `cycle`, `attempt`, `delivery_id`, `mode`, `reserved_at`, `deadline`, outcome, optional `finished_at`, `reason_code`, `http_status`, `retry_at`, `lease_extended` | An open reservation is visible before dispatch. An immutable closing record supplies the outcome. |
+| Attempt history | `publication_id`, `origin`, `subscription`, `lane`, current transport coordinates, `cycle`, `attempt`, `delivery_id`, `mode`, `reserved_at`, `deadline`, outcome, optional `finished_at`, `reason_code`, `http_status`, `retry_at`, `lease_extended`, `checkpoint`, `continuation_count`, `failure_count` | An open reservation is visible before dispatch. An immutable closing record supplies the outcome. |
 | DeadLetter | `dead_letter_id`, `publication_id`, `subscription`, `cycle`, `origin`, final delivery reference, `failed_at`, `reason_code`, `revision`, state | The unresolved entry also owns a durable copy or reference to the immutable Message. Metadata lists omit the body. |
 | Operator action | `dead_letter_id`, `expected_revision`, `operation_id`, action, reason code, authenticated actor, decision time | Durable, scoped and auditable. Server derives actor and time. |
 
@@ -310,7 +311,8 @@ revision, cycle, phase and attempt identity.
 | Ready or retrying at message expiry | Either the lifecycle clock or the shared reservation clock reaches TTL during reservation checks | Settle as `STATE_TTL_EXPIRED` without another reservation, even before the retry due time or during pause. |
 | Live, due and admitted | Reserve | Issue a unique lease, increment attempt and append a reservation before sending bytes. |
 | Active before the lease deadline | Matching Pull Ack or timely Push HTTP 200–299 | Append success, settle this offset and release Whistle's payload reference. |
-| Active before the lease deadline | Matching Nack, HTTP non-2xx, or transport failure | Close once. Retry after the delay below or enter DLQ at the configured limit. |
+| Active before the lease deadline | Timely [Continue](push-continue.md) with room and a higher checkpoint | Record `STATE_CONTINUED`, keep the head due and preserve the failure count. |
+| Active before the lease deadline | Matching Nack, any other HTTP non-2xx, or transport failure | Close once. Retry after the delay below or enter DLQ at the configured limit. |
 | Active at or after the lease deadline | Expiry worker | Close once as unknown outcome. Resolve elapsed TTL first, otherwise apply the same retry budget. |
 | Active | Wrong receipt, mode, owner, cycle, expired client response, or early expiry worker | Reject without closing or consuming a new attempt. |
 | Held in DLQ | Authorized Redrive before message expiry | Audit and enqueue exactly one new cycle to the private Topic. |
@@ -406,6 +408,11 @@ request to the remaining lease and a configured 1–20 seconds, default 10.
 A 2xx observed before `push_deadline` permits settlement only while the
 lease is valid. No receiver response can bypass the KV decision. Never
 put Whistle receipts in the body.
+
+With [Continue](push-continue.md) enabled, attach the checkpoint in
+`Whistle-Progress`. A timely 409 with a valid `Whistle-Continue` marker
+can close partial work. Only a final successful response permits success.
+Keep the parsed marker with the original observation through retries.
 
 Only after a [confirmed conflict](#glossary) may the worker retry the guarded
 KV settlement of the **same observed Push outcome**. Keep the original
@@ -634,9 +641,9 @@ A private [Cloud Run service](https://docs.cloud.google.com/run/docs/authenticat
 can accept an authenticated Push and invoke the
 [Jobs API](https://docs.cloud.google.com/run/docs/reference/rest/v2/projects.locations.jobs/run)
 for a configured Job. Accepting its Operation and completing that Job are
-different outcomes. A 2xx here acknowledges dispatch. A Flint-style
-subscriber can instead resolve a safe work reference, check eligibility
-and invoke an SMTP client. Both are examples outside the broker.
+different outcomes. A 2xx here acknowledges dispatch. A mail
+subscriber can check eligibility, invoke an SMTP client and report
+success after acceptance. Both are examples outside the broker.
 
 Before release, verify Go and schema conformance, replay after restart,
 private Push authentication, fan-out, concurrent ACK/NACK/timeout races,

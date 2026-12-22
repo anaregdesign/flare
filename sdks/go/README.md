@@ -12,11 +12,11 @@ opens a broker in the host and returns the same `*sdk.Client` through
 ## Install
 
 ```sh
-go get github.com/anaregdesign/whistle/sdks/go@v0.10.0
+go get github.com/anaregdesign/whistle/sdks/go@v0.11.0
 ```
 
 GitHub tags use the module directory as a prefix, for example
-`sdks/go/v0.10.0`. Use the version alone after `@` in Go commands.
+`sdks/go/v0.11.0`. Use the version alone after `@` in Go commands.
 
 ## Connect and publish
 
@@ -72,6 +72,11 @@ The SDK never retries automatically.
 - [Push receivers](../../README.md#receive-a-push-over-https) authenticate
   the request, decode with `sdk.DecodePush` and verify the expected route.
   Return HTTP 2xx before `PushDeadline` after processing succeeds.
+  For [Continue](../../docs/push-continue.md), read the authenticated
+  offer with `n, err := sdk.PushProgress(r.Header)`. Reject missing,
+  malformed or unexpectedly high offers. To request another attempt
+  after recording progress strictly above `n`, call
+  `sdk.ContinuePush(w, checkpoint)` before writing any other response.
 
 ## Develop from a checkout
 

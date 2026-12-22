@@ -256,6 +256,13 @@ milliseconds from `1ms` to `24h`. Omit it to disable spacing. Every
 The example gives six attempts per cycle and applies jitter to delays
 with upper bounds of 1, 2, 4, 8 and 16 seconds.
 
+For [Push Continue](push-continue.md), set `"max_continuations": 33` on
+the Subscription alongside `retry` and `push`. Use 1–65535 on a new
+Keyspace after upgrading receivers. Omit it or set it to zero to disable
+it. Enabling it for Pull fails startup. Each valid Continue makes the
+head due without consuming or resetting the failure budget. Leave both
+Tick options unset for receivers that only process published messages.
+
 All replicas must agree on the normalized limits and retry policy. Whistle
 pins them in the routing manifest. Use [SetPaused](flow-control.md#inspection-and-pause)
 for a temporary stop. A pause preserves active attempts.

@@ -58,10 +58,24 @@ type lifecycle struct {
 	Offset, Cycle, Revision                      uint64
 	State                                        pb.State
 	Attempt                                      uint32
+	Checkpoint                                   uint64 `json:",omitempty"`
+	Continued                                    uint32 `json:",omitempty"`
+	Failures                                     uint32 `json:",omitempty"`
 	Delivery, Dead                               string
 	Clock, Reserved, Deadline, Due, Expires, TTL int64
 	Owner, Verifier                              []byte
 	BodyRevision                                 []byte `json:",omitempty"`
+}
+
+// A disabled subscription keeps its original storage format, where the
+// attempt alone counts failures on the waiting head. Enabled rows must
+// balance all charges and continuations plus the one possible open lease.
+func (x *lifecycle) hasBudget(r route, open uint32) bool {
+	if r.maxContinuations == 0 {
+		return x.Continued == 0 && x.Failures == 0 && x.Checkpoint == 0 && x.Attempt >= open && x.Attempt-open < r.policy.MaxAttempts
+	}
+	return x.Continued <= r.maxContinuations && x.Checkpoint >= uint64(x.Continued) && x.Failures < r.policy.MaxAttempts &&
+		x.Attempt == x.Continued+x.Failures+open
 }
 
 func (x *lifecycle) record(r route) *pb.HistoryRecord {
@@ -69,7 +83,7 @@ func (x *lifecycle) record(r route) *pb.HistoryRecord {
 	if r.push != nil {
 		mode = pb.Mode_MODE_PUSH
 	}
-	return &pb.HistoryRecord{PublicationId: x.ID, Origin: x.Origin, Subscription: x.Group, Lane: x.Lane, Partition: x.Partition, Offset: x.Offset, TransportEventId: x.Transport, Cycle: x.Cycle, Attempt: x.Attempt, DeliveryId: x.Delivery, Mode: mode, ReservedAt: x.Reserved, Deadline: x.Deadline, Outcome: x.State, RetryAt: x.Due, DeadLetterId: x.Dead, RecordedAt: x.Clock}
+	return &pb.HistoryRecord{PublicationId: x.ID, Origin: x.Origin, Subscription: x.Group, Lane: x.Lane, Partition: x.Partition, Offset: x.Offset, TransportEventId: x.Transport, Cycle: x.Cycle, Attempt: x.Attempt, DeliveryId: x.Delivery, Checkpoint: x.Checkpoint, ContinuationCount: x.Continued, FailureCount: x.Failures, Mode: mode, ReservedAt: x.Reserved, Deadline: x.Deadline, Outcome: x.State, RetryAt: x.Due, DeadLetterId: x.Dead, RecordedAt: x.Clock}
 }
 func (x *lifecycle) append(tx *transaction, h *pb.HistoryRecord) {
 	if x.Revision == math.MaxUint64 {
@@ -172,7 +186,7 @@ func (b *Broker) reserveBefore(ctx context.Context, r route, l pb.Lane, p uint32
 			}
 			return nil
 		}
-		if (x.State != ready && x.State != waiting) || x.Attempt >= r.policy.MaxAttempts {
+		if (x.State != ready && x.State != waiting) || !x.hasBudget(r, 0) {
 			return errInvariant
 		}
 		now, retryWait, err = reserveFlow(tx, r, now, x.TTL)
@@ -217,7 +231,7 @@ func (b *Broker) reserveBefore(ctx context.Context, r route, l pb.Lane, p uint32
 			receipt: rec, nonce: nonce,
 		}
 		if r.push != nil {
-			claim.pushLease = &pushLease{
+			claim.pushLease = &pushLease{broker: b, checkpoint: x.Checkpoint,
 				deadline: end, floor: now,
 				until: selected.Add(time.Duration(end-now) * time.Millisecond),
 			}
@@ -325,6 +339,7 @@ type outcome struct {
 	nonce     []byte
 	reason    pb.Reason
 	status    uint32
+	marker    uint64
 	expiry    int64      // Indexed deadline, zero for a client outcome.
 	observed  int64      // Lower bound from the sender or expiry check.
 	pushLease *pushLease // Local to the invocation that observed the HTTP result.
@@ -375,6 +390,14 @@ func (b *Broker) Nack(ctx context.Context, caller string, req *pb.NackRequest) (
 }
 
 func (b *Broker) settle(ctx context.Context, r route, o outcome) (*pb.HistoryRecord, error) {
+	// A confirmed conflict stays inside updateSettlement. No new call can
+	// reuse a Push response, including after an uncertain write or restart.
+	if r.push != nil && o.expiry == 0 {
+		l := o.pushLease
+		if l == nil || l.broker != b || !l.decided.CompareAndSwap(false, true) {
+			return nil, ErrStale
+		}
+	}
 	rec := o.receipt
 	id := rec.PublicationId
 	key := rowKey(id, r.group)
@@ -431,6 +454,9 @@ func (b *Broker) settle(ctx context.Context, r route, o outcome) (*pb.HistoryRec
 		if !current {
 			return ErrStale
 		}
+		if !x.hasBudget(r, 1) {
+			return errInvariant
+		}
 		if o.expiry != 0 {
 			if o.expiry != x.Deadline || now < x.Deadline {
 				return ErrStale
@@ -458,6 +484,14 @@ func (b *Broker) settle(ctx context.Context, r route, o outcome) (*pb.HistoryRec
 		tx.remove(dueKey("lease", x.Deadline, ref(id, r.group)))
 		x.Owner = nil
 		x.Verifier = nil
+		more := o.expiry == 0 && o.reason == pb.Reason_REASON_HTTP_REJECTED && o.status == 409 &&
+			r.maxContinuations > x.Continued && o.marker > x.Checkpoint
+		// Failed attempts drive the budget and exponential delay. The attempt
+		// itself only identifies this reservation and orders delivery IDs.
+		failed := x.Attempt - x.Continued
+		if r.maxContinuations != 0 && !more && !x.elapsed(now) && o.reason != pb.Reason_REASON_UNSPECIFIED {
+			x.Failures = failed
+		}
 		switch {
 		case x.elapsed(now):
 			x.State = ttlExpired
@@ -469,7 +503,12 @@ func (b *Broker) settle(ctx context.Context, r route, o outcome) (*pb.HistoryRec
 			if err = x.finish(tx); err != nil {
 				return err
 			}
-		case x.Attempt == r.policy.MaxAttempts:
+		case more:
+			x.Checkpoint = o.marker
+			x.Continued++
+			x.State, x.Due = waiting, now
+			tx.put(dueKey("retry", x.Due, ref(id, r.group)), workRef{id, r.group})
+		case failed == r.policy.MaxAttempts:
 			x.State = held
 			x.Dead = deadID(id, r.group, x.Cycle)
 			dl := &pb.DeadLetter{DeadLetterId: x.Dead, PublicationId: id, Subscription: r.group, Cycle: x.Cycle, Origin: x.Origin, DeliveryId: x.Delivery, FailedAt: now, ReasonCode: o.reason, Revision: x.Revision + 1, State: held}
@@ -477,7 +516,7 @@ func (b *Broker) settle(ctx context.Context, r route, o outcome) (*pb.HistoryRec
 			tx.put(historyPrefix(id, r.group)+"dead/"+serial(x.Cycle), dl)
 		default:
 			x.State = waiting
-			x.Due, err = x.capped(now, r.policy.delay(x.Attempt))
+			x.Due, err = x.capped(now, r.policy.delay(failed))
 			if err != nil {
 				return err
 			}
@@ -491,6 +530,9 @@ func (b *Broker) settle(ctx context.Context, r route, o outcome) (*pb.HistoryRec
 		}
 		h := x.record(r)
 		h.ReasonCode, h.HttpStatus, h.FinishedAt, h.SettledNext = o.reason, o.status, now, c.Next
+		if more {
+			h.Outcome, h.ReasonCode = pb.State_STATE_CONTINUED, pb.Reason_REASON_UNSPECIFIED
+		}
 		if x.State == ttlExpired {
 			h.ReasonCode = pb.Reason_REASON_TTL_EXPIRED
 		}
@@ -502,6 +544,14 @@ func (b *Broker) settle(ctx context.Context, r route, o outcome) (*pb.HistoryRec
 		result, replay = h, false
 		return nil
 	})
+	if r.maxContinuations != 0 && o.pushLease != nil && result != nil && errors.Is(err, storage.ErrUnknown) {
+		// Resolve only the exact immutable decision. A later reservation could
+		// already have replaced the lifecycle. Never retry an uncertain Apply.
+		saved, readErr := read[pb.HistoryRecord](b.transaction(ctx), historyPrefix(id, r.group)+"h/"+serial(result.Revision))
+		if readErr == nil && proto.Equal(saved, result) {
+			err = nil
+		}
+	}
 	if observed, expired := err.(historyExpired); expired {
 		return nil, b.expire(ctx, id, r.group, int64(observed))
 	}

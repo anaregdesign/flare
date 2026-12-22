@@ -147,6 +147,7 @@ func (b *Broker) GetEvent(ctx context.Context, caller string, req *pb.GetEventRe
 		result.Origin = x.Origin
 		st.State, st.Revision, st.Cycle, st.Attempt = x.State, x.Revision, x.Cycle, x.Attempt
 		st.RetryAt, st.DeadLetterId, st.HistoryExpiresAt = x.Due, x.Dead, x.Expires
+		st.Checkpoint, st.ContinuationCount, st.FailureCount = x.Checkpoint, x.Continued, x.Failures
 		visible = true
 	}
 	if pending {

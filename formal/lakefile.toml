@@ -3,7 +3,7 @@ defaultTargets = ["Scale", "Receiver", "Handoff", "Namespace", "Hosting", "Authe
 
 [[lean_lib]]
 name = "Whistle"
-roots = ["Whistle", "Publication", "Dispatch", "Transport", "Recovery", "Schedule", "DeliveryPolicy", "Flow", "Settlement", "History", "Sdk", "ClientParity"]
+roots = ["Whistle", "Publication", "Dispatch", "Transport", "Recovery", "Schedule", "DeliveryPolicy", "Flow", "Settlement", "PushContinue", "History", "Sdk", "ClientParity"]
 leanOptions = { warningAsError = true }
 
 [[lean_lib]]

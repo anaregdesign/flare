@@ -129,6 +129,7 @@ func TestSubscriptionPolicy(t *testing.T) {
 	pull, push := &list[0].Subscriptions[0], &list[0].Subscriptions[1]
 	pull.Retry = retryConfig{MaxAttempts: new(uint32(1))}
 	pull.MinInterval = new("1ms")
+	push.MaxContinuations = 65535
 	push.MaxInFlight, push.MinInterval, push.Push.Timeout = 512, new("24h"), new("1.001s")
 	push.Retry = retryConfig{MaxAttempts: new(uint32(32)), InitialBackoff: new("1ms"), MaxBackoff: new("24h"), Multiplier: new(uint32(16)), Jitter: true}
 	topics, err := load(encode(t, list))
@@ -142,12 +143,12 @@ func TestSubscriptionPolicy(t *testing.T) {
 		t.Fatal("partial policy lost defaults")
 	}
 	want = broker.RetryPolicy{MaxAttempts: 32, InitialBackoff: time.Millisecond, MaxBackoff: 24 * time.Hour, Multiplier: 16, Jitter: true}
-	if got[1].Retry != want || got[1].MinInterval != 24*time.Hour || got[1].MaxInFlight != 512 || got[1].PushTimeout != 1001*time.Millisecond {
+	if got[1].MaxContinuations != 65535 || got[1].Retry != want || got[1].MinInterval != 24*time.Hour || got[1].MaxInFlight != 512 || got[1].PushTimeout != 1001*time.Millisecond {
 		t.Fatal("custom policy changed")
 	}
 	raw := encode(t, settings(t))
 	for _, field := range []string{
-		`"max_in_flight":513`, `"max_in_flight":-1`, `"max_in_flight":null`,
+		`"max_continuations":1`, `"max_continuations":null`, `"max_in_flight":513`, `"max_in_flight":-1`, `"max_in_flight":null`,
 		`"min_interval":"0s"`, `"min_interval":""`, `"min_interval":"1.1ms"`, `"min_interval":"25h"`, `"min_interval":null`,
 		`"retry":null`, `"retry":{"max_attempts":null}`, `"retry":{"max_attempts":0}`, `"retry":{"max_attempts":33}`,
 		`"retry":{"initial_backoff":"9s"}`, `"retry":{"initial_backoff":"0s"}`, `"retry":{"initial_backoff":"1.5ms"}`,
@@ -158,6 +159,12 @@ func TestSubscriptionPolicy(t *testing.T) {
 		route := strings.Replace(raw, `"name":"pull"`, `"name":"pull",`+field, 1)
 		if _, err := load(route); err == nil {
 			t.Errorf("accepted %s", field)
+		}
+	}
+	for _, value := range []string{`null`, `-1`, `65536`, `"1"`, `1.5`} {
+		route := strings.Replace(raw, `"push":{`, `"max_continuations":`+value+`,"push":{`, 1)
+		if _, err := load(route); err == nil {
+			t.Errorf("accepted max_continuations %s", value)
 		}
 	}
 	for _, value := range []string{`null`, `""`, `"999ms"`, `"1.0001s"`, `"20.001s"`} {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { Lane, decodePush } from "anaregdesign-whistle-sdk";
+import { Lane, decodePush, pushProgress, continuePush } from "anaregdesign-whistle-sdk";
 
 const event = Buffer.alloc(32, 1).toString("base64");
 const other = Buffer.alloc(32, 2).toString("base64");
@@ -22,6 +22,12 @@ test("zero-based partition numbers fit a uint32 count", () => {
     const raw = JSON.stringify({ ...push, partition, origin: { ...origin, partition } });
     if (accepted === "true") assert.equal(decodePush(raw).partition, partition);
     else assert.throws(() => decodePush(raw), /invalid Whistle Push/);
+  }
+});
+
+test("Push accepts bounded attempts beyond the Pull limit", () => {
+  for (const attempt of [33, 65567]) {
+    assert.equal(decodePush(JSON.stringify({ ...push, attempt })).attempt, attempt);
   }
 });
 
@@ -72,7 +78,7 @@ test("Push rejects invalid identity, bounds, lanes and deadline order", () => {
     { publicationId: "x".repeat(257) }, { partition: 256 }, { partition: 0 },
     { origin: { ...origin, eventId: "AA==" } }, { offset: "1" }, { transportEventId: other },
     { cycle: "1" }, { lane: 0 }, { lane: 3 }, { lane: "LANE_REDRIVE", cycle: "1" },
-    { lane: "LANE_REDRIVE", transportEventId: other }, { attempt: 0 }, { attempt: 33 },
+    { lane: "LANE_REDRIVE", transportEventId: other }, { attempt: 0 }, { attempt: 65568 },
     { pushDeadline: undefined }, { pushDeadline: "100" }, { pushDeadline: "201" },
   ]) {
     assert.throws(() => decodePush(JSON.stringify({ ...push, ...patch })), /invalid Whistle Push/);
@@ -98,4 +104,14 @@ test("Push rejects ambiguous or malformed JSON and never echoes private data", (
   ]) {
     assert.throws(() => decodePush(body), { message: "invalid Whistle Push delivery" });
   }
+});
+
+test("Push checkpoints use canonical uint64 fields", () => {
+  for (const value of [undefined, ["1", "1"], "1, 2", "01", "-1", "1\n", "+1", "18446744073709551616"]) {
+    assert.throws(() => pushProgress(value));
+  }
+  for (const value of [0, 0n, -1n, 18446744073709551616n]) assert.throws(() => continuePush(value));
+  assert.equal(pushProgress("0"), 0n);
+  const max = "18446744073709551615";
+  assert.deepEqual(continuePush(pushProgress(max)), { status: 409, headers: { "Whistle-Continue": max } });
 });

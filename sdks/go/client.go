@@ -134,7 +134,7 @@ func (c *Client) Pull(ctx context.Context, subscription string, lane Lane, parti
 	if d == nil && r == nil {
 		return res, nil
 	}
-	if !validDelivery(d) || d.Namespace != c.namespace || d.PushDeadline != 0 || d.Subscription != subscription || d.Lane != lane || d.Partition != partition ||
+	if !validDelivery(d, 32) || d.Namespace != c.namespace || d.PushDeadline != 0 || d.Subscription != subscription || d.Lane != lane || d.Partition != partition ||
 		r == nil || r.Namespace != c.namespace || r.Subscription != subscription || r.Lane != lane || r.Partition != partition || r.Consumer != consumer ||
 		r.PublicationId != d.PublicationId || r.Cycle != d.Cycle || r.DeliveryId != d.DeliveryId || len(r.AckToken) != 32 {
 		return nil, errors.New("invalid Whistle Pull response")

@@ -77,7 +77,7 @@ HOST_TERMS = {
 }
 HOST_LITERALS = {
     "ReleaseAssignments(ctx)", "Quiesce", "RunWorkers", "Load", "LoadServer", "Drain", "Close", "LookupPublish",
-    "github.com/anaregdesign/whistle/server/hosting@v0.14.0", "StorageReady", "ClientCAFile", "Keyspaces",
+    "github.com/anaregdesign/whistle/server/hosting@v0.15.0", "StorageReady", "ClientCAFile", "Keyspaces",
     "Run", "RegisterWorkers(pool)", "pool.Run(ctx)", "RunWorkers(ctx)", "NewClient(callerURI, namespace)",
     "Open", "Handler", "/whistle.v1.WhistleService/", "Metrics", "Ready", "NewClient",
 }

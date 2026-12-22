@@ -193,7 +193,10 @@ func TestDeadLetterKeepsPayloadAfterTTL(t *testing.T) {
 
 type timedSender struct{ send func([]byte) }
 
-func (s timedSender) Send(_ context.Context, body []byte) (int, error) { s.send(body); return 204, nil }
+func (s timedSender) Send(_ context.Context, body []byte, _ *uint64) (int, uint64, error) {
+	s.send(body)
+	return 204, 0, nil
+}
 
 func TestPushDeadlineEquality(t *testing.T) {
 	for _, skew := range []int64{-1, 0} {

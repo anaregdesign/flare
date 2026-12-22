@@ -29,6 +29,7 @@ type subscription struct {
 	HistoryClientURI string       `json:"history_client_uri"`
 	Operators        []operator   `json:"operators"`
 	Push             *destination `json:"push,omitempty"`
+	MaxContinuations uint32       `json:"max_continuations,omitempty"`
 	MaxInFlight      uint32       `json:"max_in_flight,omitempty"`
 	MinInterval      *string      `json:"min_interval,omitempty"`
 	Retry            retryConfig  `json:"retry,omitzero"`
@@ -147,6 +148,10 @@ func (s subscription) deliveryPolicy(sub *broker.Subscription) error {
 	if s.MaxInFlight > 512 {
 		return errors.New("max_in_flight must be between 0 and 512")
 	}
+	if s.MaxContinuations > 65535 || s.Push == nil && s.MaxContinuations != 0 {
+		return errors.New("max_continuations must be zero for Pull or from 0 through 65535 for Push")
+	}
+	sub.MaxContinuations = s.MaxContinuations
 	sub.MaxInFlight = s.MaxInFlight
 	if s.MinInterval != nil {
 		d, err := time.ParseDuration(*s.MinInterval)

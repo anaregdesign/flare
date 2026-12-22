@@ -73,6 +73,8 @@ enum State {
   STATE_SCHEDULED = 10;
   STATE_CANCELED = 11;
   STATE_TTL_EXPIRED = 12;
+  // Push history only. The same head remains due for another reservation.
+  STATE_CONTINUED = 13;
 }
 
 message Message {
@@ -282,6 +284,9 @@ message SubscriptionStatus {
   int64 retry_at = 6;
   string dead_letter_id = 7;
   int64 history_expires_at = 8;
+  uint64 checkpoint = 9;
+  uint32 continuation_count = 10;
+  uint32 failure_count = 11;
 }
 
 message GetEventResponse {
@@ -324,6 +329,10 @@ message HistoryRecord {
   int64 recorded_at = 23;
   uint64 settled_next = 24;
   bool lease_extended = 25;
+  // For Push with Continue enabled. Checkpoints persist across redrive.
+  uint64 checkpoint = 26;
+  uint32 continuation_count = 27;
+  uint32 failure_count = 28;
 }
 
 message ListDeliveryHistoryRequest {

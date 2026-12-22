@@ -5,10 +5,16 @@
 Read the [service contract](specification.md) and [application identity rules](authentication.md)
 with the evidence at the same revision.
 
+The [Push Continue contract](push-continue.md#verification) tracks
+WH-CONT-01 through WH-CONT-04 for [#58](https://github.com/anaregdesign/whistle/issues/58).
+The comparison uses real HTTP and a guarded in-memory Store.
+Separate live tests exercise the Server and hosted workers with Hitch.
+
 ## Requirements and evidence
 
 | Requirements | Lean or structural check | Executable evidence |
 | --- | --- | --- |
+| WH-CONT-01 to WH-CONT-04 | [PushContinue](../formal/PushContinue.lean) covers checkpoint monotonicity, leases, bounded failures and settled prefixes. | [Proof and test mapping](push-continue.md#verification) and [HTTP comparison](../sdks/go/direct/internal/broker/continue_differential_test.go) |
 | WH-CAP-01 to WH-CAP-03 | [Scale](../formal/Scale.lean) models registration, cutover and ownership. | [Go vectors](../scripts/check-hosting.sh) |
 | WH-RUN-01 to WH-RUN-03 | [Scale](../formal/Scale.lean) models registration, cutover and ownership. | [Go vectors](../scripts/check-hosting.sh) |
 | WH-MANY-01 to WH-MANY-04 | [Receiver](../formal/Receiver.lean) models capacity, frame decisions and parked progress. | [Go vectors](../scripts/check-hosting.sh), [Hitch integration](../server/integration/hitch_test.go) |
@@ -41,6 +47,7 @@ scripts/check-authentication.sh
 scripts/check-hosting.sh
 scripts/check-modules.sh
 scripts/check-hosting-consumer.sh
+scripts/check-differential.sh
 scripts/check-hitch.sh
 WHISTLE_TEST_DIRECT=1 scripts/check-hitch.sh
 ```
@@ -139,7 +146,7 @@ Run from the repository root with the pinned Lean toolchain.
 ```sh
 cd formal
 lake build
-for module in Publication Dispatch Recovery Transport Whistle Schedule DeliveryPolicy Flow Settlement History Sdk ClientParity Configuration ServiceOperations Authentication Hosting; do
+for module in Publication Dispatch Recovery Transport Whistle Schedule DeliveryPolicy Flow Settlement PushContinue History Sdk ClientParity Configuration ServiceOperations Authentication Hosting; do
   lake env leanchecker "$module" || exit 1
 done
 lake env lean -DwarningAsError=true Verify.lean
@@ -211,8 +218,8 @@ Push, Pull, Ack, restart and scrapes. With `WHISTLE_TEST_DIRECT=1` the
 a temporary external Go module using the checkout and `GOWORK=off`.
 The [release job](../.github/workflows/release.yml) runs the separate
 published-module check without replacements. After publishing, run
-`WHISTLE_SERVER_VERSION=v0.14.0 scripts/check-hosting-consumer.sh` and
-`WHISTLE_SERVER_VERSION=v0.14.0 WHISTLE_TEST_DIRECT=1 scripts/check-hitch.sh`.
+`WHISTLE_SERVER_VERSION=v0.15.0 scripts/check-hosting-consumer.sh` and
+`WHISTLE_SERVER_VERSION=v0.15.0 WHISTLE_TEST_DIRECT=1 scripts/check-hitch.sh`.
 Pre-release runs cannot establish that the tag or image is available.
 
 ## Server environment
@@ -258,7 +265,7 @@ access and cancellation before or during the readiness ping.
 
 [Issue #35](https://github.com/anaregdesign/whistle/issues/35) tracks the
 [shared contract](../sdks/go/contract.md). The base revision is `8b939fb`.
-Both routes require `namespace` on all 16 RPCs using pb v0.6.0.
+Both routes require `namespace` on all 16 RPCs using pb v0.7.0.
 
 | Requirement | Verification |
 | --- | --- |
@@ -296,7 +303,7 @@ third-party Push effects remain outside the parity proof.
 
 Use the [contract glossary](specification.md#glossary) for the clock domains,
 expiry boundaries and API names. The [differential check](../scripts/check-differential.sh)
-generates 3,704 distinct traces from [Lean](../formal/Differential.lean).
+generates 3,924 distinct traces from [Lean](../formal/Differential.lean).
 The [Go test](../sdks/go/direct/internal/broker/differential_test.go) feeds those
 inputs to the production Broker with a guarded in-memory Store under the
 race detector. Missing, duplicate and mismatched cases fail CI. The runner
@@ -304,6 +311,7 @@ translates states and times to a common representation.
 
 | Inputs | Comparison | Independent checks |
 | --- | --- | --- |
+| 220 [Continue traces](../sdks/go/direct/internal/broker/continue_differential_test.go) | Cross five prefixes with four statuses and eleven marker lists. Each of up to 34 HTTP requests in a trace checks the previous offer, then compares history outcome, attempt, checkpoint, counts, due time and settled prefix after restart. | [Broker tests](../sdks/go/direct/internal/broker/continue_test.go) cover unknown decisions, duplicate dispatch, TTL, pause and Redrive. [Hitch tests](../server/integration/hitch_test.go) include 33 continuations before a 204 under a two-failure budget. |
 | 3,360 combinations of TTL, age, extension, completion and attempt budget | Lease deadline, phase, retry due time, settled prefix and active count after restart and sweep. Includes lost replies to committed Ack and Nack. | `Settlement.retry_reaches_ack` reaches a retry and success. [Settlement tests](../sdks/go/direct/internal/broker/lifecycle_test.go) race a matching saved Ack against the lease deadline and check payload guards. |
 | 12 continuation reads around history expiry ([#24](https://github.com/anaregdesign/whistle/issues/24), [#25](https://github.com/anaregdesign/whistle/issues/25)) | The pinned revision is 4. A purge before or between short scans must yield a stale continuation. Otherwise compare count, last revision and presence of another page. | [History tests](../sdks/go/direct/internal/broker/history_expiry_test.go) cover a conflicting Apply, clock rollback, restart, competing sweep, another Subscription, saved decisions and a gap in live history. |
 | 8 virtual-time Pull traces ([#26](https://github.com/anaregdesign/whistle/issues/26)) | Read completion from 14,998 to 15,001 ms with or without one conflict. Compare submission count and delivery. | [Pull budget tests](../sdks/go/direct/internal/broker/poll_budget_test.go) exercise caller cancellation, a slow Store and a lost reply after a timely submission. |

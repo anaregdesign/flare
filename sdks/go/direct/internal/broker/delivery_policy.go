@@ -42,12 +42,12 @@ func deliveryRoute(topic string, s Subscription) (route, error) {
 		s.PushTimeout = DefaultPushTimeout
 	}
 	if !ValidRetryPolicy(s.Retry) || s.MaxInFlight > 512 || (s.MinInterval != 0 && !validInterval(s.MinInterval)) ||
-		(s.Push == nil && s.PushTimeout != 0) ||
+		s.MaxContinuations > 65535 || (s.Push == nil && (s.PushTimeout != 0 || s.MaxContinuations != 0)) ||
 		(s.Push != nil && !ValidPushTimeout(s.PushTimeout)) {
 		return route{}, errors.New("invalid Subscription delivery policy")
 	}
 	return route{topic: topic, group: s.Name, retry: s.RedriveTopic, partitions: s.Partitions, push: s.Push,
-		policy: s.Retry, maxInFlight: s.MaxInFlight, minInterval: s.MinInterval, pushTimeout: s.PushTimeout}, nil
+		policy: s.Retry, maxContinuations: s.MaxContinuations, maxInFlight: s.MaxInFlight, minInterval: s.MinInterval, pushTimeout: s.PushTimeout}, nil
 }
 
 // Compute from the base, never the last random sample. Multiplication is

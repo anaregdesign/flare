@@ -49,7 +49,7 @@ const (
 )
 
 type Sender interface {
-	Send(context.Context, []byte) (int, error)
+	Send(ctx context.Context, body []byte, offer *uint64) (status int, marker uint64, err error)
 }
 type Operator struct {
 	Name, ClientURI      string
@@ -64,7 +64,7 @@ type Topic struct {
 type Subscription struct {
 	Retry                                               RetryPolicy
 	MinInterval, PushTimeout                            time.Duration
-	MaxInFlight                                         uint32
+	MaxInFlight, MaxContinuations                       uint32
 	Name, RedriveTopic, PullClientURI, HistoryClientURI string
 	Push                                                Sender
 	Operators                                           []Operator
@@ -72,12 +72,12 @@ type Subscription struct {
 	Principal                                           string
 }
 type route struct {
-	policy                   RetryPolicy
-	minInterval, pushTimeout time.Duration
-	maxInFlight              uint32
-	topic, group, retry      string
-	partitions               uint32
-	push                     Sender
+	policy                        RetryPolicy
+	minInterval, pushTimeout      time.Duration
+	maxInFlight, maxContinuations uint32
+	topic, group, retry           string
+	partitions                    uint32
+	push                          Sender
 }
 
 func (r route) lane(l pb.Lane, p uint32) storage.Scope {
@@ -249,10 +249,16 @@ func Configured(ctx context.Context, store storage.Store, namespace string, topi
 			b.routes[s.Name] = r
 			b.principals[s.Name] = s.Principal
 			b.topics[t.Name] = append(b.topics[t.Name], s.Name)
-			layout = append(layout, fmt.Sprintf("v4:%s:%s:%s:%t:%d:%d:%d:%d:%t:%d:%d:%d",
+			binding := fmt.Sprintf("v4:%s:%s:%s:%t:%d:%d:%d:%d:%t:%d:%d:%d",
 				t.Name, s.Name, s.RedriveTopic, s.Push != nil, r.policy.MaxAttempts,
 				r.policy.InitialBackoff, r.policy.MaxBackoff, r.policy.Multiplier, r.policy.Jitter,
-				r.maxInFlight, r.minInterval, r.pushTimeout))
+				r.maxInFlight, r.minInterval, r.pushTimeout)
+			// Keep the exact v4 identity when disabled. Enabled stores reject old
+			// writers and changes to the continuation policy, even across restart.
+			if r.maxContinuations != 0 {
+				binding += fmt.Sprintf(":continue-v1:%d", r.maxContinuations)
+			}
+			layout = append(layout, binding)
 			for _, l := range []pb.Lane{normal, redrive} {
 				for p := range s.Partitions {
 					scope := r.lane(l, p)

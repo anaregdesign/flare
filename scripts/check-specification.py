@@ -19,6 +19,7 @@ SECTIONS = {
 }
 # The reference must lead to the file defining each requirement in the range.
 CONTRACTS = {
+    "WH-CONT": (4, "docs/push-continue.md", r"^\*\*{}\*\* "),
     "WH-CAP": (3, "docs/scaling.md", r"^\*\*{}\*\* "),
     "WH-RUN": (3, "docs/scaling.md", r"^\*\*{}\*\* "),
     "WH-MANY": (4, "docs/receiver.md", r"^\*\*{}\*\* "),
@@ -74,7 +75,8 @@ if __name__ == "__main__":
     paths = set(SECTIONS) | {path for _, path, _ in CONTRACTS.values()}
     files = {path: (ROOT / path).read_text() for path in paths}
     check(files)
-    for path, old, new in [("docs/receiver.md", "**WH-MANY-01**", "**WH-MANY-02**"),
+    for path, old, new in [("docs/push-continue.md", "**WH-CONT-01**", "**WH-CONT-02**"),
+                           ("docs/receiver.md", "**WH-MANY-01**", "**WH-MANY-02**"),
                            ("docs/handoff.md", "**WH-HO-02**", "**WH-HO-01**"),
                            ("docs/hosting.md", "**WH-HOST-02**", "**WH-HOST-01**"),
                            ("docs/hosting.md", "**WH-EVT-02**", "**WH-EVT-01**"),
@@ -90,4 +92,4 @@ if __name__ == "__main__":
         except ValueError:
             continue
         raise SystemExit(f"Accepted invalid {path} after replacing {old}")
-    print("Checked README, service contract, 47 requirements and ten negative cases")
+    print("Checked README, service contract, 51 requirements and eleven negative cases")

@@ -138,6 +138,13 @@ export async function receiveAuthenticated(body, persist) {
 }
 ```
 
+The [Continue](../../docs/push-continue.md) helpers and extended Push
+attempt range require the updated checkout. Version 0.4.0 rejects attempt
+33. For an enabled receiver, authenticate the request and call
+`pushProgress(req.headers["whistle-progress"])` for its `bigint` offer.
+After durably advancing beyond the offer, return the status and headers
+from `continuePush(checkpoint)`. Both helpers throw on malformed values.
+
 Return HTTP 2xx only after durable success and allow time for Whistle to
 observe the response before `pushDeadline`. A Push carries no ACK token.
 
