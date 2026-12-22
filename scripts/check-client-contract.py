@@ -155,12 +155,12 @@ RECEIVER_TERMS = {
                    "Subscription", "activation", "hosts", "scopes", "index", "indexes"],
     "WH-MANY-02": ["Event-driven", "backlog", "deadlines", "maintenance", "pin", "queue",
                    "renewal", "rotation", "sample", "sampling", "scan", "scheduled"],
-    "WH-MANY-03": ["MiB", "deliveries", "body", "function", "goroutine", "physical", "streams",
+    "WH-MANY-03": ["conflicts", "partitions", "MiB", "deliveries", "body", "function", "goroutine", "physical", "streams",
                    "timer", "slot", "events", "enforcement", "entries"],
     "WH-MANY-04": ["callback", "reconnect", "refreshing", "fenced", "Reinspect"],
 }
 RECEIVER_PROSE = set("""
-cover resolves these reports visible invalid indefinitely feasibility accepting spare proceed queued bodies 048 100 192 250 256 30 328 576 8192 8193 eight limit reserve validate wait acquire awaiting
+multiple update cover resolves these reports visible invalid indefinitely feasibility accepting spare proceed queued bodies 048 100 192 250 256 30 328 576 8192 8193 eight limit reserve validate wait acquire awaiting
 behind blocking closes confers confirm confirmed trigger contributes could discovers drop eligible extra fit former
 four grow held interrupt list long-lived merge ninth none nonempty nor opens permits persistent
 place produces prompt remain remote removed share suspending truncate unrelated using

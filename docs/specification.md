@@ -363,6 +363,17 @@ Clients poll both lanes to receive redrives. A due scan can make work
 eligible or close expired attempts. Only a live Pull request can start a
 Pull reservation. Use stable, distinct live Consumer IDs.
 
+The per-Subscription in-flight count is shared by all partitions and both
+lanes. Concurrent Pull and settlement calls can race on this guarded state
+even when they address different partitions. After bounded internal retries,
+a confirmed lost revision race can return `ABORTED`. This response carries
+no new delivery or receipt. Retry Pull with the same scope and Consumer
+under the caller's remaining deadline. Use bounded backoff with jitter
+and reduce concurrent reservations if conflicts persist. For a settlement
+retry, reuse the exact receipt, operation and reason. Never repeat the
+application effect just because settlement needs confirmation. Do not treat
+`UNKNOWN` or a timeout as a confirmed conflict.
+
 After a local bind commits, the Server can wake a waiting Pull for that
 Subscription, lane and partition. Notifications are hints. Periodic checks
 cover remote binds and missed signals. For a retry, the Server can use the

@@ -61,6 +61,8 @@ and delay replay without blocking unrelated members. No persistent worker,
 goroutine, physical stream or timer per scope. Scope metadata and Camp
 deadline entries can grow with registration. Hitch owns bounded physical
 streams per Store, credit enforcement and fair delivery of eligible work.
+See [Pull conflicts](specification.md#pull) for retries when multiple
+partitions update shared Subscription state.
 
 **WH-MANY-04** Validate member indexes and complete event ranges before
 binding. Reinspect a fenced member before refreshing its opening epoch.
