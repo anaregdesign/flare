@@ -6,6 +6,7 @@
 !sdks/go/go.mod
 !sdks/go/go.sum
 !sdks/go/*.go
+!sdks/go/internal/**/*.go
 !sdks/go/direct/go.mod
 !sdks/go/direct/go.sum
 !sdks/go/direct/**/*.go
