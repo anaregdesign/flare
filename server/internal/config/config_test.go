@@ -96,13 +96,14 @@ func TestLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	if len(c.MetricsClientURIs) != 0 || c.TLS == nil || c.TLS.ClientAuth != tls.VerifyClientCertIfGiven || c.TLS.ClientCAs == nil || c.Address != "127.0.0.1:8080" || c.Keyspaces()[0] != "whistle.flint" || string(c.Policy) != "[]" {
+	if len(c.MetricsClientURIs) != 0 || c.TLS == nil || c.TLS.ClientAuth != tls.RequireAndVerifyClientCert || c.TLS.ClientCAs == nil || c.HealthAddress != "" || c.Address != "127.0.0.1:8080" || c.Keyspaces()[0] != "whistle.flint" || string(c.Policy) != "[]" {
 		t.Fatal("unexpected defaults or routes")
 	}
 	if got, err := c.ReadCredential(write(t, []byte("secret"))); err != nil || string(got) != "secret" {
 		t.Fatal("credential lookup")
 	}
 	values["WHISTLE_LISTEN_ADDR"] = ":8080"
+	values["WHISTLE_HEALTH_ADDR"] = ":8081"
 	values["WHISTLE_TLS_CERT_FILE"] = values["WHISTLE_HITCH_CERT_FILE"]
 	values["WHISTLE_TLS_KEY_FILE"] = values["WHISTLE_HITCH_KEY_FILE"]
 	values["WHISTLE_HITCH_MODE"] = "direct"
@@ -113,7 +114,7 @@ func TestLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.TLS == nil || c.TLS.MinVersion != tls.VersionTLS13 || len(c.TLS.Certificates) != 1 ||
-		c.Address != ":8080" || c.Keyspaces()[0] != "whistle.jobs" || len(c.MetricsClientURIs) != 1 || c.MetricsClientURIs[0] != "spiffe://whistle.test/metrics" {
+		c.HealthAddress != ":8081" || c.Address != ":8080" || c.Keyspaces()[0] != "whistle.jobs" || len(c.MetricsClientURIs) != 1 || c.MetricsClientURIs[0] != "spiffe://whistle.test/metrics" {
 		t.Fatal("missing TLS, listener, Keyspace or metrics settings")
 	}
 }
@@ -152,6 +153,7 @@ func TestLoadRejectsInvalid(t *testing.T) {
 		"WHISTLE_HITCH_ENDPOINT":    {"https://gateway:8443"},
 
 		"WHISTLE_NAMESPACES":              {"null", "[]", "{}", "[{}] sensitive-path"},
+		"WHISTLE_HEALTH_ADDR":             {"127.0.0.1:0"},
 		"WHISTLE_LISTEN_ADDR":             {"127.0.0.1:abc", "127.0.0.1:0", "127.0.0.1:65536"},
 		"WHISTLE_TLS_CERT_FILE":           {fixture["WHISTLE_HITCH_KEY_FILE"]},
 		"WHISTLE_TLS_KEY_FILE":            {fixture["WHISTLE_HITCH_CERT_FILE"]},

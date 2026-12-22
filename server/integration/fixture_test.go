@@ -163,8 +163,8 @@ func (f *fixture) start() {
 	}
 	// The initial Inspect can fail until the three Stores elect a leader.
 	deadline := time.Now().Add(time.Minute)
-	probe := applicationClient(f.t, "")
-	probe.Timeout = 3 * time.Second
+	probe := &http.Client{Timeout: 3 * time.Second}
+	defer probe.CloseIdleConnections()
 	for time.Now().Before(deadline) {
 		if f.cmd == nil {
 			f.cmd = exec.Command("/whistle")
@@ -183,7 +183,7 @@ func (f *fixture) start() {
 			continue
 		case <-time.After(200 * time.Millisecond):
 		}
-		res, err := probe.Get(address + "/readyz")
+		res, err := probe.Get("http://" + os.Getenv("WHISTLE_HEALTH_ADDR") + "/readyz")
 		if err == nil {
 			res.Body.Close()
 			if res.StatusCode == http.StatusNoContent {

@@ -22,18 +22,17 @@ func (c Config) ClientCAFile() string { return c.product.ClientCAFile }
 func (c Config) Keyspaces() []string { return c.product.Keyspaces() }
 
 // Load reads WHISTLE_* product settings and mounted files. It ignores
-// WHISTLE_LISTEN_ADDR, WHISTLE_TLS_CERT_FILE and WHISTLE_TLS_KEY_FILE.
+// WHISTLE_LISTEN_ADDR, WHISTLE_HEALTH_ADDR, WHISTLE_TLS_CERT_FILE and WHISTLE_TLS_KEY_FILE.
 func Load(lookup func(string) (string, bool)) (Config, error) {
 	p, err := config.LoadProduct(lookup)
 	return Config{product: p}, err
 }
 
-// ServerConfig includes the standalone listener settings. Its TLS policy
-// permits certificate-free probes. The Handler and Metrics still require mTLS.
+// ServerConfig separates the mTLS listener from the optional HTTP health listener.
 type ServerConfig struct {
 	Config
-	Address string
-	TLS     *tls.Config
+	Address, HealthAddress string
+	TLS                    *tls.Config
 }
 
 // LoadServer loads the same product settings as Load plus the standalone
@@ -43,5 +42,5 @@ func LoadServer(lookup func(string) (string, bool)) (ServerConfig, error) {
 	if err != nil {
 		return ServerConfig{}, err
 	}
-	return ServerConfig{Config: Config{product: c.Product}, Address: c.Address, TLS: c.TLS}, nil
+	return ServerConfig{Config: Config{product: c.Product}, Address: c.Address, HealthAddress: c.HealthAddress, TLS: c.TLS}, nil
 }

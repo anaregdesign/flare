@@ -9,30 +9,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/anaregdesign/whistle/server/hosting"
+	"github.com/anaregdesign/whistle/server/internal/health"
 )
-
-func addProbes(mux *http.ServeMux, ready func(context.Context) bool) {
-	// ServeMux's GET patterns also handle HEAD. Ready observes worker exit
-	// and drain even when the storage check was already in progress.
-	mux.HandleFunc("GET /livez", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		w.WriteHeader(http.StatusNoContent)
-	})
-	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-		defer cancel()
-		if ctx.Err() != nil || !ready(ctx) || ctx.Err() != nil {
-			w.WriteHeader(http.StatusServiceUnavailable)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	})
-}
 
 func main() {
 	if err := run(); err != nil {
@@ -58,7 +41,6 @@ func run() error {
 	defer runtime.Close()
 	mux := http.NewServeMux()
 	mux.Handle(runtime.Handler())
-	addProbes(mux, runtime.Ready)
 	if metrics := runtime.Metrics(); metrics != nil {
 		mux.Handle("GET /metrics", metrics)
 	}
@@ -72,8 +54,22 @@ func run() error {
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
 		WriteTimeout: 35 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 16384,
 	}
+	var active atomic.Bool
+	cfg := health.Config{Active: active.Load, Check: runtime.Ready}
+	return health.Run(ctx, c.HealthAddress, cfg, func(ctx context.Context) error {
+		return serve(ctx, listener, srv, runtime, &active)
+	})
+}
+
+func serve(ctx context.Context, listener net.Listener, srv *http.Server, runtime *hosting.Runtime, active *atomic.Bool) error {
+	var err error
 	done := make(chan error, 1)
-	go func() { done <- runtime.RunWorkers(ctx) }()
+	active.Store(true)
+	go func() {
+		workerErr := runtime.RunWorkers(ctx)
+		active.Store(false)
+		done <- workerErr
+	}()
 	failed := make(chan error, 1)
 	go func() {
 		failed <- srv.ServeTLS(listener, "", "")
@@ -88,6 +84,7 @@ func run() error {
 			err = errors.Join(errors.New("Whistle workers stopped unexpectedly"), workerErr)
 		}
 	}
+	active.Store(false)
 	runtime.Drain()
 	drain, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

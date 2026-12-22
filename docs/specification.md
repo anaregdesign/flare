@@ -33,7 +33,7 @@ defines handler and admission measurements. The [hosting glossary](hosting.md#gl
 | CFG-01 to CFG-07 | [Environment](environment.md) | Load and validate the command settings before startup. |
 | AUTH-01 to AUTH-03 | [Authentication](authentication.md) | Bind one verified URI SAN to exact grants. Leave user authorization to the application. |
 | MET-01 to MET-04 | [Prometheus](prometheus.md) | Prefix product metrics and separate RPC observations from admission. |
-| OPS-01 to OPS-02 | [Health probes](prometheus.md#health-probes) | Check liveness and readiness independently after access checks. |
+| OPS-01 to OPS-02 | [Health probes](prometheus.md#health-probes) | Check liveness and readiness on the private HTTP listener. |
 | DOC-01 to DOC-03 | [Verification](verification.md) | Keep the contract, checks and README navigable in the same order across products. |
 
 ## Accepted and rejected examples
@@ -626,9 +626,9 @@ admission metrics. Count only decoded Connect calls as executing handlers.
 Direct and Remote share the actual admission semaphores. Report a full
 pool as `overloaded` under one of `calls`, `pull`, `settlements` and
 `operations`. Preserve the separate broker and storage families.
-The Server exposes [GET and HEAD probes](configuration.md#operations).
-Liveness is independent of storage. A failed or canceled readiness ping
-or a draining Server returns 503. Probe responses are empty and uncached.
+Set `WHISTLE_HEALTH_ADDR` to serve [GET and HEAD probes](configuration.md#operations) on a separate private HTTP listener.
+Liveness is independent of storage. Readiness returns 503 if the
+ping fails or is canceled, the worker run stops or the Server drains. Probe responses are empty and uncached.
 
 Record RPC results separately from confirmed lifecycle changes. A saved
 settlement or operator response cannot add a second transition. Metrics

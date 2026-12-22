@@ -51,7 +51,7 @@ func TestHostingScope(t *testing.T) {
 			}
 		} else {
 			p, err = LoadProduct(func(k string) (string, bool) {
-				if k == "WHISTLE_TLS_CERT_FILE" || k == "WHISTLE_TLS_KEY_FILE" || k == "WHISTLE_LISTEN_ADDR" || !strings.HasPrefix(k, "WHISTLE_") {
+				if k == "WHISTLE_TLS_CERT_FILE" || k == "WHISTLE_TLS_KEY_FILE" || k == "WHISTLE_LISTEN_ADDR" || k == "WHISTLE_HEALTH_ADDR" || !strings.HasPrefix(k, "WHISTLE_") {
 					t.Fatalf("queried out-of-scope %s", k)
 				}
 				return env.lookup(k)

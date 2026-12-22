@@ -18,6 +18,11 @@ var (
 		format: "host:port", example: "127.0.0.1:8080", scope: "whistle", rule: optional,
 		parse: parseListenAddr, fallback: ptr("127.0.0.1:8080"),
 	})
+	healthAddr = declare(variable[string]{
+		name: "WHISTLE_HEALTH_ADDR", meaning: "Private HTTP probe listener, disabled when unset",
+		format: "host:port", example: "127.0.0.1:8081", scope: "whistle", rule: optional,
+		parse: parseListenAddr,
+	})
 	tlsCert = declare(variable[string]{
 		name: "WHISTLE_TLS_CERT_FILE", meaning: "Server certificate chain for the public API hostname",
 		format: "PEM file path", example: "/run/whistle/tls.pem", scope: "whistle",

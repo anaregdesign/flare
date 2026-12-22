@@ -81,12 +81,30 @@ and [Whistle](https://github.com/anaregdesign/whistle/blob/main/docs/metrics.md)
 
 ## Health probes
 
-**OPS-01** After transport and access checks the foreground Server returns an
-empty body and `Cache-Control: no-store` for both GET and HEAD. A listener
-that can respond returns 204 at `/livez` without consulting storage, including
-during drain. At `/readyz` it returns 204 when ready to serve and 503 during
-drain or when product readiness checks fail. A storage outage should remove
-a target from traffic without inducing a restart loop.
+**OPS-01** [Issue #60](https://github.com/anaregdesign/whistle/issues/60) defines the private HTTP probes.
+
+| ID | Term | Definition | Used by |
+| --- | --- | --- | --- |
+| HP01 | Probe | One HTTP request to the private listener for process status. | HP-01 |
+| HP02 | Liveness | Ability of this process to answer the probe without a storage call. | HP-02 |
+| HP03 | Readiness | Ability to accept work according to the current role and its latest dependency check. | HP-02 |
+| HP04 | Dependency check | One bounded storage observation shared by concurrent readiness requests. | HP-03 |
+
+**HP-01** Set `WHISTLE_HEALTH_ADDR` to enable the dedicated listener.
+Allow only internal monitoring traffic. GET and HEAD need no credentials.
+Return 405 for other methods on the two paths and 404 for other paths,
+including `/metrics`, RPCs and encoded variants. Every response has an empty
+body and `Cache-Control: no-store`. RPCs and metrics remain on mTLS.
+
+**HP-02** Liveness at `/livez` returns 204 while the process can respond,
+including during drain. Readiness at `/readyz` returns 204 when accepting
+work and 503 on an inactive role, a failed check, timeout or drain. No
+listener accepts connections before startup validation. Drain invalidates
+any previous success immediately.
+
+**HP-03** Share one dependency check per process with a two-second deadline.
+Reuse its result for less than one second after completion. An individual
+request may disconnect without canceling another caller's check.
 
 ## Verification
 
@@ -105,6 +123,14 @@ The [Lean model](../formal/ServiceOperations.lean) and
 the six families. `live` and `ready` give status codes for each pair of
 drain and health inputs. CI compares the generated inventory to the checked-in
 rows. `TestMetricContract` parses an actual scrape and checks names, types,
-labels and buckets. `TestProbeContract` checks both HTTP methods. These tests
-cover the Go implementation. The model assumes correct health inputs and
+labels and buckets.
+
+**HP-04** The `isolated` and `draining` theorems
+cover the metrics path and responses during drain. In the abstract
+scheduler, `noOverlap` excludes a second start while a check runs. `expired`
+and `late` enforce the one-second reuse and two-second deadline boundaries.
+CI regenerates 60 Lean
+cases for paths, methods, drain and dependency health. The [Go tests](../server/internal/health/health_test.go)
+compare these cases in `TestProbeContract` and exercise coalescing, timeout,
+recovery, drain and a real HTTP listener separately. The model assumes correct health inputs and
 does not prove authentication, timing accuracy, network behavior or availability.

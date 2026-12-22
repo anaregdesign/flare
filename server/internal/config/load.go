@@ -19,8 +19,8 @@ type Product struct {
 }
 
 type Config struct {
-	Address string
-	TLS     *tls.Config
+	Address, HealthAddress string
+	TLS                    *tls.Config
 	Product
 }
 
@@ -32,6 +32,7 @@ func Load(lookup Lookup) (*Config, error) {
 	}
 	env := &environment{lookup: lookup}
 	address, serverCert, serverKey := read(env, listenAddr), read(env, tlsCert), read(env, tlsKey)
+	health := read(env, healthAddr)
 	product, err := loadProduct(env)
 	if err != nil {
 		return nil, err
@@ -41,9 +42,9 @@ func Load(lookup Lookup) (*Config, error) {
 		return nil, fmt.Errorf("cannot load %s and %s", tlsCert.name, tlsKey.name)
 	}
 	// The listener may widen its trust store without changing product roots.
-	return &Config{Address: address, Product: product, TLS: &tls.Config{
+	return &Config{Address: address, HealthAddress: health, Product: product, TLS: &tls.Config{
 		MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{pair},
-		ClientAuth: tls.VerifyClientCertIfGiven, ClientCAs: product.ClientCAs.Clone(),
+		ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: product.ClientCAs.Clone(),
 	}}, nil
 }
 
