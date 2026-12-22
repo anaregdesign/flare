@@ -26,7 +26,11 @@ type transaction struct {
 }
 
 func (b *Broker) transaction(ctx context.Context) *transaction {
-	return &transaction{ctx: ctx, store: b.store, change: storage.Change{Expected: map[string][]byte{}, Writes: map[string][]byte{}}}
+	tx := &transaction{ctx: ctx, store: b.store, change: storage.Change{Expected: map[string][]byte{}, Writes: map[string][]byte{}}}
+	if len(b.manifestRevision) > 0 {
+		tx.change.Expected["manifest"] = b.manifestRevision
+	}
+	return tx
 }
 func (tx *transaction) get(key string) ([]byte, error) {
 	r, err := tx.store.Get(tx.ctx, key)

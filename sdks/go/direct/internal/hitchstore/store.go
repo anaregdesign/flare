@@ -5,7 +5,6 @@ package hitchstore
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"errors"
 	"strings"
 	"sync"
@@ -32,17 +31,18 @@ type keyspace interface {
 }
 
 type Store struct {
-	space        keyspace
-	policyDigest [sha256.Size]byte
-	mu           sync.Mutex
-	incarnation  []byte
+	space       keyspace
+	bindings    map[string]*sdk.TopicMetadata
+	generation  map[storage.Scope]uint64
+	mu          sync.Mutex
+	incarnation []byte
 }
 
 var _ storage.Store = (*Store)(nil)
 
 // New borrows the Keyspace. Inspect the provisioned Groups before serving.
-func New(space *sdk.Keyspace, policyDigest [sha256.Size]byte) *Store {
-	return &Store{space: space, policyDigest: policyDigest}
+func New(space *sdk.Keyspace, bindings map[string]*sdk.TopicMetadata) *Store {
+	return &Store{space: space, bindings: bindings, generation: map[storage.Scope]uint64{}}
 }
 
 func storageError(err error) error {

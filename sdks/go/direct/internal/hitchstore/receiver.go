@@ -23,7 +23,7 @@ func receiverLimits() sdk.SubscriptionLimits {
 
 func subscriptionMember(m storage.Member) sdk.SubscriptionMember {
 	return sdk.SubscriptionMember{Keyspace: m.Keyspace, MaxEvents: 1, MaxBytes: MinimumRetentionBytes,
-		Subscription: sdk.Subscription{TopicID: m.Scope.Topic, Partition: m.Scope.Partition, Group: m.Scope.Group, Consumer: m.Owner,
+		Subscription: sdk.Subscription{TopicID: m.Scope.Topic, Partition: m.Scope.Partition, Group: m.Scope.Group, Consumer: m.Owner, Generation: m.Generation, RoutingRevision: m.RoutingRevision,
 			ClusterIncarnation: m.Incarnation, MaxInFlight: 1, WaitForAssignment: true, ExpectedAssignmentEpoch: &m.Epoch}}
 }
 

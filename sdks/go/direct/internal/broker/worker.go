@@ -71,6 +71,10 @@ func (b *Broker) Register(pool *workerpool.Pool, register func(workerpool.Task) 
 	b.assignments = nil
 	for _, scope := range b.scopes {
 		a := &assignment{b: b, scope: scope, tick: acquisitions[scope.Topic], owner: "whistle-" + rand.Text()}
+		if b.control != nil {
+			a.owner = b.control.Consumer
+			a.disabled.Store(true)
+		}
 		b.assignments = append(b.assignments, a)
 		if err := add(b.scopeID("head", scope), "head", worker, a.progress); err != nil {
 			return err
@@ -86,16 +90,18 @@ type transportHead struct {
 	settled  bool
 }
 type assignment struct {
-	mu        sync.Mutex
-	resume    func()
-	binding   chan struct{}     // present only while the worker binds a credited frame
-	pending   *storage.Delivery // owns one frame credit until bind or teardown
-	b         *Broker
-	scope     storage.Scope
-	owner     string
-	attempted bool // receive task writes, cleanup reads only after join
-	tick      *acquisition
-	head      atomic.Pointer[transportHead]
+	mu         sync.Mutex
+	resume     func()
+	binding    chan struct{}     // present only while the worker binds a credited frame
+	pending    *storage.Delivery // owns one frame credit until bind or teardown
+	b          *Broker
+	scope      storage.Scope
+	owner      string
+	generation uint64
+	disabled   atomic.Bool
+	attempted  bool // receive task writes, cleanup reads only after join
+	tick       *acquisition
+	head       atomic.Pointer[transportHead]
 }
 
 func after(d time.Duration) workerpool.Result { return workerpool.Result{Next: time.Now().Add(d)} }
@@ -137,6 +143,10 @@ func (a *assignment) bindPending(ctx context.Context) workerpool.Result {
 }
 
 func (a *assignment) progress(ctx context.Context) workerpool.Result {
+	if a.disabled.Load() {
+		a.unpark()
+		return workerpool.Result{}
+	}
 	h := a.head.Load()
 	if h == nil {
 		return a.bindPending(ctx)

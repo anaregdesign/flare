@@ -38,7 +38,7 @@ deployed Server.
 ## Hitch bootstrap
 
 Whistle uses the Hitch SDK in Direct mode. Follow the
-[Hitch Store v0.22.0 beta setup](https://github.com/anaregdesign/hitch/blob/v0.22.0/README.md)
+[Hitch Store v0.23.0 beta setup](https://github.com/anaregdesign/hitch/blob/v0.23.0/README.md)
 to provision a fresh cluster.
 Give the coordinator an exact grant on every dedicated Keyspace.
 For a fresh [Namespace](namespace.md), start with an empty `whistle.<namespace>`
@@ -64,12 +64,11 @@ see. To route disjoint workloads, give them separate source Topics.
 
 Save the following as `messaging.json` for a new cluster. Set
 `HITCH_STORE_MESSAGING` to its JSON contents on **every Store before
-bootstrap** and mount the same file for Whistle. On a shared cluster,
-`WHISTLE_HITCH_POLICY_FILE` must include the complete bootstrap array for
-**all Keyspaces**, including unrelated workloads. Preserve the order of
-Topics, publishers and each Group's principal list. Whitespace, JSON
-object key order and the order of `protected_groups` do not affect the
-policy digest.
+bootstrap**. Mount the expected source and redrive definitions in
+`WHISTLE_HITCH_POLICY_FILE`. Only the configured Keyspaces are required.
+Whistle uses each live Topic's own revision and digest. An unrelated
+Keyspace can change independently. On a running cluster use the Hitch
+operator and [quiescent cutover](scaling.md) for routing changes.
 
 ```json
 [
@@ -100,20 +99,17 @@ policy digest.
   partition count and exactly its own Group. Automatic retries stay on the
   current lane. Only an operator redrive enqueues a new cycle.
 - Set `retain_until_ack` to true, omit `cdc`, `protected_groups` and
-  `retention_millis`, and allocate 328,192–1,572,864 bytes per partition.
+  `retention_millis`, and allocate at least 328,192 bytes per partition.
   The minimum covers a full 320 KiB transport envelope plus 512 bytes of
   framing and headroom. The example's 1 MiB is illustrative. A slow Group
   can fill the partition and eventually backpressure publishing.
-- Hitch permits up to 64 Topics across the cluster, 128 bootstrap Groups
-  per Topic and 256 partitions per Topic. Whistle permits 256 total
-  (Subscription, lane, partition) combinations across both lanes in each Namespace.
-  This example uses three Topics and four combinations.
-- Whistle computes the [bootstrap policy digest](../sdks/go/direct/policy.go)
-  and [checks each managed Group and partition](../sdks/go/direct/internal/hitchstore/messaging.go).
-  Startup fails if Hitch reports a different `Inspect.PolicyDigest`.
-  Whistle also checks the live Group grants and protection settings. Leave the
-  bootstrap Groups unfiltered and unmanaged. Do not seek their cursors or
-  run independent native consumers.
+- Charge the complete selection against [registration budgets](scaling.md).
+  This example uses three Topics and four delivery scopes.
+- Whistle checks live publisher grants, every protected Group and the
+  routing revision. Leave these Groups unfiltered. For managed assignments
+  set a unique `WHISTLE_CONSUMER_ID` on each worker run and provide the same
+  identities in the operator's Rebalance roster for both lanes. Do not
+  seek cursors or run independent native consumers.
 
 ## Environment
 
@@ -144,8 +140,13 @@ policy, grants and credential references before starting work.
 | `WHISTLE_HITCH_CA_FILE` | Store CA bundle, up to 1 MiB | whistle, hosting | required | PEM file path | — | `/run/whistle/hitch-ca.pem` | false |
 | `WHISTLE_HITCH_CERT_FILE` | Hitch client certificate chain with one `hitch://coordinator/<id>` URI SAN | whistle, hosting | required | PEM file path | — | `/run/whistle/coordinator.pem` | false |
 | `WHISTLE_HITCH_KEY_FILE` | Hitch client private key matching the coordinator certificate | whistle, hosting | required | PEM file path | — | `/run/whistle/coordinator-key.pem` | true |
-| `WHISTLE_HITCH_POLICY_FILE` | Complete HITCH_STORE_MESSAGING bootstrap array across all Keyspaces, up to 1 MiB | whistle, hosting | required | JSON file path | — | `/run/whistle/messaging.json` | false |
-| `WHISTLE_NAMESPACES` | Explicit Namespace names and their Topics, Subscriptions, URI grants and Push destinations | whistle, hosting | required | nonempty JSON array | — | — | true |
+| `WHISTLE_HITCH_POLICY_FILE` | Expected source and private redrive Topic bindings within the metadata budget | whistle, hosting | required | JSON file path | — | `/run/whistle/messaging.json` | false |
+| `WHISTLE_NAMESPACES` | Explicit Namespace names and their Topics, Subscriptions, URI grants and Push destinations | whistle, hosting | optional | nonempty JSON array | — | — | true |
+| `WHISTLE_NAMESPACES_FILE` | Mounted Namespace declarations, supply exactly one of this path and WHISTLE_NAMESPACES | whistle, hosting | optional | JSON file path | — | `/run/whistle/namespaces.json` | false |
+| `WHISTLE_CONSUMER_ID` | Unique active Consumer, match the external roster or omit for a fresh unmanaged identity | whistle, hosting | optional | Hitch name | — | `worker-1` | false |
+| `WHISTLE_NAMESPACE_BUDGET` | Registered Namespace limit | whistle, hosting | optional | positive decimal integer | `1024` | `1024` | false |
+| `WHISTLE_SCOPE_BUDGET` | Combined source and redrive membership limit | whistle, hosting | optional | positive decimal integer | `65536` | `65536` | false |
+| `WHISTLE_METADATA_BYTES` | Configuration and registration metadata budget in bytes | whistle, hosting | optional | positive decimal integer | `268435456` | `268435456` | false |
 
 <!-- schema:end -->
 
@@ -162,9 +163,9 @@ Both Pull and Push deliveries identify the Namespace.
 
 Save the following as `namespaces.json`. Replace the example Push endpoint with
 your receiver. Specify a nonempty array of distinct names matching
-`^[a-z][a-z0-9-]*$`, at most 56 ASCII bytes per name. The cluster budget of
-64 Topics permits at most 32 Namespaces because each needs at least one
-source Topic and one private redrive Topic. Each `topics` array contains
+`^[a-z][a-z0-9-]*$`, at most 56 ASCII bytes per name. Set exactly one of
+`WHISTLE_NAMESPACES` (inline) or `WHISTLE_NAMESPACES_FILE` (mounted).
+Each `topics` array contains
 only source Topics. The redrive
 Topic names refer to the private routes in `messaging.json`.
 

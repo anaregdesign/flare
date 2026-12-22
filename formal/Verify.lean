@@ -29,11 +29,11 @@ run_cmd do
   let mods := #[`Scale, `Receiver, `Handoff, `Namespace, `Hosting, `Authentication, `ServiceOperations, `Configuration, `Publication, `Dispatch, `Recovery, `Transport, `Whistle, `Schedule, `DeliveryPolicy, `Flow, `Settlement, `History, `Sdk, `ClientParity]
   let allowed := #[`propext, `Classical.choice, `Quot.sound]
   -- Require public contract lemmas as well as checking their dependencies.
-  for required in #[`Whistle.Scale.partition_range, `Whistle.Scale.high_partition,
+  for required in #[ `Whistle.Scale.partition_range, `Whistle.Scale.high_partition, `Whistle.Scale.slot_roundtrip, `Whistle.Scale.slot_unique, `Whistle.Scale.quota, `Whistle.Scale.exact, `Whistle.Scale.oversized, `Whistle.Scale.large, `Whistle.Scale.preserved, `Whistle.Scale.pending, `Whistle.Scale.selected, `Whistle.Scale.assigned_exact, `Whistle.Scale.standby, `Whistle.Scale.unchanged, `Whistle.Scale.stale, `Whistle.Scale.bounded_cleanup, `Whistle.Scale.independent,
       `Whistle.Receiver.independent, `Whistle.Receiver.exact, `Whistle.Receiver.capacity,
       `Whistle.Receiver.bind_iff, `Whistle.Receiver.blocked, `Whistle.Receiver.returned,
       `Whistle.Receiver.parked_until_resume, `Whistle.Receiver.parked_free,
-      `Whistle.Receiver.route_limit, `Whistle.Receiver.spare, `Whistle.Receiver.bytes,
+      `Whistle.Receiver.spare, `Whistle.Receiver.bytes,
       `Whistle.Handoff.preserved, `Whistle.Handoff.drained, `Whistle.Handoff.exact,
       `Whistle.Handoff.unchanged, `Whistle.Handoff.stale, `Whistle.Handoff.fencedOpen, `Whistle.Handoff.takeover,
       `Whistle.Handoff.retry_exact, `Whistle.Handoff.retry_committed,

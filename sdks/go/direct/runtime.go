@@ -4,6 +4,7 @@ package direct
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -59,17 +60,34 @@ func Open(ctx context.Context, c Config) (*Runtime, error) {
 	}
 	m := metrics.New(c.MetricsClientURIs)
 	brokers := make(map[string]*broker.Broker, len(cfg))
+	stores := map[string]*hitchstore.Store{}
+	consumer := c.ConsumerID
+	if consumer == "" {
+		consumer = "whistle-" + rand.Text()
+	}
+	control := hitchstore.Controls(client, consumer, stores)
 	for _, ns := range cfg {
 		space, err := client.Keyspace(ns.keyspace)
 		if err != nil {
 			client.Close()
 			return nil, err
 		}
-		var store storage.Store = hitchstore.New(space, ns.digest)
+		defs, err := ns.bindings(ctx, space)
+		if err != nil {
+			client.Close()
+			return nil, err
+		}
+		bindings := map[string]broker.Binding{}
+		for id, d := range defs {
+			bindings[id] = broker.Binding{Partitions: d.Partitions, Revision: d.Revision}
+		}
+		native := hitchstore.New(space, defs)
+		stores[ns.keyspace] = native
+		var store storage.Store = native
 		if m != nil {
 			store = m.Store(store, ns.namespace)
 		}
-		b, err := broker.New(ctx, store, ns.namespace, ns.topics)
+		b, err := broker.Configured(ctx, store, ns.namespace, ns.topics, bindings, control)
 		if err != nil {
 			client.Close()
 			return nil, err
@@ -205,6 +223,10 @@ func (r *Runtime) RunWorkers(ctx context.Context) error {
 	return err
 }
 
+// Reclaim unused join time for conditional release without extending
+// the nine-second dedicated cleanup budget.
+func cleanupDeadline(start time.Time) time.Time { return start.Add(9 * time.Second) }
+
 // runDedicated separates shutdown from cancellation of admitted steps.
 // Closing Direct itself can still interrupt a blocked step with Drain.
 func (r *Runtime) runDedicated(ctx context.Context, pool *workerpool.Pool) error {
@@ -218,8 +240,9 @@ func (r *Runtime) runDedicated(ctx context.Context, pool *workerpool.Pool) error
 		return err
 	case <-ctx.Done():
 	}
+	started := time.Now()
 	pool.Quiesce()
-	drain, cancel := context.WithTimeout(context.WithoutCancel(ctx), 7*time.Second)
+	drain, cancel := context.WithDeadline(context.WithoutCancel(ctx), started.Add(7*time.Second))
 	defer cancel()
 	select {
 	case err := <-done:
@@ -234,7 +257,7 @@ func (r *Runtime) runDedicated(ctx context.Context, pool *workerpool.Pool) error
 		slog.Warn("Whistle worker drain timed out, leaving Assignments to expire")
 		return <-done
 	}
-	handoff, stop := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	handoff, stop := context.WithDeadline(context.WithoutCancel(ctx), cleanupDeadline(started))
 	defer stop()
 	if err := broker.ReleaseAssignments(handoff, r.brokers); err != nil {
 		slog.Warn("Whistle Assignment release unconfirmed, relying on expiry")

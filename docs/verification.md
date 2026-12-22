@@ -9,6 +9,8 @@ with the evidence at the same revision.
 
 | Requirements | Lean or structural check | Executable evidence |
 | --- | --- | --- |
+| WH-CAP-01 to WH-CAP-03 | [Scale](../formal/Scale.lean) models registration, cutover and ownership. | [Go vectors](../scripts/check-hosting.sh) |
+| WH-RUN-01 to WH-RUN-03 | [Scale](../formal/Scale.lean) models registration, cutover and ownership. | [Go vectors](../scripts/check-hosting.sh) |
 | WH-MANY-01 to WH-MANY-04 | [Receiver](../formal/Receiver.lean) models capacity, frame decisions and parked progress. | [Go vectors](../scripts/check-hosting.sh), [Hitch integration](../server/integration/hitch_test.go) |
 | WH-HO-01 to WH-HO-04 | [Handoff](../formal/Handoff.lean) models quiescence, stale release, recovery and acquisition Tick decisions. | [Go vectors](../scripts/check-hosting.sh) and [live integration](../server/integration/hitch_test.go) |
 | WH-NS-01 to WH-NS-05 | [Namespace](../formal/Namespace.lean) models exact names, injectivity, routing, origin checks and guarded initialization. | [Go vectors](../scripts/check-hosting.sh), [Node.js vectors](../sdks/node/test/lean.mjs), [Hitch isolation](../server/integration/namespace_test.go) |
@@ -52,14 +54,36 @@ WHISTLE_TEST_DIRECT=1 scripts/check-hitch.sh
 
 ## Product evidence
 
-### Delivery partition numbers
+### Registration, cutover and allocation
 
-The [WH-CAP-01 client contract](scaling.md) and
-[`Scale.partition_range`](../formal/Scale.lean) characterize the zero-based
-indices of all positive uint32 counts. CI regenerates six boundary cases
-and compares them with `TestScalePartition` and the Node.js and Bun Push
-decoders. The model assumes decoded uint32 inputs and does not establish
-the configured Server limit or any particular Scope ownership.
+The [configuration and allocation contract](scaling.md) uses
+[Scale](../formal/Scale.lean). [CI](../scripts/check-hosting.sh) regenerates
+200 scale decisions, five shutdown budgets and six partition boundaries, checks them against Go
+and runs the following race tests. The TypeScript SDK consumes the same
+partition boundaries on Node.js and Bun.
+
+| Requirement | Proven rule | Tested behavior |
+| --- | --- | --- |
+| WH-CAP-01 | `quota`, `large`, `partition_range` | `TestScaleConfiguration` compares standalone and hosted file loading. `TestScaleRegistration` checks 33 Namespaces and 129, 257 and 4,096 partition pairs. `TestScaleHitch` checks each of 834 positions in both configurations with 8 MiB retention. `TestScalePartition` checks both origin and delivery. |
+| WH-CAP-02 | `exact`, `oversized` | `TestScaleRegistration` exercises exact and insufficient budgets. `TestManagedHitch` edits an unrelated Topic with active replicas. |
+| WH-CAP-03 | `preserved`, `pending` | `TestScaleCutover` rejects pending schedules, retained bodies, unmatched offsets, stale writes and mixed revisions. `TestManagedHitch` verifies expansion, saved publication and receipt replay. |
+| WH-RUN-01 | `selected`, `slot_roundtrip`, `slot_unique` | `TestScaleWireOrder` checks one-to-one membership through 8,194 positions. `TestManagedHitch` exercises a managed roster with live Pull and retrying Push. |
+| WH-RUN-02 | `standby`, `unchanged`, `stale`, `bounded_cleanup` | `TestScaleDeadline` checks the original nine-second budget at five join times. `TestScaleAllocation` covers empty allocation, replacement and batched handoff. Handoff and receiver tests check uncertain outcomes and replays. |
+| WH-RUN-03 | `independent` and the Flow invariants | `TestScaleFlowContention` races 16 reservations for four shared permits. Receiver tests distinguish invalid configuration from retryable pressure. |
+
+The [live operator fixture](../server/integration/scale_test.go) runs from
+`WHISTLE_TEST_DIRECT=1 scripts/check-hitch.sh` in a separate test invocation.
+The optional [scale fixture](../sdks/go/direct/scale_live_test.go) requires
+nine pre-positioned Store leaders and coordinator credentials. Record
+HTTP starts, sampled heap, goroutines and time to first acknowledged Pull
+separately from time to all observed epochs. Shutdown timeouts remain
+visible until expiry is checked. See [#54](https://github.com/anaregdesign/whistle/issues/54)
+for release-specific evidence.
+
+**Assumed** properties include authorized snapshots, exclusive cutover, durable
+Hitch transaction guards and eventual resource availability. **Unverified**
+properties include service-level latency, real memory consumption at arbitrary
+scale, all possible crash interleavings and correctness of operator discovery.
 
 ### Event-driven delivery
 
@@ -70,7 +94,7 @@ and active work. CI compares the 23 vectors with the production Go decisions.
 
 | ID | Proven in Lean | Tested in Go | Assumed | Unverified by the model |
 | --- | --- | --- | --- | --- |
-| WH-MANY-01 | `exact`, `capacity` and `route_limit` characterize membership and the route budget. | `TestReceiverVectors` checks the limits. `TestReceiverInvalidPlan` injects errors on open and receive. `TestNamespaceReceiver` runs 40 scopes across ten Namespaces on one receiver and one worker. | Complete scope registration | Memory cost of the largest configuration |
+| WH-MANY-01 | `exact`, `capacity` and `Scale.independent` characterize membership and the route budget. | `TestReceiverVectors` checks the limits. `TestReceiverInvalidPlan` injects errors on open and receive. `TestNamespaceReceiver` runs 40 scopes across ten Namespaces on one receiver and one worker. | Complete scope registration | Memory cost of the largest configuration |
 | WH-MANY-02 | `bind_iff` requires a data frame for an idle member. | `TestNamespaceReceiver` checks 30 idle seconds without another set open or Inspect, then injects data. `TestHitch` and `TestDirectHitch` exercise live delivery. | Hitch publishes committed data and wakes eligible members. | Network latency and Store fairness |
 | WH-MANY-03 | `returned`, `parked_until_resume`, `parked_free`, `spare` and `bytes` bound the modeled credits. `independent` preserves unrelated member states. | `TestNamespaceReceiver` holds ten Pull heads, verifies payload removal and resumes each after physical ACK. `TestReceiverBlockedBind` stalls storage for one member and checks another can finish with a spare worker or wait and drop its queued body on shutdown. | The SDK enforces aggregate credit and drops payloads after park. | Process memory, wire encoding and runtime scheduling |
 | WH-MANY-04 | `blocked` yields park, release or refresh for an occupied member. | `TestReceiverReplay` injects a bind failure and disconnect. `TestSubscriptionMember` checks the opening identity. `TestReceiveDoesNotExposeMalformedFrames` rejects invalid events. | The SDK joins readers on Close and resumes at durable Group progress. | Storage durability and crash timing |
@@ -187,8 +211,8 @@ Push, Pull, Ack, restart and scrapes. With `WHISTLE_TEST_DIRECT=1` the
 a temporary external Go module using the checkout and `GOWORK=off`.
 The [release job](../.github/workflows/release.yml) runs the separate
 published-module check without replacements. After publishing, run
-`WHISTLE_SERVER_VERSION=v0.13.0 scripts/check-hosting-consumer.sh` and
-`WHISTLE_SERVER_VERSION=v0.13.0 WHISTLE_TEST_DIRECT=1 scripts/check-hitch.sh`.
+`WHISTLE_SERVER_VERSION=v0.14.0 scripts/check-hosting-consumer.sh` and
+`WHISTLE_SERVER_VERSION=v0.14.0 WHISTLE_TEST_DIRECT=1 scripts/check-hitch.sh`.
 Pre-release runs cannot establish that the tag or image is available.
 
 ## Server environment

@@ -14,6 +14,7 @@ export GOOS=linux CGO_ENABLED=0
 GOARCH=$(docker version --format '{{.Server.Arch}}')
 export GOARCH
 WHISTLE_FIXTURE_INCARNATION=$(openssl rand -hex 16)
+export WHISTLE_FIXTURE_MORE_GRANTS=
 WHISTLE_FIXTURE_POLICY=$(cat deploy/compose/messaging.json)
 work=$(mktemp -d "${TMPDIR:-/tmp}/whistle-test.XXXXXXXX")
 WHISTLE_FIXTURE_DIR=$(cd "$work" && pwd -P)
@@ -47,6 +48,20 @@ if [[ ${WHISTLE_TEST_DIRECT:-} == 1 ]]; then
         exit 1
     fi
     test_name=TestDirectHitch
+    WHISTLE_FIXTURE_MORE_GRANTS=",coordinator/whistle-fixture=whistle.roster,operator/ops=whistle.flint,operator/ops=whistle.roster"
+    # Place equal source and private lanes in 33 independent Keyspaces.
+    # These declarations are deliberately unrelated to the ordinary fixture.
+    WHISTLE_FIXTURE_POLICY=${WHISTLE_FIXTURE_POLICY%]}
+    for id in {0..32}; do
+        n=1
+        if [[ $id == 31 ]]; then n=129; elif [[ $id == 32 ]]; then n=257; fi
+        WHISTLE_FIXTURE_MORE_GRANTS+=",coordinator/whistle-fixture=whistle.space-$id"
+        for topic in jobs retry-pull; do
+            printf -v definition ',{"keyspace":"whistle.space-%d","id":"%s","partitions":%d,"publishers":["whistle-fixture"],"groups":{"pull":["whistle-fixture"]},"retention_bytes":8388608,"retain_until_ack":true}' "$id" "$topic" "$n"
+            WHISTLE_FIXTURE_POLICY+="$definition"
+        done
+    done
+    WHISTLE_FIXTURE_POLICY+=']'
 fi
 if [[ -n ${WHISTLE_BENCH_N:-} ]]; then
     test_name=TestHitchBenchmark
@@ -123,6 +138,7 @@ store-1 serverAuth,clientAuth DNS:store-1,URI:hitch://store/1
 store-2 serverAuth,clientAuth DNS:store-2,URI:hitch://store/2
 store-3 serverAuth,clientAuth DNS:store-3,URI:hitch://store/3
 coordinator clientAuth URI:hitch://coordinator/whistle-fixture
+assignment-admin clientAuth URI:hitch://operator/ops
 EOF
 
 # The fixture runs the Server and all application clients in a single private
@@ -156,3 +172,15 @@ started=true
 "${compose[@]}" "${runner[@]}" integration -test.v -test.timeout="$timeout" -test.run="^${test_name}$" | tee "$work/result"
 # A missing or accidentally skipped live test must fail CI.
 grep -q "^--- PASS: $test_name " "$work/result"
+if [[ $test_name == TestDirectHitch ]]; then
+    "${compose[@]}" "${runner[@]}" -e WHISTLE_TEST_SCALE=1 \
+        integration -test.v -test.timeout=120s -test.run='^TestScaleHitch$' | tee "$work/scale"
+    grep -q "^--- PASS: TestScaleHitch " "$work/scale"
+
+    # A separate test process acts as the external deployment controller.
+    # The application and normal consumer fixtures never mount this credential.
+    "${compose[@]}" "${runner[@]}" -e WHISTLE_TEST_ROSTER=1 \
+        --volume "$WHISTLE_FIXTURE_DIR/assignment-admin:/admin:ro" \
+        integration -test.v -test.timeout=120s -test.run='^TestManagedHitch$' | tee "$work/roster"
+    grep -q "^--- PASS: TestManagedHitch " "$work/roster"
+fi

@@ -105,7 +105,7 @@ func TestHandoffVectors(t *testing.T) {
 			}
 			s := &handoffStore{progress: storage.Progress{Owner: owner, Epoch: epoch}}
 			a := assignment{b: &Broker{store: s}, owner: "mine", scope: storage.Scope{Topic: "jobs", Group: "mail", Partition: 1}}
-			err := a.release(ctx)
+			err := releaseAll(ctx, []*assignment{&a})
 			if !errors.Is(err, ctx.Err()) || fmt.Sprint(s.calls == 1) != fields[4] ||
 				s.calls > 0 && (s.scope != a.scope || s.owner != a.owner || s.epoch != epoch) {
 				t.Errorf("%s: %+v err=%v", line, s, err)
@@ -120,16 +120,16 @@ func TestHandoffVectors(t *testing.T) {
 func TestHandoffUnconfirmed(t *testing.T) {
 	s := &handoffStore{progress: storage.Progress{Owner: "mine", Epoch: 7, Next: 3, End: 4}, releaseErr: storage.ErrUnknown}
 	a := assignment{b: &Broker{store: s}, owner: "mine"}
-	if err := a.release(t.Context()); !errors.Is(err, storage.ErrUnknown) || s.calls != 1 {
+	if err := releaseAll(t.Context(), []*assignment{&a}); !errors.Is(err, storage.ErrUnknown) || s.calls != 1 {
 		t.Fatalf("ambiguous release: %v %+v", err, s)
 	}
 	s.calls = 0
 	s.after = &storage.Progress{Owner: "peer", Epoch: 9, Next: 3, End: 4}
-	if err := a.release(t.Context()); err != nil || s.calls != 1 || s.epoch != 7 {
+	if err := releaseAll(t.Context(), []*assignment{&a}); err != nil || s.calls != 1 || s.epoch != 7 {
 		t.Fatalf("replayed against a successor: %v %+v", err, s)
 	}
 	s.inspectErr = storage.ErrUnknown
-	if err := a.release(t.Context()); !errors.Is(err, storage.ErrUnknown) || s.calls != 1 {
+	if err := releaseAll(t.Context(), []*assignment{&a}); !errors.Is(err, storage.ErrUnknown) || s.calls != 1 {
 		t.Fatalf("missing inspection: %v %+v", err, s)
 	}
 }
@@ -255,7 +255,7 @@ func TestHandoffRetry(t *testing.T) {
 				ctx, cancel := context.WithTimeout(t.Context(), tc.budget)
 				defer cancel()
 				start := time.Now()
-				if err := a.release(ctx); !errors.Is(err, tc.want) || s.releases != tc.releases || s.wrongRequest || time.Since(start) != tc.elapsed {
+				if err := releaseAll(ctx, []*assignment{&a}); !errors.Is(err, tc.want) || s.releases != tc.releases || s.wrongRequest || time.Since(start) != tc.elapsed {
 					t.Fatalf("release=%v elapsed=%v route=%+v", err, time.Since(start), s)
 				}
 			})

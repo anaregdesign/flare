@@ -48,12 +48,14 @@ sum by (subscription, lane, outcome, reason) (
 ## Queue health and maintenance
 
 Scrapes serve in-memory samples. RPC-only replicas have no queue sampler.
-On each replica running `RunWorkers`, one background worker rotates
+With metrics enabled, one Camp control task per Namespace rotates
 through configured scopes (Subscription, lane, partition) using the same
 consistent reads as `GetProgress`. It starts one scope every 15 seconds
 divided by the scope count, with a minimum interval of 500 ms and a 2-second
 timeout per scope. A healthy round takes about 15 seconds for up to 30
-scopes and 128 seconds at the 256-scope limit. Slow storage extends a round.
+scopes and at least 128 seconds at 256 scopes or 4,096 seconds at 8,192
+scopes in one Namespace. Slow storage extends a round. Inspect sample age
+before interpreting a gap. This telemetry never drives allocation or delivery.
 Once per Subscription per round, one additional Scan requests the oldest
 open dead letter. The timestamp gives presence and age without enumerating
 the DLQ. These reads appear under `source="background"` in storage metrics.

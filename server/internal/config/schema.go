@@ -1,6 +1,9 @@
 package config
 
 import (
+	"errors"
+	"strconv"
+
 	hitch "github.com/anaregdesign/hitch/sdk"
 	"github.com/anaregdesign/whistle/sdks/go/direct"
 )
@@ -60,12 +63,39 @@ var (
 		format: "PEM file path", example: "/run/whistle/coordinator-key.pem", scope: "whistle, hosting", rule: required, parse: nonempty, sensitive: true,
 	})
 	hitchPolicy = declare(variable[string]{
-		name: "WHISTLE_HITCH_POLICY_FILE", meaning: "Complete HITCH_STORE_MESSAGING bootstrap array across all Keyspaces, up to 1 MiB",
+		name: "WHISTLE_HITCH_POLICY_FILE", meaning: "Expected source and private redrive Topic bindings within the metadata budget",
 		format: "JSON file path", example: "/run/whistle/messaging.json", scope: "whistle, hosting", rule: required, parse: nonempty,
 	})
 	namespaces = declare(variable[[]direct.Namespace]{
 		name: "WHISTLE_NAMESPACES", meaning: "Explicit Namespace names and their Topics, Subscriptions, URI grants and Push destinations",
 		format: "nonempty JSON array",
-		scope:  "whistle, hosting", rule: required, parse: direct.ParseNamespaces, sensitive: true,
+		scope:  "whistle, hosting", rule: optional, parse: direct.ParseNamespaces, sensitive: true,
 	})
+
+	namespacesFile = declare(variable[string]{
+		name: "WHISTLE_NAMESPACES_FILE", meaning: "Mounted Namespace declarations, supply exactly one of this path and WHISTLE_NAMESPACES",
+		format: "JSON file path", example: "/run/whistle/namespaces.json", scope: "whistle, hosting", rule: optional, parse: nonempty,
+	})
+	consumerID = declare(variable[string]{
+		name: "WHISTLE_CONSUMER_ID", meaning: "Unique active Consumer, match the external roster or omit for a fresh unmanaged identity",
+		format: "Hitch name", example: "worker-1", scope: "whistle, hosting", rule: optional, parse: func(v string) (string, error) {
+			if !hitch.ValidKeyspace(v) {
+				return "", errors.New("invalid Hitch Consumer")
+			}
+			return v, nil
+		},
+	})
+	namespaceBudget = quota("WHISTLE_NAMESPACE_BUDGET", "Registered Namespace limit", 1024)
+	scopeBudget     = quota("WHISTLE_SCOPE_BUDGET", "Combined source and redrive membership limit", 65536)
+	metadataBytes   = quota("WHISTLE_METADATA_BYTES", "Configuration and registration metadata budget in bytes", 268435456)
 )
+
+func quota(name, meaning string, n uint64) variable[uint64] {
+	return declare(variable[uint64]{name: name, meaning: meaning, format: "positive decimal integer", example: strconv.FormatUint(n, 10), scope: "whistle, hosting", rule: optional, fallback: ptr(n), parse: func(v string) (uint64, error) {
+		q, err := strconv.ParseUint(v, 10, 63)
+		if err != nil || q == 0 || q >= 1<<63-1 || strconv.FormatUint(q, 10) != v {
+			return 0, errors.New("invalid budget")
+		}
+		return q, nil
+	}})
+}

@@ -2,7 +2,6 @@ package direct
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,24 +14,18 @@ import (
 	"github.com/anaregdesign/whistle/sdks/go/direct/internal/hitchstore"
 )
 
-// Keep field order, types and tags in sync with Hitch Store's
-// messaging.Topic. The JSON encoding determines Inspect.PolicyDigest.
+// The policy describes only the bindings required by this host.
 type policyTopic struct {
 	Keyspace        string              `json:"keyspace"`
 	ID              string              `json:"id"`
 	Partitions      uint32              `json:"partitions"`
 	Publishers      []string            `json:"publishers"`
 	Groups          map[string][]string `json:"groups"`
-	RetentionBytes  int                 `json:"retention_bytes"`
+	RetentionBytes  uint64              `json:"retention_bytes"`
 	RetentionMillis int64               `json:"retention_millis"`
 	RetainUntilAck  bool                `json:"retain_until_ack,omitempty"`
 	ProtectedGroups []string            `json:"protected_groups,omitempty"`
 	CDC             *sdk.KeyRange       `json:"cdc,omitempty"`
-}
-
-type bootstrapPolicy struct {
-	topics map[string]policyTopic
-	digest [sha256.Size]byte
 }
 
 func array[T any](raw []byte) ([]T, error) {
@@ -86,34 +79,43 @@ func checkFields(d *json.Decoder, groups, allowNull bool) error {
 	return err
 }
 
-func manifest(raw []byte, keyspace, principal string) (*bootstrapPolicy, error) {
-	list, err := array[policyTopic](raw)
-	if err != nil {
-		return nil, err
+func policies(raw []byte, selected map[string]bool, principal string) (map[string]map[string]policyTopic, error) {
+	out := make(map[string]map[string]policyTopic, len(selected))
+	d := json.NewDecoder(bytes.NewReader(raw))
+	if tok, err := d.Token(); err != nil || tok != json.Delim('[') {
+		return nil, errors.New("expected policy array")
 	}
-	if len(list) > 64 {
-		return nil, errors.New("Hitch supports at most 64 Topics across all Keyspaces")
-	}
-	topics := make(map[string]policyTopic)
-	for _, t := range list {
-		// Hitch treats only protected_groups as a set. Preserve Topic and
-		// principal order across the entire cluster, including other Keyspaces.
-		slices.Sort(t.ProtectedGroups)
-		if !sdk.ValidKeyspace(t.Keyspace) {
+	for d.More() {
+		var part json.RawMessage
+		if err := d.Decode(&part); err != nil {
+			return nil, err
+		}
+		var key struct{ Keyspace string }
+		if json.Unmarshal(part, &key) != nil || !sdk.ValidKeyspace(key.Keyspace) {
 			return nil, errors.New("invalid Keyspace")
 		}
-		if t.Keyspace != keyspace {
+		if !selected[key.Keyspace] {
 			continue
 		}
-		if !sdk.ValidKeyspace(t.ID) || t.Partitions == 0 || t.Partitions > 256 || len(t.Groups) == 0 || len(t.Groups) > 128 {
+		list, err := array[policyTopic](append(append([]byte{'['}, part...), ']'))
+		if err != nil {
+			return nil, err
+		}
+		t := list[0]
+		topics := out[t.Keyspace]
+		if topics == nil {
+			topics = map[string]policyTopic{}
+			out[t.Keyspace] = topics
+		}
+		if !sdk.ValidKeyspace(t.ID) || t.Partitions == 0 || len(t.Groups) == 0 {
 			return nil, errors.New("invalid Topic, partition count or Group count")
 		}
 		if _, ok := topics[t.ID]; ok {
 			return nil, fmt.Errorf("duplicate Topic %q", t.ID)
 		}
 		if !t.RetainUntilAck || t.RetentionMillis != 0 || len(t.ProtectedGroups) != 0 || t.CDC != nil ||
-			t.RetentionBytes < hitchstore.MinimumRetentionBytes || t.RetentionBytes > 1536<<10 {
-			return nil, fmt.Errorf("Topic %q requires retain_until_ack, no CDC and %d to 1572864 retained bytes", t.ID, hitchstore.MinimumRetentionBytes)
+			t.RetentionBytes < hitchstore.MinimumRetentionBytes {
+			return nil, fmt.Errorf("Topic %q requires retain_until_ack, no CDC and at least %d retained bytes", t.ID, hitchstore.MinimumRetentionBytes)
 		}
 		if !slices.Equal(t.Publishers, []string{principal}) {
 			return nil, fmt.Errorf("Topic %q must grant publishing only to this coordinator", t.ID)
@@ -125,9 +127,8 @@ func manifest(raw []byte, keyspace, principal string) (*bootstrapPolicy, error) 
 		}
 		topics[t.ID] = t
 	}
-	canonical, err := json.Marshal(list)
-	if err != nil {
-		return nil, err
+	if tok, err := d.Token(); err != nil || tok != json.Delim(']') || d.Decode(new(any)) != io.EOF {
+		return nil, errors.New("invalid policy array")
 	}
-	return &bootstrapPolicy{topics: topics, digest: sha256.Sum256(canonical)}, nil
+	return out, nil
 }

@@ -1,12 +1,12 @@
 package direct
 
 import (
-	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 
 	wh "github.com/anaregdesign/whistle/sdks/go"
@@ -17,16 +17,19 @@ import (
 	"github.com/anaregdesign/whistle/sdks/go/direct/internal/storage"
 )
 
-// Config describes a trusted broker host. Policy is the complete Hitch
-// bootstrap manifest. Namespaces use WHISTLE_NAMESPACES. The host
+// Config describes a trusted broker host. Policy lists required Hitch
+// definitions. Namespaces use WHISTLE_NAMESPACES. The host
 // resolves only outbound Push token_file references via ReadCredential.
 // MetricsClientURIs grants access to the scrape endpoint when nonempty.
 type Config struct {
-	Hitch             sdk.DirectConfig
-	Namespaces        []Namespace
-	Policy            []byte
-	ReadCredential    func(reference string) ([]byte, error)
-	MetricsClientURIs []string
+	Hitch sdk.DirectConfig
+	// Zero budget fields select the documented defaults.
+	NamespaceBudget, ScopeBudget, MetadataBytes uint64
+	ConsumerID                                  string
+	Namespaces                                  []Namespace
+	Policy                                      []byte
+	ReadCredential                              func(reference string) ([]byte, error)
+	MetricsClientURIs                           []string
 }
 
 // Namespace binds one logical name to its Topic and Subscription declarations.
@@ -48,8 +51,8 @@ func ParseNamespaces(raw string) ([]Namespace, error) {
 }
 
 func validateNamespaces(ns []Namespace) error {
-	if len(ns) == 0 || len(ns) > 32 {
-		return errors.New("expected 1 to 32 Whistle Namespaces")
+	if len(ns) == 0 {
+		return errors.New("expected Whistle Namespaces")
 	}
 	seen := make(map[string]bool, len(ns))
 	for _, n := range ns {
@@ -75,7 +78,7 @@ func (c Config) Keyspaces() []string {
 
 type setup struct {
 	namespace, keyspace string
-	digest              [sha256.Size]byte
+	policy              map[string]policyTopic
 	topics              []broker.Topic
 }
 
@@ -83,7 +86,28 @@ func (c Config) prepare() ([]setup, error) {
 	if err := validateNamespaces(c.Namespaces); err != nil {
 		return nil, err
 	}
-	if len(c.Policy) > 1<<20 {
+	ln, ls, budget := c.NamespaceBudget, c.ScopeBudget, c.MetadataBytes
+	if ln == 0 {
+		ln = 1024
+	}
+	if ls == 0 {
+		ls = 65536
+	}
+	if budget == 0 {
+		budget = 256 << 20
+	}
+	if c.ConsumerID != "" && !sdk.ValidKeyspace(c.ConsumerID) {
+		return nil, errors.New("invalid Consumer ID")
+	}
+	raw := uint64(len(c.Policy))
+	for _, ns := range c.Namespaces {
+		size := uint64(len(ns.Topics)) + uint64(len(ns.Name))
+		if size > budget || raw > budget-size {
+			return nil, errors.New("metadata budget exceeded")
+		}
+		raw += size
+	}
+	if raw > budget || uint64(len(c.Namespaces)) > ln {
 		return nil, errors.New("invalid Hitch policy size")
 	}
 	principal, err := coordinator(c.Hitch.Credentials.Certificate)
@@ -95,17 +119,31 @@ func (c Config) prepare() ([]setup, error) {
 	}
 	used := credentials{readValue: c.ReadCredential, seen: make(map[string]bool)}
 	out := make([]setup, len(c.Namespaces))
+	selected := make(map[string]bool, len(out))
+	for _, k := range c.Keyspaces() {
+		selected[k] = true
+	}
+	defs, err := policies(c.Policy, selected, principal)
+	if err != nil {
+		return nil, fmt.Errorf("Hitch policy: %w", err)
+	}
+	var scopes uint64
 	for i, keyspace := range c.Keyspaces() {
 		ns := c.Namespaces[i]
-		policy, err := manifest(c.Policy, keyspace, principal)
-		if err != nil {
-			return nil, fmt.Errorf("Hitch policy: %w", err)
-		}
-		topics, err := routes(string(ns.Topics), policy.topics, principal, used)
+		policy := defs[keyspace]
+		topics, err := routes(string(ns.Topics), maps.Clone(policy), principal, used)
 		if err != nil {
 			return nil, fmt.Errorf("Whistle routes: %w", err)
 		}
-		out[i] = setup{namespace: ns.Name, keyspace: keyspace, digest: policy.digest, topics: topics}
+		for _, topic := range topics {
+			for _, sub := range topic.Subscriptions {
+				scopes += 2 * uint64(sub.Partitions)
+				if !broker.Fits(uint64(len(out)), scopes, raw, ln, ls, budget) {
+					return nil, errors.New("Whistle registration budget exceeded")
+				}
+			}
+		}
+		out[i] = setup{namespace: ns.Name, keyspace: keyspace, policy: policy, topics: topics}
 	}
 	return out, nil
 }

@@ -8,7 +8,9 @@ trap 'rm -rf "$out"' EXIT
 (
     cd formal
     lake env leanchecker Scale
+    lake env lean -DwarningAsError=true --run ../scripts/verify-scale.lean > "$out/scale"
     lake env lean -DwarningAsError=true --run ../scripts/verify-scale.lean partition > "$out/partition"
+    lake env lean -DwarningAsError=true --run ../scripts/verify-scale.lean deadline > "$out/deadline"
     lake env leanchecker Receiver
     lake env lean -DwarningAsError=true --run ../scripts/verify-receiver.lean > "$out/receiver"
     lake env leanchecker Handoff
@@ -27,14 +29,16 @@ cat server/internal/config/testdata/hosting.tsv \
     sdks/go/direct/internal/broker/testdata/maintenance.tsv \
     server/hosting/testdata/hosting.tsv > "$out/expected"
 diff -u "$out/expected" "$out/hosting"
+diff -u sdks/go/direct/testdata/deadline.tsv "$out/deadline"
 diff -u sdks/go/testdata/partition.tsv "$out/partition"
 diff -u sdks/node/test/partition.tsv "$out/partition"
+diff -u sdks/go/direct/internal/broker/testdata/scale.tsv "$out/scale"
 diff -u sdks/go/direct/internal/broker/testdata/receiver.tsv "$out/receiver"
 diff -u sdks/go/direct/internal/broker/testdata/handoff.tsv "$out/handoff"
 diff -u sdks/go/direct/testdata/namespaces.tsv "$out/namespaces"
 diff -u sdks/go/direct/internal/broker/testdata/history.tsv "$out/history"
 tests=(
-    ScalePartition
+    ScaleDeadline ScaleBatchSpread ScaleBatchRetry ScalePressure ScaleWireOrder ScaleConfiguration ScaleFlowContention ScalePartition ScaleVectors ScaleRegistration ScaleCutover ScaleAllocation
     HandoffVectors HandoffRetry FencedTransport HandoffUnconfirmed AcquisitionTick HandoffLifecycle DedicatedTimeout AssignmentConfiguration
     NamespaceVectors NamespaceHistory NamespaceRestart NamespaceReceiver ReceiverVectors ReceiverReplay ReceiverBlockedBind ReceiverInvalidPlan BorrowedReady
     MaintenanceVectors MaintenanceDeadlines MaintenanceRecovery MaintenanceRollback

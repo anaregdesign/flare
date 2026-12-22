@@ -96,7 +96,7 @@ replica. Require confirmed settlement before the Hitch Ack.
 
 ## Use the hosting package
 
-Install `github.com/anaregdesign/whistle/server/hosting@v0.13.0`. The
+Install `github.com/anaregdesign/whistle/server/hosting@v0.14.0`. The
 [Go example](../server/hosting/example_test.go) shows how to mount the
 Handler. The standalone Server and a shared host use the same
 [Runtime](../server/hosting/runtime.go).
@@ -109,7 +109,7 @@ Handler. The standalone Server and a shared host use the same
    Preserve the request TLS state. The hosting package rechecks the client
    leaf against the product roots before Direct binds the caller.
 3. Call `RegisterWorkers(pool)` once before the host starts the shared
-   [Camp pool](https://github.com/anaregdesign/camp/tree/v0.3.0/workerpool).
+   [Camp pool](https://github.com/anaregdesign/camp/tree/v0.4.0/workerpool).
    Discard an unstarted pool if registration fails. Supervise `pool.Run(ctx)`
    and check `Ready`. A standalone process uses `RunWorkers(ctx)` to run
    the same tasks on a dedicated pool. On RPC-only replicas, skip both

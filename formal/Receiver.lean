@@ -3,12 +3,12 @@ import Std
 namespace Whistle.Receiver
 
 -- WH-MANY-01. Count both source and private lanes in each Namespace.
-def admissible (size : Nat) : Bool := decide (size != 0 && size ≤ 8192)
+def admissible (size : Nat) : Bool := decide (size != 0 && size ≤ 4294967295)
 
-theorem exact (size : Nat) : admissible size = true ↔ 0 < size ∧ size ≤ 8192 := by
+theorem exact (size : Nat) : admissible size = true ↔ 0 < size ∧ size ≤ 4294967295 := by
   simp [admissible, Nat.pos_iff_ne_zero]
 
-theorem capacity (n : Nat) (h : 0 < n) (limit : n ≤ 32) :
+theorem capacity (n : Nat) (h : 0 < n) (limit : n ≤ 16777215) :
     admissible (n * 256) = true := by
   rw [exact]
   omega
@@ -102,13 +102,5 @@ theorem spare (count : Nat) (slots : List Slot) (h : slots.length < 8) :
     cases x <;> simp [credit] at * <;> omega
 
 theorem bytes (frames : Nat) (h : frames ≤ 8) : frames * 328192 ≤ 4 * 1024 * 1024 := by omega
-
--- One event, one frame and the largest member must fit per Store
--- destination. The SDK computes the actual route plan on activation.
-theorem route_limit (routes : Nat) :
-    routes ≤ 8 ∧ routes * 328192 ≤ 4 * 1024 * 1024 ↔ routes ≤ 8 := by
-  constructor
-  · exact And.left
-  · exact fun h => ⟨h, bytes routes h⟩
 
 end Whistle.Receiver

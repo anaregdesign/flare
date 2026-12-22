@@ -9,7 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
+	"maps"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -125,25 +125,30 @@ func (g grants) canReadAny(groups []string) bool {
 }
 
 type manifest struct {
+	Bindings                          map[string]Binding
 	Namespace, Scope                  string
 	SigningKey, Incarnation, Topology []byte
 }
 type Broker struct {
-	namespace   string
-	metrics     *brokerMetrics
-	store       storage.Store
-	routes      map[string]route
-	topics      map[string][]string
-	grants      map[string]grants
-	scopes      []storage.Scope
-	assignments []*assignment // fixed until this worker run is joined
-	meta        manifest
-	now         func() int64
-	alarm       maintenanceAlarm
-	pool        atomic.Pointer[workerpool.Pool]
-	pullReady   map[storage.Scope]chan struct{}
-	publishGate [256]chan struct{}
-	binding     sync.Map // publication ID -> channel closed when the first local bind returns
+	manifestRevision []byte
+	control          *storage.Controls
+	bindings         map[string]Binding
+	principals       map[string]string
+	namespace        string
+	metrics          *brokerMetrics
+	store            storage.Store
+	routes           map[string]route
+	topics           map[string][]string
+	grants           map[string]grants
+	scopes           []storage.Scope
+	assignments      []*assignment // fixed until this worker run is joined
+	meta             manifest
+	now              func() int64
+	alarm            maintenanceAlarm
+	pool             atomic.Pointer[workerpool.Pool]
+	pullReady        map[storage.Scope]chan struct{}
+	publishGate      [256]chan struct{}
+	binding          sync.Map // publication ID -> channel closed when the first local bind returns
 }
 
 func (b *Broker) grant(caller string, a access) error {
@@ -179,7 +184,11 @@ func (b *Broker) grant(caller string, a access) error {
 func (b *Broker) auth(caller string) grants { return b.grants[caller] }
 
 func New(ctx context.Context, store storage.Store, namespace string, topics []Topic) (*Broker, error) {
+	return Configured(ctx, store, namespace, topics, nil, nil)
+}
+func Configured(ctx context.Context, store storage.Store, namespace string, topics []Topic, bindings map[string]Binding, control *storage.Controls) (*Broker, error) {
 	b := &Broker{
+		bindings: bindings, control: control, principals: map[string]string{},
 		namespace: namespace, store: store, routes: map[string]route{}, topics: map[string][]string{},
 		grants: map[string]grants{}, now: func() int64 { return time.Now().UnixMilli() },
 
@@ -190,8 +199,7 @@ func New(ctx context.Context, store storage.Store, namespace string, topics []To
 	}
 	seen := map[string]bool{}
 	var layout []string
-	var incarnation []byte
-	var used bool
+
 	for _, t := range topics {
 		if !sdk.ValidKeyspace(t.Name) || seen[t.Name] || len(t.Subscriptions) == 0 {
 			return nil, errors.New("invalid Topic configuration")
@@ -207,7 +215,7 @@ func New(ctx context.Context, store storage.Store, namespace string, topics []To
 			return nil, err
 		}
 		for _, s := range t.Subscriptions {
-			if _, exists := b.routes[s.Name]; exists || !sdk.ValidKeyspace(s.Name) || !sdk.ValidKeyspace(s.RedriveTopic) || seen[s.RedriveTopic] || s.Partitions == 0 || s.Partitions > 256 || s.Principal == "" || (s.PullClientURI == "") == (s.Push == nil) {
+			if _, exists := b.routes[s.Name]; exists || !sdk.ValidKeyspace(s.Name) || !sdk.ValidKeyspace(s.RedriveTopic) || seen[s.RedriveTopic] || s.Partitions == 0 || s.Principal == "" || (s.PullClientURI == "") == (s.Push == nil) {
 				return nil, errors.New("invalid subscription configuration")
 			}
 			seen[s.RedriveTopic] = true
@@ -239,37 +247,15 @@ func New(ctx context.Context, store storage.Store, namespace string, topics []To
 				return nil, err
 			}
 			b.routes[s.Name] = r
+			b.principals[s.Name] = s.Principal
 			b.topics[t.Name] = append(b.topics[t.Name], s.Name)
-			layout = append(layout, fmt.Sprintf("v3:%s:%s:%s:%d:%t:%d:%d:%d:%d:%t:%d:%d:%d",
-				t.Name, s.Name, s.RedriveTopic, s.Partitions, s.Push != nil, r.policy.MaxAttempts,
+			layout = append(layout, fmt.Sprintf("v4:%s:%s:%s:%t:%d:%d:%d:%d:%t:%d:%d:%d",
+				t.Name, s.Name, s.RedriveTopic, s.Push != nil, r.policy.MaxAttempts,
 				r.policy.InitialBackoff, r.policy.MaxBackoff, r.policy.Multiplier, r.policy.Jitter,
 				r.maxInFlight, r.minInterval, r.pushTimeout))
 			for _, l := range []pb.Lane{normal, redrive} {
 				for p := range s.Partitions {
-					if len(b.scopes) >= 256 {
-						return nil, errors.New("too many subscription partitions")
-					}
 					scope := r.lane(l, p)
-					info, err := store.Inspect(ctx, scope)
-					if err != nil {
-						return nil, fmt.Errorf("verify Topic %s Group %s: %w", scope.Topic, s.Name, err)
-					}
-					if len(incarnation) == 0 {
-						incarnation = info.Incarnation
-					}
-					if info.Partitions != s.Partitions || len(incarnation) == 0 || !bytes.Equal(incarnation, info.Incarnation) || !slices.Equal(info.Principals, []string{s.Principal}) {
-						return nil, errors.New("Hitch Group differs from configured policy")
-					}
-					// An external consumer must never advance the protected Group
-					// beyond our durable settlement prefix.
-					cur, err := cursorFor(b.transaction(ctx), scope)
-					if err != nil {
-						return nil, err
-					}
-					used = used || info.Next != 0 || info.End != 0 || cur.Next != 0
-					if info.Next > cur.Next {
-						return nil, errors.New("Hitch Group is ahead of the Whistle settlement prefix")
-					}
 					b.scopes = append(b.scopes, scope)
 
 					if r.push == nil {
@@ -280,8 +266,12 @@ func New(ctx context.Context, store storage.Store, namespace string, topics []To
 		}
 		sort.Strings(b.topics[t.Name])
 	}
-	if len(seen) == 0 || len(seen) > 64 {
+	if len(seen) == 0 {
 		return nil, errors.New("invalid Topic count")
+	}
+	incarnation, used, quiet, err := b.verifySelection(ctx)
+	if err != nil {
+		return nil, err
 	}
 	sort.Strings(layout)
 	schema, _ := json.Marshal(layout)
@@ -290,10 +280,13 @@ func New(ctx context.Context, store storage.Store, namespace string, topics []To
 		if m == nil || m.Scope != namespace || len(m.SigningKey) != 32 || m.Namespace == "" || !bytes.Equal(m.Topology, topology) || !bytes.Equal(incarnation, m.Incarnation) {
 			return errors.New("Whistle Keyspace manifest mismatch")
 		}
+		if !maps.Equal(m.Bindings, bindings) {
+			return errors.New("Whistle routing revision mismatch")
+		}
 		b.meta = *m
 		return nil
 	}
-	err := b.update(ctx, func(tx *transaction) error {
+	err = b.update(ctx, func(tx *transaction) error {
 		m, err := read[manifest](tx, "manifest")
 		if err != nil {
 			return err
@@ -311,17 +304,31 @@ func New(ctx context.Context, store storage.Store, namespace string, topics []To
 				}
 				return verify(winner)
 			}
-			m = &manifest{Scope: namespace, Namespace: rand.Text(), SigningKey: randomBytes(), Topology: topology, Incarnation: incarnation}
+			m = &manifest{Bindings: bindings, Scope: namespace, Namespace: rand.Text(), SigningKey: randomBytes(), Topology: topology, Incarnation: incarnation}
+			tx.put("manifest", m)
+		} else if !maps.Equal(m.Bindings, bindings) && bytes.Equal(m.Topology, topology) && m.Scope == namespace && bytes.Equal(m.Incarnation, incarnation) {
+			if err := b.cutover(ctx, m, quiet); err != nil {
+				return err
+			}
 			tx.put("manifest", m)
 		}
 		return verify(m)
 	})
-	if errors.Is(err, storage.ErrUnknown) {
-		// Never resubmit an uncertain create. Only a durable decision is usable.
+	if errors.Is(err, storage.ErrUnknown) || (err == nil && len(bindings) > 0) {
+		// Resolve an uncertain create without replay. Pin the durable revision
+		// so a host still running after cutover cannot commit a stale write,
+		// including local-only scheduling or settlement.
+		tx := b.transaction(ctx)
 		var winner *manifest
-		winner, err = read[manifest](b.transaction(ctx), "manifest")
+		winner, err = read[manifest](tx, "manifest")
 		if err == nil {
 			err = verify(winner)
+			if len(bindings) > 0 {
+				b.manifestRevision = tx.change.Expected["manifest"]
+				if len(b.manifestRevision) == 0 {
+					return nil, errInvariant
+				}
+			}
 		}
 	}
 	if err != nil {

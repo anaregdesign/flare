@@ -1,16 +1,24 @@
 FROM --platform=$BUILDPLATFORM golang:1.26.11-alpine@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab AS build
 WORKDIR /src
-ENV GOTOOLCHAIN=local GOWORK=/src/go.work CGO_ENABLED=0
+ARG GOWORK=/src/go.work
+ENV GOTOOLCHAIN=local GOWORK=$GOWORK CGO_ENABLED=0
 COPY go.work go.work.sum ./
 COPY examples/go.mod examples/go.sum ./examples/
 COPY sdks/go/ ./sdks/go/
 COPY pb/ ./pb/
 COPY server/ ./server/
 
+WORKDIR /src/server
+# Source CI uses the workspace. The release job resolves published modules.
+RUN if [ "$GOWORK" = off ]; then \
+        go list -mod=readonly -m -f '{{if .Replace}}{{.Path}}{{end}}' all >/tmp/replacements && \
+        test ! -s /tmp/replacements; \
+    fi
+
 ARG TARGETOS
 ARG TARGETARCH
 ENV GOOS=$TARGETOS GOARCH=$TARGETARCH
-RUN go build -mod=readonly -trimpath -buildvcs=false -o /rootfs/whistle ./server/cmd/whistle
+RUN go build -mod=readonly -trimpath -buildvcs=false -o /rootfs/whistle ./cmd/whistle
 
 # Ship notices for Go and the modules linked into the server.
 RUN set -eu; \
@@ -18,7 +26,7 @@ RUN set -eu; \
     mkdir -p "$licenses/go"; \
     cp "$(go env GOROOT)"/LICENSE "$(go env GOROOT)"/PATENTS "$licenses/go/"; \
     go list -mod=readonly -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Dir}}{{end}}{{end}}' \
-        ./server/cmd/whistle > /tmp/modules; \
+        ./cmd/whistle > /tmp/modules; \
     sort -u /tmp/modules | while read -r module directory; do \
         [ -n "$module" ] || continue; \
         mkdir -p "$licenses/$module"; \

@@ -64,15 +64,14 @@ credential or authorization service. Keep exactly scoped Hitch grants on the
 registered Keyspaces and share connections under the same endpoint and identity.
 
 **WH-NS-03** Keep the [bootstrap rules](configuration.md#hitch-bootstrap)
-for each Keyspace. Validate the complete cluster policy. Require unique Topic
+for each Keyspace. Validate the scoped Topic definitions. Require unique Topic
 names and unique Subscription names within each Namespace, including across
 source Topics. Each Subscription uses its name as the Group and has one
 private redrive Topic with matching partitions. Keep Push destinations and
 outbound credentials with their configured route. A receiver handling repeated
 names must be able to distinguish the originating Namespace. Reject ordinary
-publication to private Topics. Count both lanes against 256 delivery scopes per Namespace.
-Count all Topics, including private and unrelated Topics, against the cluster
-limit of 64.
+publication to private Topics. Count both lanes against the
+[registration budgets](scaling.md). Unrelated Keyspaces have independent definitions.
 
 The history ID is independent of the logical Namespace. Deduplicate by
 Topic and `Message.id` within that history. Preserve the
