@@ -17,7 +17,7 @@ Handler, Direct, Remote, grant, worker, admission and drain.
 | WH03 | product roots | Client CA certificates loaded for Whistle, independent of the listener's combined trust roots. | WH-HOST-03 |
 | WH04 | worker run | One activation of the pool with the required Whistle registrations. | WH-HOST-05, WH-HOST-06 |
 | WH05 | readiness | Decision at the end of a bounded storage check during one active worker run. | WH-HOST-05, WH-HOST-06 |
-| WH06 | listener settings | Server address, serving certificate and private key. | WH-HOST-01 |
+| WH06 | listener settings | Server address, optional HTTP probe address, serving certificate and private key. | WH-HOST-01 |
 | WH07 | routing manifest | Durable record checked or initialized by Direct when opening the broker. | WH-HOST-02, WH-HOST-06 |
 | WH08 | RPC-only replica | Runtime that serves requests without a local worker run. | WH-EVT-02, WH-EVT-03 |
 | WH09 | storage readiness | Successful bounded Hitch ping on an open Runtime before drain. | WH-EVT-02 |
@@ -54,7 +54,7 @@ worker. Permit one worker run at a time. Report its return to the host.
 For `Ready` require the same live worker run before and after a successful
 Hitch ping within the caller deadline and at most two seconds. A canceled
 run, exit, timeout or drain fails readiness. Preserve [OPS-01](prometheus.md#health-probes)
-and certificate-free HTTPS probes on the standalone Server.
+with separate private HTTP probes on the standalone Server.
 
 **WH-HOST-06** On shutdown the host stops its callers and calls `Drain`.
 Stop new RPCs, fail readiness, cancel pending Pull calls and the worker run.

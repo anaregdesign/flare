@@ -46,6 +46,7 @@ services:
     tmpfs: ["/tmp"]
     environment:
       WHISTLE_INTEGRATION: "1"
+      WHISTLE_HEALTH_ADDR: 127.0.0.1:8081
       WHISTLE_TLS_CERT_FILE: /test-tls/server/cert.pem
       WHISTLE_TLS_KEY_FILE: /test-tls/server/key.pem
       WHISTLE_TLS_CLIENT_CA_FILE: /test-tls/server/ca.pem

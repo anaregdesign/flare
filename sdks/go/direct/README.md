@@ -91,9 +91,9 @@ keeps probes and metrics separate. Use the lower-level API below if your
 application already supplies these controls.
 
 A host can add `mux.Handle(rt.Handler())` to a private `http.ServeMux`.
-Use a TLS 1.3 listener with trusted `ClientCAs`. Choose
-`tls.RequireAndVerifyClientCert` for an RPC-only listener. A listener shared
-with certificate-free probes uses `tls.VerifyClientCertIfGiven`. RPCs and
+Use a TLS 1.3 listener with trusted `ClientCAs`. Require
+`tls.RequireAndVerifyClientCert` on the RPC listener. Serve anonymous HTTP
+probes on a separate private listener. RPCs and
 metrics always require a verified leaf with exactly one eligible URI SAN.
 Pass `Config.MetricsClientURIs` for scrape access and register
 `rt.Metrics()` separately if non-nil. The empty list disables metrics.

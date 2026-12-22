@@ -130,6 +130,7 @@ policy, grants and credential references before starting work.
 | Variable | Meaning | Scope | Requirement | Format | Default | Example | Sensitive |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `WHISTLE_LISTEN_ADDR` | TLS 1.3 listen address, port 1 to 65535 | whistle | optional | host:port | `127.0.0.1:8080` | `127.0.0.1:8080` | false |
+| `WHISTLE_HEALTH_ADDR` | Private HTTP probe listener, disabled when unset | whistle | optional | host:port | — | `127.0.0.1:8081` | false |
 | `WHISTLE_TLS_CERT_FILE` | Server certificate chain for the public API hostname | whistle | required | PEM file path | — | `/run/whistle/tls.pem` | false |
 | `WHISTLE_TLS_KEY_FILE` | Server private key matching the certificate chain | whistle | required | PEM file path | — | `/run/whistle/tls-key.pem` | true |
 | `WHISTLE_TLS_CLIENT_CA_FILE` | CA bundle for incoming client certificates, up to 1 MiB | whistle, hosting | required | PEM file path | — | `/run/whistle/client-ca.pem` | false |
@@ -357,7 +358,8 @@ export WHISTLE_NAMESPACES
 docker build -t whistle:local .
 docker run --rm --name whistle --read-only \
   --mount type=bind,source=/srv/whistle,target=/run/whistle,readonly \
-  --publish 127.0.0.1:8443:8080 \
+  --publish 127.0.0.1:8443:8080 --publish 127.0.0.1:8081:8081 \
+  --env WHISTLE_HEALTH_ADDR=:8081 \
   --env WHISTLE_LISTEN_ADDR=0.0.0.0:8080 \
   --env WHISTLE_TLS_CERT_FILE=/run/whistle/tls.pem \
   --env WHISTLE_TLS_KEY_FILE=/run/whistle/tls-key.pem \
@@ -372,16 +374,12 @@ docker run --rm --name whistle --read-only \
   whistle:local
 ```
 
-Run the build from the repository root. The container maps TLS to the host
-loopback interface only. Pin the image digest in a deployment. With a certificate for
-`whistle.example.com`, check readiness from a second terminal on the host.
-Provide the CA for the Whistle listener separately from the Hitch CA.
+Run the build from the repository root. The container publishes both ports
+on host loopback only. Pin the image digest in a deployment. Check readiness
+from another terminal on the host. Expect HTTP 204.
 
 ```sh
-curl --fail --noproxy '*' --cacert /path/to/whistle-ca.pem \
-  --resolve whistle.example.com:8443:127.0.0.1 \
-  --output /dev/null --write-out '%{http_code}\n' \
-  https://whistle.example.com:8443/readyz
+curl --fail --noproxy '*' --output /dev/null --write-out '%{http_code}\n' http://127.0.0.1:8081/readyz
 ```
 
 For a native installation, set the same variables with local paths and
@@ -400,12 +398,16 @@ manifest to bypass a mismatch.
   requests and 32 other RPCs in separate pools. A full pool returns HTTP 503.
   In a shared Runtime, Direct calls use the same pools and report unavailable
   when a pool is full.
-- Use GET or HEAD on `/livez` and `/readyz`. Both send an empty body and
-  `Cache-Control: no-store`. Liveness returns 204 without storage access.
-  Readiness returns 204 after a successful Hitch Catalog ping with a two-second
-  budget. It returns 503 on failure, cancellation or shutdown, including
-  shutdown during the ping. Restrict network access to these unauthenticated
-  probes. Neither checks downstream handlers.
+- Move probe requests off the TLS port. It now requires a client certificate
+  for every connection. Set `WHISTLE_HEALTH_ADDR` to enable the dedicated
+  HTTP listener, or omit it to disable probes. Keep it off public Ingress.
+  For Kubernetes, use `:8081` and native HTTP GET probes on port 8081.
+  Use `/livez` for startup and liveness, and `/readyz` with a three-second
+  client timeout for readiness. Both support HEAD without credentials.
+  Readiness requires an active worker run and a successful Hitch Catalog
+  ping within two seconds. The listener reuses results for one second and
+  rejects readiness on worker exit or drain. It checks no downstream
+  handlers. See [probe responses](prometheus.md#health-probes).
 - Allow more than 15 seconds for a Pull RPC. Ack only after durable processing.
   Keep Receipts private. Use [ExtendLease](delivery-policy.md#pull-extension)
   before the current deadline for work requiring up to five minutes from

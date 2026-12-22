@@ -46,7 +46,7 @@ Set [Topic and Subscription grants](docs/configuration.md#topics-and-credentials
 
 ## Operations
 
-Keep `/livez` and `/readyz` internal because the HTTPS probes accept connections without a client certificate. Use `/livez` for process health and `/readyz` to route traffic. Enable [Whistle metrics](docs/metrics.md) to monitor backlog and [track failed deliveries](#track-delivery-and-recover-failures).
+Set `WHISTLE_HEALTH_ADDR=127.0.0.1:8081` to enable a private HTTP listener. Keep its anonymous probes internal. Use `/livez` for process health and `/readyz` to route traffic. Enable [Whistle metrics](docs/metrics.md) to monitor backlog and [track failed deliveries](#track-delivery-and-recover-failures).
 
 Use the [Prometheus contract](docs/prometheus.md) to compare RPC latency, traffic and admission across services.
 

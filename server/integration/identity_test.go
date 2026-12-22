@@ -47,6 +47,18 @@ func (f *fixture) checkClientIdentities() {
 	t := f.t
 	t.Helper()
 	base := address
+	if !f.embedded {
+		for _, path := range []string{"/livez", "/readyz"} {
+			resp, err := f.scraper.Get(base + path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusNotFound {
+				t.Fatalf("exposed %s on RPC port", path)
+			}
+		}
+	}
 	if f.embedded {
 		base = f.direct.server.URL
 	}
@@ -71,6 +83,15 @@ func (f *fixture) checkClientIdentities() {
 		{"publisher", connect.CodeNotFound, http.StatusForbidden},
 	} {
 		hc := applicationClient(t, tc.role)
+		if tc.role == "" && !f.embedded {
+			for _, path := range []string{"/metrics", pbconnect.WhistleServiceLookupPublishProcedure, "/readyz"} {
+				if resp, err := hc.Get(base + path); err == nil {
+					resp.Body.Close()
+					t.Fatalf("anonymous client reached mTLS listener: %s", path)
+				}
+			}
+			continue
+		}
 		c := pbconnect.NewWhistleServiceClient(hc, base)
 		req := connect.NewRequest(&pb.LookupPublishRequest{Namespace: "flint", Topic: "jobs", Id: "unauthorized"})
 		claim(req.Header(), "publisher")

@@ -1,4 +1,4 @@
-/- Shared application metric families and authorized probe responses. -/
+/- Shared application metric families and private HTTP probe responses. -/
 namespace ServiceOperations
 
 inductive Product where
@@ -79,5 +79,42 @@ theorem live (d h : Bool) : status .live d h = 204 := rfl
 theorem ready (d h : Bool) :
     status .ready d h = (if d = false ∧ h = true then 204 else 503) := by
   cases d <;> cases h <;> decide
+
+-- HP-01, HP-02. The private HTTP listener responds independently of identity.
+-- Processes report local liveness while they can serve HTTP.
+def response (path method : String) (draining healthy : Bool) : Nat :=
+  if path != "/livez" && path != "/readyz" then 404
+  else if method != "GET" && method != "HEAD" then 405
+  else status (if path == "/livez" then .live else .ready) draining healthy
+
+theorem isolated (method : String) (d h : Bool) :
+    response "/metrics" method d h = 404 := by simp [response]
+
+theorem draining (d : Bool) :
+    response "/readyz" "HEAD" true d = 503 ∧ response "/livez" "GET" true d = 204 := by
+  cases d <;> decide
+
+-- HP-03. Ages are monotonic milliseconds. A running check remains the
+-- only one until completion, including after the waiter deadline.
+inductive Action where
+  | reject | share | reuse | start
+  deriving DecidableEq
+
+def nextCheck (active running : Bool) (age : Option Nat) : Action :=
+  if !active then .reject
+  else if running then .share
+  else if age.any (· < 1000) then .reuse
+  else .start
+
+def timely (elapsed : Nat) (ok : Bool) : Bool := ok && elapsed < 2000
+
+theorem noOverlap (a : Bool) (age : Option Nat) :
+    nextCheck a true age ≠ .start := by cases a <;> simp [nextCheck]
+
+theorem expired (age : Nat) (h : 1000 ≤ age) :
+    nextCheck true false (some age) = .start := by simp [nextCheck, Nat.not_lt.mpr h]
+
+theorem late (ms : Nat) (h : 2000 ≤ ms) : timely ms true = false := by
+  simp [timely, Nat.not_lt.mpr h]
 
 end ServiceOperations

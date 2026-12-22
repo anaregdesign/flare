@@ -27,7 +27,7 @@ Separate live tests exercise the Server and hosted workers with Hitch.
 | AUTH-01 | [Authentication](../formal/Authentication.lean) proves `exact`, `unauthenticated`, `ambiguous` and `header_independent`. | [TestAuthenticationVectors](../sdks/go/direct/internal/identity/identity_contract_test.go) |
 | AUTH-02 | `allowed_iff` and `closed` characterize membership and empty grants. | [Live TLS checks](../scripts/check-hitch.sh) |
 | AUTH-03 | `direct_parity` compares decisions given the same identity and grant. | [Direct and Remote calls](../server/integration) |
-| MET-01 to MET-04 and OPS-01 to OPS-02 | [ServiceOperations](../formal/ServiceOperations.lean) models the vocabulary and probe outcomes. | [Scrape and probe checks](../scripts/check-operations.sh) |
+| MET-01 to MET-04 and OPS-01 to OPS-02 | [ServiceOperations](../formal/ServiceOperations.lean) models the vocabulary and probe outcomes. [HP-01 to HP-04](prometheus.md#health-probes) include 60 Lean cases and separate lifecycle tests. | [Scrape and probe checks](../scripts/check-operations.sh) |
 | [Authentication](../formal/Authentication.lean) | `exact`, `unauthenticated`, `ambiguous`, `header_independent`, `allowed_iff`, `closed`, `direct_parity` | Identity and grant decisions given parsed names and a chain classification. |
 | DOC-01 | Check the service and verification sections in order. | [Document checks](../scripts/check-specification.py) |
 | DOC-02 | Check requirement links, IDs and missing sections. | [CI](../.github/workflows/ci.yml) |
@@ -181,7 +181,7 @@ inventory also requires the eight Push settlement results in Settlement.
 | [Sdk](../formal/Sdk.lean) | `pull_iff`, `unique_binding`, `push_iff`, `disjoint`, `policy_push` | NODE-2 and NODE-3. A nonempty Pull reply binds a receipt to one route, consumer and attempt identity. Pull and Push deadline windows are disjoint. A bounded lease with dispatch at or after reservation, release by reservation and a positive timeout yields a valid Push window. |
 | [ClientParity](../formal/ClientParity.lean) | `parity`, `rejection`, `accepted`, `submissions`, `reconcile`, `knowledge` | See the [scope and assumptions](../sdks/go/contract.md#go-05-check-behavior). |
 | [Configuration](../formal/Configuration.lean) | `required_iff`, `missing_required`, `forbidden_iff`, `invalid_rejected`, `default_iff`, `direct_iff`, `gateway_iff`, `unsupported`, `deterministic`, `isolated` | [CFG-01 through CFG-07](environment.md) on classified inputs, with the `directOnly` profile for Whistle. |
-| [ServiceOperations](../formal/ServiceOperations.lean) | `distinct`, `complete`, `counters`, `histogram`, `handler_labels`, `admission_labels`, `live`, `ready` | [MET-01 through MET-03 and OPS-01](prometheus.md) cover six RPC families and probe status given health and drain inputs. |
+| [ServiceOperations](../formal/ServiceOperations.lean) | `distinct`, `complete`, `counters`, `histogram`, `handler_labels`, `admission_labels`, `live`, `ready`, `isolated`, `draining`, `noOverlap`, `expired`, `late` | [MET-01 through MET-03 and OPS-01](prometheus.md) cover six RPC families and probe status given health and drain inputs. |
 
 ## Hosting Whistle
 
@@ -244,7 +244,7 @@ or Hitch availability.
 [Issue #39](https://github.com/anaregdesign/whistle/issues/39) applies
 [MET-01 through MET-04 and OPS-01](prometheus.md) to the Direct Runtime
 and Server. The [operation audit](../scripts/verify-operations.lean) checks
-eight theorem signatures and transitive assumptions. In `ServiceOperations`,
+thirteen theorem signatures and transitive assumptions. In `ServiceOperations`,
 `distinct` and `complete` check the family inventory, `counters` and
 `histogram` characterize types, and `handler_labels` and `admission_labels`
 separate label sets. The `live` and `ready` proofs assume a supplied health
@@ -257,9 +257,10 @@ with a full HTTP pool in `TestSharedAdmission`. The live fixtures parse all
 six families after publishing. The [metrics guide](metrics.md) distinguishes bounded Namespace labels from shared RPC labels. Timing and sampled values depend on
 the running process.
 
-[TestProbeContract](../server/cmd/whistle/probes_test.go) checks GET and HEAD
-status, headers and empty bodies for both probes, including failed storage
-access and cancellation before or during the readiness ping.
+[TestProbeContract](../server/internal/health/health_test.go) compares path,
+method, drain and dependency outcomes against Lean and checks headers and
+empty bodies. `TestCheckLifecycle` and `TestDrainCancelsCheck` exercise
+coalescing, expiry, cancellation, failed storage and recovery.
 
 ## Direct and Remote Go SDK
 
