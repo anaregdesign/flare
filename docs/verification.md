@@ -52,6 +52,15 @@ WHISTLE_TEST_DIRECT=1 scripts/check-hitch.sh
 
 ## Product evidence
 
+### Delivery partition numbers
+
+The [WH-CAP-01 client contract](scaling.md) and
+[`Scale.partition_range`](../formal/Scale.lean) characterize the zero-based
+indices of all positive uint32 counts. CI regenerates six boundary cases
+and compares them with `TestScalePartition` and the Node.js and Bun Push
+decoders. The model assumes decoded uint32 inputs and does not establish
+the configured Server limit or any particular Scope ownership.
+
 ### Event-driven delivery
 
 [WH-MANY-01 through WH-MANY-04](receiver.md) use the [Receiver

@@ -2,7 +2,9 @@ package sdk_test
 
 import (
 	"bytes"
+	"fmt"
 	"io"
+	"os"
 	"strings"
 	"testing"
 
@@ -15,6 +17,29 @@ func pushDelivery() *sdk.Delivery {
 	d := delivery()
 	d.PushDeadline = 11000
 	return d
+}
+
+func TestScalePartition(t *testing.T) {
+	rows, err := os.ReadFile("testdata/partition.tsv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range strings.Split(strings.TrimSpace(string(rows)), "\n") {
+		var p uint32
+		var want bool
+		if _, err := fmt.Sscan(row, &p, &want); err != nil {
+			t.Fatal(err)
+		}
+		d := pushDelivery()
+		d.Partition, d.Origin.Partition = p, p
+		body, err := protojson.Marshal(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := sdk.DecodePush(bytes.NewReader(body)); (err == nil) != want {
+			t.Fatalf("partition %d accepted=%t want=%t", p, err == nil, want)
+		}
+	}
 }
 
 func TestDecodePush(t *testing.T) {

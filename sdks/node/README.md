@@ -8,7 +8,7 @@ and uses binary Protobuf over Connect.
 ## Install
 
 ```sh
-npm install anaregdesign-whistle-sdk@0.3.0
+npm install anaregdesign-whistle-sdk@0.4.0
 ```
 
 ### Install from a checkout
@@ -25,7 +25,7 @@ npm pack
 Install the resulting tarball in your application.
 
 ```sh
-npm install /path/to/whistle/sdks/node/anaregdesign-whistle-sdk-0.3.0.tgz
+npm install /path/to/whistle/sdks/node/anaregdesign-whistle-sdk-0.4.0.tgz
 ```
 
 ## Publish
