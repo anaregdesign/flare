@@ -22,6 +22,8 @@ defines handler and admission measurements. The [hosting glossary](hosting.md#gl
 | IDs | Contract | Responsibility |
 | --- | --- | --- |
 | GO-01 to GO-06 | [Go SDK](../sdks/go/contract.md) | Bind the caller and execution route. Share behavior across Direct and Remote. |
+| WH-CAP-01 to WH-CAP-03 | [Registration and live membership](scaling.md) | Bound registration and preserve history and ownership. |
+| WH-RUN-01 to WH-RUN-03 | [Registration and live membership](scaling.md) | Bound registration and preserve history and ownership. |
 | WH-MANY-01 to WH-MANY-04 | [Event-driven delivery](receiver.md) | Bound frame credit, park slow members and recover from stale ownership. |
 | WH-HO-01 to WH-HO-04 | [Assignment handoff](handoff.md) | Release after drain, wait for ownership and request an acquisition Tick. |
 | WH-NS-01 to WH-NS-05 | [Namespaces](namespace.md) | Bind clients, derive storage, isolate histories and schedule bounded workers. |

@@ -19,6 +19,8 @@ SECTIONS = {
 }
 # The reference must lead to the file defining each requirement in the range.
 CONTRACTS = {
+    "WH-CAP": (3, "docs/scaling.md", r"^\*\*{}\*\* "),
+    "WH-RUN": (3, "docs/scaling.md", r"^\*\*{}\*\* "),
     "WH-MANY": (4, "docs/receiver.md", r"^\*\*{}\*\* "),
     "WH-HO": (4, "docs/handoff.md", r"^\*\*{}\*\* "),
     "WH-NS": (5, "docs/namespace.md", r"^\*\*{}\*\* "),

@@ -9,6 +9,8 @@ with the evidence at the same revision.
 
 | Requirements | Lean or structural check | Executable evidence |
 | --- | --- | --- |
+| WH-CAP-01 to WH-CAP-03 | [Scale](../formal/Scale.lean) models registration, cutover and ownership. | [Go vectors](../scripts/check-hosting.sh) |
+| WH-RUN-01 to WH-RUN-03 | [Scale](../formal/Scale.lean) models registration, cutover and ownership. | [Go vectors](../scripts/check-hosting.sh) |
 | WH-MANY-01 to WH-MANY-04 | [Receiver](../formal/Receiver.lean) models capacity, frame decisions and parked progress. | [Go vectors](../scripts/check-hosting.sh), [Hitch integration](../server/integration/hitch_test.go) |
 | WH-HO-01 to WH-HO-04 | [Handoff](../formal/Handoff.lean) models quiescence, stale release, recovery and acquisition Tick decisions. | [Go vectors](../scripts/check-hosting.sh) and [live integration](../server/integration/hitch_test.go) |
 | WH-NS-01 to WH-NS-05 | [Namespace](../formal/Namespace.lean) models exact names, injectivity, routing, origin checks and guarded initialization. | [Go vectors](../scripts/check-hosting.sh), [Node.js vectors](../sdks/node/test/lean.mjs), [Hitch isolation](../server/integration/namespace_test.go) |
