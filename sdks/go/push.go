@@ -14,13 +14,13 @@ var name = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$`)
 
 var opaqueID = regexp.MustCompile(`^[!-~]{1,256}$`)
 
-func validDelivery(d *Delivery) bool {
+func validDelivery(d *Delivery, maxAttempt uint32) bool {
 	m := d.GetMessage()
 	o := d.GetOrigin()
 	if m == nil || !ValidNamespace(d.Namespace) || !name.MatchString(m.Topic) || !name.MatchString(m.Id) ||
 		len(m.Data) == 0 || len(m.Data) > 256<<10 || proto.Size(m)-len(m.Data) > 16<<10 ||
 		!name.MatchString(d.Subscription) || d.Partition == ^uint32(0) || len(d.TransportEventId) != 32 ||
-		o == nil || o.Partition == ^uint32(0) || len(o.EventId) != 32 || d.Attempt < 1 || d.Attempt > 32 ||
+		o == nil || o.Partition == ^uint32(0) || len(o.EventId) != 32 || d.Attempt < 1 || d.Attempt > maxAttempt ||
 		m.NotBefore < 0 || d.Deadline <= m.NotBefore || m.ExpiresAt != 0 && d.Deadline > m.ExpiresAt ||
 		!opaqueID.MatchString(d.PublicationId) || !opaqueID.MatchString(d.DeliveryId) {
 		return false
@@ -45,7 +45,7 @@ func DecodePush(r io.Reader) (*Delivery, error) {
 		return nil, errors.New("unreadable or oversized Whistle Push body")
 	}
 	var d Delivery
-	if protojson.Unmarshal(body, &d) != nil || !validDelivery(&d) ||
+	if protojson.Unmarshal(body, &d) != nil || !validDelivery(&d, 65567) ||
 		d.PushDeadline <= d.Message.NotBefore || d.PushDeadline > d.Deadline {
 		return nil, errors.New("invalid Whistle Push delivery")
 	}

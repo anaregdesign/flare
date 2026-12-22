@@ -13,11 +13,16 @@ fractional milliseconds and a maximum below the initial delay.
 
 | Field | Default | Accepted values |
 | --- | --- | --- |
-| `max_attempts` | 5 | Integer 1–32, including the first attempt of each cycle |
+| `max_attempts` | 5 | Integer 1–32, counting failures in each cycle |
 | `initial_backoff` | `"1s"` | Go duration from 1 ms through 24 h |
 | `max_backoff` | `"8s"` | Go duration from `initial_backoff` through 24 h |
 | `multiplier` | 2 | Integer 1–16 |
 | `jitter` | `false` | Boolean |
+
+[Push Continue](push-continue.md) uses a separate continuation limit on
+the Subscription. It preserves the failure count and never extends a
+message lifetime. Without Continue, each unsuccessful attempt of a live
+message spends one failure.
 
 For failure 1 the base delay is `initial_backoff`. For each later failure
 multiply the previous **base** by `multiplier` and cap at `max_backoff`.

@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/anaregdesign/whistle/sdks/go/internal/checkpoint"
+
 	"cloud.google.com/go/auth"
 	"cloud.google.com/go/auth/credentials/idtoken"
 )
@@ -70,17 +72,21 @@ func New(endpoint, audience, bearer string) (*Sender, error) {
 	return s, nil
 }
 
-// Send returns the status and a nil error only after the subscriber responds with a 2xx status.
+// Send attaches a non-nil offer and returns the marker on a valid 409.
+// The broker checks timeliness, progress and policy under the active lease.
 // The caller owns retries and acknowledgment. Errors omit URLs, credentials,
 // response text and payloads because they can contain secrets.
-func (s *Sender) Send(ctx context.Context, body []byte) (int, error) {
+func (s *Sender) Send(ctx context.Context, body []byte, offer *uint64) (int, uint64, error) {
 	// The broker owns the dispatch budget, including ID token acquisition.
 	if _, ok := ctx.Deadline(); !ok {
-		return 0, errors.New("missing Push deadline")
+		return 0, 0, errors.New("missing Push deadline")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.endpoint, bytes.NewReader(body))
 	if err != nil {
-		return 0, errors.New("invalid push request")
+		return 0, 0, errors.New("invalid push request")
+	}
+	if offer != nil {
+		req.Header.Set(checkpoint.Offer, strconv.FormatUint(*offer, 10))
 	}
 	req.GetBody = nil // Never replay this reservation on a transport retry.
 	req.Header.Set("Content-Type", "application/json")
@@ -88,7 +94,7 @@ func (s *Sender) Send(ctx context.Context, body []byte) (int, error) {
 	if s.identity != nil {
 		token, err := s.identity.Token(ctx)
 		if err != nil || token == nil || token.Value == "" {
-			return 0, errors.New("could not obtain push ID token")
+			return 0, 0, errors.New("could not obtain push ID token")
 		}
 		bearer = token.Value
 	}
@@ -98,13 +104,18 @@ func (s *Sender) Send(ctx context.Context, body []byte) (int, error) {
 	resp, err := s.client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
-			return 0, ctx.Err()
+			return 0, 0, ctx.Err()
 		}
-		return 0, errors.New("push request failed")
+		return 0, 0, errors.New("push request failed")
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return resp.StatusCode, fmt.Errorf("push subscriber returned HTTP %d", resp.StatusCode)
+	if offer != nil && resp.StatusCode == http.StatusConflict {
+		if n, ok := checkpoint.Parse(resp.Header, checkpoint.Marker); ok && n > 0 {
+			return resp.StatusCode, n, nil
+		}
 	}
-	return resp.StatusCode, nil
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return resp.StatusCode, 0, fmt.Errorf("push subscriber returned HTTP %d", resp.StatusCode)
+	}
+	return resp.StatusCode, 0, nil
 }

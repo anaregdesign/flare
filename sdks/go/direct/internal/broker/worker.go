@@ -252,6 +252,10 @@ func (a *assignment) advance(ctx context.Context, h *transportHead) (bool, time.
 
 func (b *Broker) send(ctx context.Context, r route, res *reservation) (*pb.HistoryRecord, error) {
 	l := res.pushLease
+	// The invocation that won the reservation may dispatch at most once.
+	if l == nil || l.broker != b || !l.dispatched.CompareAndSwap(false, true) {
+		return nil, ErrStale
+	}
 	dispatchAt := time.Now()
 	start := max(b.now(), l.floor)
 	if !l.live(dispatchAt, start) {
@@ -287,7 +291,11 @@ func (b *Broker) send(ctx context.Context, r route, res *reservation) (*pb.Histo
 		return nil, ErrStale
 	}
 	started := time.Now()
-	status, sendErr := r.push.Send(sendCtx, body)
+	var offer *uint64
+	if r.maxContinuations != 0 {
+		offer = &l.checkpoint
+	}
+	status, marker, sendErr := r.push.Send(sendCtx, body, offer)
 	observedAt := time.Now()
 	observed := max(now, b.now())
 	late := observed >= res.delivery.PushDeadline || !time.Now().Before(sendBy) || sendCtx.Err() != nil
@@ -297,6 +305,9 @@ func (b *Broker) send(ctx context.Context, r route, res *reservation) (*pb.Histo
 		o.reason = pb.Reason_REASON_TRANSPORT_UNKNOWN
 	} else if status < 200 || status >= 300 {
 		o.reason = pb.Reason_REASON_HTTP_REJECTED
+		if status == 409 && sendErr == nil && offer != nil {
+			o.marker = marker
+		}
 	}
 	if b.metrics != nil {
 		b.metrics.observePush(r.group, status, o.reason, time.Since(started))

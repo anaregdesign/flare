@@ -46,7 +46,7 @@ func TestDecodePush(t *testing.T) {
 	for _, lane := range []sdk.Lane{sdk.LaneNormal, sdk.LaneRedrive} {
 		d := pushDelivery()
 		d.Lane = lane
-		d.Attempt = 32
+		d.Attempt = 65567
 		d.Message.NotBefore, d.Message.ExpiresAt = 100, d.Deadline
 		if lane == sdk.LaneRedrive {
 			d.Partition, d.Cycle, d.TransportEventId[0] = 0, 1, 2
@@ -75,7 +75,7 @@ func TestRejectInvalidPush(t *testing.T) {
 		func(d *sdk.Delivery) { d.Origin.Offset++ },
 		func(d *sdk.Delivery) { d.DeliveryId = "" },
 		func(d *sdk.Delivery) { d.PublicationId = strings.Repeat("s", 257) },
-		func(d *sdk.Delivery) { d.Attempt = 33 },
+		func(d *sdk.Delivery) { d.Attempt = 65568 },
 		func(d *sdk.Delivery) { d.Message.NotBefore = -1 },
 		func(d *sdk.Delivery) { d.Message.NotBefore = d.PushDeadline },
 		func(d *sdk.Delivery) { d.Message.ExpiresAt = d.Deadline - 1 },

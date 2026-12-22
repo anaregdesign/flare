@@ -93,6 +93,9 @@ func (s service) Pull(_ context.Context, req *connect.Request[pb.PullRequest]) (
 		return connect.NewResponse(&pb.PullResponse{}), nil
 	}
 	d, receipt := delivery(), receiptForDelivery()
+	if req.Msg.Consumer == "long" {
+		d.Attempt, receipt.Consumer = 33, "long"
+	}
 	if req.Msg.Consumer == "push" {
 		d.PushDeadline = d.Deadline
 		receipt.Consumer = "push"
@@ -153,6 +156,9 @@ func TestClient(t *testing.T) {
 	paused, err := client.SetPaused(ctx, &sdk.SetPausedRequest{Subscription: sub.Subscription, ExpectedRevision: sub.Revision, OperationId: "stop", Paused: true})
 	if err != nil || !paused.Paused || paused.Revision != 4 || paused.Actor != "ops" || paused.RecordedAt != 850 {
 		t.Fatalf("SetPaused = %v, %v", paused, err)
+	}
+	if _, err := client.Pull(ctx, "mail", sdk.LaneNormal, 1, "long"); err == nil {
+		t.Fatal("accepted attempt 33 on Pull")
 	}
 	if _, err := client.Pull(ctx, "mail", sdk.LaneNormal, 1, "push"); err == nil {
 		t.Fatal("accepted Push deadline on Pull")

@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 python3 scripts/check-specification.py
+python3 scripts/check-push-continue.py
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 (

@@ -8,6 +8,7 @@ trap 'rm -rf "$tmp"' EXIT
 (
   cd formal
   lake build
+  lake env leanchecker PushContinue
   lake env lean -DwarningAsError=true --run Differential.lean > "$tmp/cases"
 )
 WHISTLE_LEAN_CASES="$tmp/cases" go test -tags leandiff -race -count=1 -v \

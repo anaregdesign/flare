@@ -3,6 +3,7 @@ package broker
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"time"
 
 	"github.com/anaregdesign/whistle/sdks/go/direct/internal/storage"
@@ -13,10 +14,13 @@ import (
 // A later service clock reading can shorten the remaining time. A rollback
 // must never extend it or backdate the decision.
 type pushLease struct {
-	deadline  int64
-	floor     int64
-	until     time.Time
-	conflicts int
+	broker              *Broker
+	dispatched, decided atomic.Bool
+	checkpoint          uint64
+	deadline            int64
+	floor               int64
+	until               time.Time
+	conflicts           int
 }
 
 // Sample monotonic time before service time. A pause after reading the

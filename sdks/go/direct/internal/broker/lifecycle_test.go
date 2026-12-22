@@ -179,12 +179,12 @@ type testSender struct {
 	body   []byte
 }
 
-func (s *testSender) Send(ctx context.Context, body []byte) (int, error) {
+func (s *testSender) Send(ctx context.Context, body []byte, _ *uint64) (int, uint64, error) {
 	if _, ok := ctx.Deadline(); !ok {
-		return 0, errors.New("missing deadline")
+		return 0, 0, errors.New("missing deadline")
 	}
 	s.body = bytes.Clone(body)
-	return s.status, s.err
+	return s.status, 0, s.err
 }
 
 func TestPushOutcomesAndPrivateReservation(t *testing.T) {

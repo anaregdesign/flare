@@ -96,7 +96,7 @@ replica. Require confirmed settlement before the Hitch Ack.
 
 ## Use the hosting package
 
-Install `github.com/anaregdesign/whistle/server/hosting@v0.14.0`. The
+Install `github.com/anaregdesign/whistle/server/hosting@v0.15.0`. The
 [Go example](../server/hosting/example_test.go) shows how to mount the
 Handler. The standalone Server and a shared host use the same
 [Runtime](../server/hosting/runtime.go).

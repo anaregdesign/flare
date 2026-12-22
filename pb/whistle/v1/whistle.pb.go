@@ -215,6 +215,8 @@ const (
 	State_STATE_SCHEDULED   State = 10
 	State_STATE_CANCELED    State = 11
 	State_STATE_TTL_EXPIRED State = 12
+	// Push history only. The same head remains due for another reservation.
+	State_STATE_CONTINUED State = 13
 )
 
 // Enum value maps for State.
@@ -233,6 +235,7 @@ var (
 		10: "STATE_SCHEDULED",
 		11: "STATE_CANCELED",
 		12: "STATE_TTL_EXPIRED",
+		13: "STATE_CONTINUED",
 	}
 	State_value = map[string]int32{
 		"STATE_UNSPECIFIED":    0,
@@ -248,6 +251,7 @@ var (
 		"STATE_SCHEDULED":      10,
 		"STATE_CANCELED":       11,
 		"STATE_TTL_EXPIRED":    12,
+		"STATE_CONTINUED":      13,
 	}
 )
 
@@ -2132,17 +2136,20 @@ func (*GetEventRequest_PublicationId) isGetEventRequest_Lookup() {}
 func (*GetEventRequest_OriginalEventId) isGetEventRequest_Lookup() {}
 
 type SubscriptionStatus struct {
-	state            protoimpl.MessageState `protogen:"open.v1"`
-	Subscription     string                 `protobuf:"bytes,1,opt,name=subscription,proto3" json:"subscription,omitempty"`
-	State            State                  `protobuf:"varint,2,opt,name=state,proto3,enum=whistle.v1.State" json:"state,omitempty"`
-	Revision         uint64                 `protobuf:"varint,3,opt,name=revision,proto3" json:"revision,omitempty"`
-	Cycle            uint64                 `protobuf:"varint,4,opt,name=cycle,proto3" json:"cycle,omitempty"`
-	Attempt          uint32                 `protobuf:"varint,5,opt,name=attempt,proto3" json:"attempt,omitempty"`
-	RetryAt          int64                  `protobuf:"varint,6,opt,name=retry_at,json=retryAt,proto3" json:"retry_at,omitempty"`
-	DeadLetterId     string                 `protobuf:"bytes,7,opt,name=dead_letter_id,json=deadLetterId,proto3" json:"dead_letter_id,omitempty"`
-	HistoryExpiresAt int64                  `protobuf:"varint,8,opt,name=history_expires_at,json=historyExpiresAt,proto3" json:"history_expires_at,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Subscription      string                 `protobuf:"bytes,1,opt,name=subscription,proto3" json:"subscription,omitempty"`
+	State             State                  `protobuf:"varint,2,opt,name=state,proto3,enum=whistle.v1.State" json:"state,omitempty"`
+	Revision          uint64                 `protobuf:"varint,3,opt,name=revision,proto3" json:"revision,omitempty"`
+	Cycle             uint64                 `protobuf:"varint,4,opt,name=cycle,proto3" json:"cycle,omitempty"`
+	Attempt           uint32                 `protobuf:"varint,5,opt,name=attempt,proto3" json:"attempt,omitempty"`
+	RetryAt           int64                  `protobuf:"varint,6,opt,name=retry_at,json=retryAt,proto3" json:"retry_at,omitempty"`
+	DeadLetterId      string                 `protobuf:"bytes,7,opt,name=dead_letter_id,json=deadLetterId,proto3" json:"dead_letter_id,omitempty"`
+	HistoryExpiresAt  int64                  `protobuf:"varint,8,opt,name=history_expires_at,json=historyExpiresAt,proto3" json:"history_expires_at,omitempty"`
+	Checkpoint        uint64                 `protobuf:"varint,9,opt,name=checkpoint,proto3" json:"checkpoint,omitempty"`
+	ContinuationCount uint32                 `protobuf:"varint,10,opt,name=continuation_count,json=continuationCount,proto3" json:"continuation_count,omitempty"`
+	FailureCount      uint32                 `protobuf:"varint,11,opt,name=failure_count,json=failureCount,proto3" json:"failure_count,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *SubscriptionStatus) Reset() {
@@ -2227,6 +2234,27 @@ func (x *SubscriptionStatus) GetDeadLetterId() string {
 func (x *SubscriptionStatus) GetHistoryExpiresAt() int64 {
 	if x != nil {
 		return x.HistoryExpiresAt
+	}
+	return 0
+}
+
+func (x *SubscriptionStatus) GetCheckpoint() uint64 {
+	if x != nil {
+		return x.Checkpoint
+	}
+	return 0
+}
+
+func (x *SubscriptionStatus) GetContinuationCount() uint32 {
+	if x != nil {
+		return x.ContinuationCount
+	}
+	return 0
+}
+
+func (x *SubscriptionStatus) GetFailureCount() uint32 {
+	if x != nil {
+		return x.FailureCount
 	}
 	return 0
 }
@@ -2382,8 +2410,12 @@ type HistoryRecord struct {
 	RecordedAt       int64                  `protobuf:"varint,23,opt,name=recorded_at,json=recordedAt,proto3" json:"recorded_at,omitempty"`
 	SettledNext      uint64                 `protobuf:"varint,24,opt,name=settled_next,json=settledNext,proto3" json:"settled_next,omitempty"`
 	LeaseExtended    bool                   `protobuf:"varint,25,opt,name=lease_extended,json=leaseExtended,proto3" json:"lease_extended,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// For Push with Continue enabled. Checkpoints persist across redrive.
+	Checkpoint        uint64 `protobuf:"varint,26,opt,name=checkpoint,proto3" json:"checkpoint,omitempty"`
+	ContinuationCount uint32 `protobuf:"varint,27,opt,name=continuation_count,json=continuationCount,proto3" json:"continuation_count,omitempty"`
+	FailureCount      uint32 `protobuf:"varint,28,opt,name=failure_count,json=failureCount,proto3" json:"failure_count,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *HistoryRecord) Reset() {
@@ -2589,6 +2621,27 @@ func (x *HistoryRecord) GetLeaseExtended() bool {
 		return x.LeaseExtended
 	}
 	return false
+}
+
+func (x *HistoryRecord) GetCheckpoint() uint64 {
+	if x != nil {
+		return x.Checkpoint
+	}
+	return 0
+}
+
+func (x *HistoryRecord) GetContinuationCount() uint32 {
+	if x != nil {
+		return x.ContinuationCount
+	}
+	return 0
+}
+
+func (x *HistoryRecord) GetFailureCount() uint32 {
+	if x != nil {
+		return x.FailureCount
+	}
+	return 0
 }
 
 type ListDeliveryHistoryRequest struct {
@@ -3495,7 +3548,7 @@ const file_whistle_v1_whistle_proto_rawDesc = "" +
 	"\tnamespace\x18\x1f \x01(\tR\tnamespace\x12'\n" +
 	"\x0epublication_id\x18\x01 \x01(\tH\x00R\rpublicationId\x12,\n" +
 	"\x11original_event_id\x18\x02 \x01(\fH\x00R\x0foriginalEventIdB\b\n" +
-	"\x06lookup\"\x9c\x02\n" +
+	"\x06lookup\"\x90\x03\n" +
 	"\x12SubscriptionStatus\x12\"\n" +
 	"\fsubscription\x18\x01 \x01(\tR\fsubscription\x12'\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x11.whistle.v1.StateR\x05state\x12\x1a\n" +
@@ -3504,7 +3557,13 @@ const file_whistle_v1_whistle_proto_rawDesc = "" +
 	"\aattempt\x18\x05 \x01(\rR\aattempt\x12\x19\n" +
 	"\bretry_at\x18\x06 \x01(\x03R\aretryAt\x12$\n" +
 	"\x0edead_letter_id\x18\a \x01(\tR\fdeadLetterId\x12,\n" +
-	"\x12history_expires_at\x18\b \x01(\x03R\x10historyExpiresAt\"\x9c\x03\n" +
+	"\x12history_expires_at\x18\b \x01(\x03R\x10historyExpiresAt\x12\x1e\n" +
+	"\n" +
+	"checkpoint\x18\t \x01(\x04R\n" +
+	"checkpoint\x12-\n" +
+	"\x12continuation_count\x18\n" +
+	" \x01(\rR\x11continuationCount\x12#\n" +
+	"\rfailure_count\x18\v \x01(\rR\ffailureCount\"\x9c\x03\n" +
 	"\x10GetEventResponse\x12%\n" +
 	"\x0epublication_id\x18\x01 \x01(\tR\rpublicationId\x12\x14\n" +
 	"\x05topic\x18\x02 \x01(\tR\x05topic\x12\x0e\n" +
@@ -3522,7 +3581,7 @@ const file_whistle_v1_whistle_proto_rawDesc = "" +
 	" \x01(\x03R\n" +
 	"canceledAt\x12\x1f\n" +
 	"\vcanceled_by\x18\v \x01(\tR\n" +
-	"canceledBy\"\xe9\x06\n" +
+	"canceledBy\"\xdd\a\n" +
 	"\rHistoryRecord\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x04R\brevision\x12%\n" +
 	"\x0epublication_id\x18\x02 \x01(\tR\rpublicationId\x12\"\n" +
@@ -3555,7 +3614,12 @@ const file_whistle_v1_whistle_proto_rawDesc = "" +
 	"\vrecorded_at\x18\x17 \x01(\x03R\n" +
 	"recordedAt\x12!\n" +
 	"\fsettled_next\x18\x18 \x01(\x04R\vsettledNext\x12%\n" +
-	"\x0elease_extended\x18\x19 \x01(\bR\rleaseExtended\"\xc1\x01\n" +
+	"\x0elease_extended\x18\x19 \x01(\bR\rleaseExtended\x12\x1e\n" +
+	"\n" +
+	"checkpoint\x18\x1a \x01(\x04R\n" +
+	"checkpoint\x12-\n" +
+	"\x12continuation_count\x18\x1b \x01(\rR\x11continuationCount\x12#\n" +
+	"\rfailure_count\x18\x1c \x01(\rR\ffailureCount\"\xc1\x01\n" +
 	"\x1aListDeliveryHistoryRequest\x12\x1c\n" +
 	"\tnamespace\x18\x1f \x01(\tR\tnamespace\x12%\n" +
 	"\x0epublication_id\x18\x01 \x01(\tR\rpublicationId\x12\"\n" +
@@ -3640,7 +3704,7 @@ const file_whistle_v1_whistle_proto_rawDesc = "" +
 	"\x0fREASON_OBSOLETE\x10\n" +
 	"\x12\x18\n" +
 	"\x14REASON_UNPROCESSABLE\x10\v\x12\x16\n" +
-	"\x12REASON_TTL_EXPIRED\x10\f*\xa7\x02\n" +
+	"\x12REASON_TTL_EXPIRED\x10\f*\xbc\x02\n" +
 	"\x05State\x12\x15\n" +
 	"\x11STATE_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14STATE_AWAITING_RELAY\x10\x01\x12\x0f\n" +
@@ -3655,7 +3719,8 @@ const file_whistle_v1_whistle_proto_rawDesc = "" +
 	"\x0fSTATE_SCHEDULED\x10\n" +
 	"\x12\x12\n" +
 	"\x0eSTATE_CANCELED\x10\v\x12\x15\n" +
-	"\x11STATE_TTL_EXPIRED\x10\f2\xdd\t\n" +
+	"\x11STATE_TTL_EXPIRED\x10\f\x12\x13\n" +
+	"\x0fSTATE_CONTINUED\x10\r2\xdd\t\n" +
 	"\x0eWhistleService\x12B\n" +
 	"\aPublish\x12\x1a.whistle.v1.PublishRequest\x1a\x1b.whistle.v1.PublishResponse\x12N\n" +
 	"\rLookupPublish\x12 .whistle.v1.LookupPublishRequest\x1a\x1b.whistle.v1.PublishResponse\x12Z\n" +

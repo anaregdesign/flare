@@ -137,7 +137,7 @@ export class WhistleClient {
     const { subscription, lane, partition, consumer } = request;
     const { delivery: d, receipt: r } = await this.#call(pb.WhistleService.method.pull, request, options);
     if (!d && !r) return {};
-    checkResponse(validDelivery(d) && d.namespace === this.#namespace && d.pushDeadline === 0n && d.subscription === subscription &&
+    checkResponse(validDelivery(d, 32) && d.namespace === this.#namespace && d.pushDeadline === 0n && d.subscription === subscription &&
       d.lane === lane && d.partition === partition && r && r.namespace === this.#namespace && r.subscription === subscription &&
       r.lane === lane && r.partition === partition && r.consumer === consumer &&
       r.publicationId === d.publicationId && r.cycle === d.cycle && r.deliveryId === d.deliveryId &&

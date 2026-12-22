@@ -73,6 +73,7 @@ const (
 	StateScheduled     = pb.State_STATE_SCHEDULED
 	StateCanceled      = pb.State_STATE_CANCELED
 	StateTTLExpired    = pb.State_STATE_TTL_EXPIRED
+	StateContinued     = pb.State_STATE_CONTINUED
 )
 
 // ByPublicationID looks up the ID returned by Publish.

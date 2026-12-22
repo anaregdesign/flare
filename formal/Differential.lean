@@ -1,5 +1,6 @@
 import Settlement
 import History
+import PushContinue
 
 open Whistle
 
@@ -110,7 +111,34 @@ def pushCase (ttl status observed conflicts : Nat) (mode : String)
   let outcome := s!"{run.submissions.length} {verdict} {phase} {h.opened + h.closed}"
   s!"{input} {outcome} {watermark 0 h} {h.opened - h.closed} {cause}"
 
+-- Wire adapter for real HTTP. Each step supplies one status and an
+-- ordered list of raw marker values. Project durable state after restart.
+open PushContinue in
+def continueCase (chain : List (Nat × List String)) : IO Unit := do
+  let mut s := Examples.start
+  let mut inputs : Array String := #[]
+  let mut states : Array String := #[]
+  for (status, values) in chain do
+    let now := max 1000 s.due
+    let before := s
+    s := Examples.deliver s now status (values.map String.toList)
+    inputs := inputs.push s!"{status}/{String.intercalate "|" values}"
+    let outcome := match s.phase with
+      | .acked => "ack"
+      | .held => "held"
+      | .idle => if before.progress < s.progress then "continue" else "retry"
+      | _ => "unexpected"
+    let due := if s.phase == .idle then s.due else 0
+    states := states.push s!"{outcome}/{s.attempt}/{s.progress}/{s.continued}/{s.failures}/{due}/{PushContinue.watermark s 0}"
+  IO.println s!"continue {String.intercalate ";" inputs.toList} {String.intercalate ";" states.toList}"
+
 def main : IO Unit := do
+  let long := (List.range 33).map fun i => (409,[toString (i+1)])
+  for pre in [[],[(500,[])],[(409,["2"])],[(500,[]),(409,["2"])],long] do
+    for status in [202,204,409,500] do
+      for vs in [[],["0"],["1"],["2"],["34"],["01"],["+1"],["1,2"],["1","2"],
+          ["18446744073709551615"],["18446744073709551616"]] do
+        continueCase (pre ++ [(status,vs)])
   for ttl in [0,1,500,29999,30000,30001,60000] do
     for age in [0,1,499,500,29999,30000,30001,60000] do
       for target in [0,29999,30001,60000,300000,300001] do

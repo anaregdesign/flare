@@ -16,7 +16,9 @@ import (
 
 type workerSender func() int
 
-func (send workerSender) Send(context.Context, []byte) (int, error) { return send(), nil }
+func (send workerSender) Send(context.Context, []byte, *uint64) (int, uint64, error) {
+	return send(), 0, nil
+}
 
 func pushWorker(t *testing.T, send workerSender) (*fixture, storage.Scope) {
 	t.Helper()
@@ -142,7 +144,7 @@ func TestPushWorkerRechecksActiveHeadAfterRemoteSettlement(t *testing.T) {
 		start := time.Now()
 		go func() {
 			time.Sleep(100 * time.Millisecond)
-			if _, err := remote.settle(f.ctx, r, outcome{receipt: claim.receipt, nonce: claim.nonce, status: 204}); err != nil {
+			if _, err := remote.settle(f.ctx, r, outcome{receipt: claim.receipt, nonce: claim.nonce, status: 204, pushLease: claim.pushLease}); err != nil {
 				t.Error(err)
 			}
 		}()

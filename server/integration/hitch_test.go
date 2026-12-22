@@ -29,7 +29,7 @@ func exerciseHitch(t *testing.T, embedded bool) {
 		if strings.HasPrefix(env, "WHISTLE_NAMESPACES=") {
 			env = strings.Replace(env, `"name":"reconcile"`, `"name":"reconcile","tick_on_assignment":true,"tick_interval":"24h"`, 1)
 			env = strings.Replace(env, `"name":"pull"`, `"name":"pull","max_in_flight":1,"min_interval":"5ms"`, 1)
-			f.env[i] = strings.Replace(env, `"name":"push"`, `"name":"push","retry":{"max_attempts":2,"initial_backoff":"250ms","jitter":true}`, 1)
+			f.env[i] = strings.Replace(env, `"name":"push"`, `"name":"push","max_continuations":33,"retry":{"max_attempts":2,"initial_backoff":"250ms","jitter":true}`, 1)
 		}
 	}
 	f.start()
@@ -153,6 +153,7 @@ func exerciseHitch(t *testing.T, embedded bool) {
 	}
 
 	f.checkDeliveryControls()
+	f.checkContinue()
 
 	t.Log("enable periodic ticks and observe authenticated Push and Pull without a publisher")
 	f.stop()
@@ -385,5 +386,35 @@ func (f *fixture) checkDeliveryControls() {
 	records := f.history(scheduled.PublicationId, "pull")
 	if len(records) != 3 || !records[1].LeaseExtended || records[2].Deadline != want {
 		t.Fatalf("extended lease history = %v", records)
+	}
+}
+
+// Exercise both the standalone image and the separately hosted workers.
+func (f *fixture) checkContinue() {
+	t := f.t
+	t.Log("continue one publication 33 times under a two-failure budget")
+	msg := &sdk.Message{Topic: "jobs", Id: "bounded", Data: []byte("immutable")}
+	pub, err := f.publisher.Publish(t.Context(), msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.confirm(f.receive(sdk.LaneNormal, pub.PublicationId, 1))
+	f.waitSettled("pull", sdk.LaneNormal, 6)
+	f.waitSettled("push", sdk.LaneNormal, 6)
+	calls := f.pushes(msg.Id)
+	rows := f.history(pub.PublicationId, "push")
+	if len(calls) != 34 || len(rows) != 68 {
+		t.Fatalf("got %d Push calls and %d history rows", len(calls), len(rows))
+	}
+	for i, d := range calls {
+		h := rows[2*i+1]
+		if d.Attempt != uint32(i+1) || d.PublicationId != pub.PublicationId || d.Offset != 5 || !proto.Equal(d.Message, msg) ||
+			d.DeliveryId != h.DeliveryId || h.FailureCount != 0 || h.Checkpoint != uint64(min(i+1, 33)) || h.ContinuationCount != uint32(h.Checkpoint) {
+			t.Fatalf("unexpected Push %d, history %v", i+1, h)
+		}
+		if i < 33 && (h.Outcome != sdk.StateContinued || h.HttpStatus != 409 || h.SettledNext != 5 || h.RetryAt != h.FinishedAt) ||
+			i == 33 && (h.Outcome != sdk.StateAcknowledged || h.HttpStatus != 204 || h.SettledNext != 6) {
+			t.Fatalf("unexpected close %v", h)
+		}
 	}
 }

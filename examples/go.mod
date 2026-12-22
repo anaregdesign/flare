@@ -5,8 +5,8 @@ go 1.26.11
 require (
 	cloud.google.com/go/auth v0.24.8
 	connectrpc.com/connect v1.21.1
-	github.com/anaregdesign/whistle/pb v0.6.0
-	github.com/anaregdesign/whistle/sdks/go v0.10.0
+	github.com/anaregdesign/whistle/pb v0.7.0
+	github.com/anaregdesign/whistle/sdks/go v0.11.0
 	google.golang.org/protobuf v1.36.12
 )
 

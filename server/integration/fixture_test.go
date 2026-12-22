@@ -74,6 +74,20 @@ func newFixture(t *testing.T) *fixture {
 		f.pushTime[d.Message.Id] = time.Now()
 		f.pushed[d.Message.Id] = append(f.pushed[d.Message.Id], d)
 		f.mu.Unlock()
+		if d.Message.Id == "bounded" {
+			n, err := sdk.PushProgress(r.Header)
+			if err != nil || n != uint64(d.Attempt)-1 || n > 33 {
+				t.Errorf("attempt %d received offer %d: %v", d.Attempt, n, err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			if n < 33 {
+				if err := sdk.ContinuePush(w, n+1); err != nil {
+					t.Error(err)
+				}
+				return
+			}
+		}
 		if d.Message.Id == "first" && d.Attempt == 1 {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return

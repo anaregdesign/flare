@@ -16,6 +16,7 @@ import Schedule
 import DeliveryPolicy
 import Flow
 import Settlement
+import PushContinue
 import History
 import Sdk
 import ClientParity
@@ -26,10 +27,30 @@ open Lean
 -- dependency outside Lean's three standard logical assumptions.
 run_cmd do
   let env ← getEnv
-  let mods := #[`Scale, `Receiver, `Handoff, `Namespace, `Hosting, `Authentication, `ServiceOperations, `Configuration, `Publication, `Dispatch, `Recovery, `Transport, `Whistle, `Schedule, `DeliveryPolicy, `Flow, `Settlement, `History, `Sdk, `ClientParity]
+  let mods := #[`Scale, `Receiver, `Handoff, `Namespace, `Hosting, `Authentication, `ServiceOperations, `Configuration, `Publication, `Dispatch, `Recovery, `Transport, `Whistle, `Schedule, `DeliveryPolicy, `Flow, `Settlement, `PushContinue, `History, `Sdk, `ClientParity]
   let allowed := #[`propext, `Classical.choice, `Quot.sound]
   -- Require public contract lemmas as well as checking their dependencies.
   for required in #[ `Whistle.Scale.partition_range, `Whistle.Scale.high_partition, `Whistle.Scale.slot_roundtrip, `Whistle.Scale.slot_unique, `Whistle.Scale.quota, `Whistle.Scale.exact, `Whistle.Scale.oversized, `Whistle.Scale.large, `Whistle.Scale.preserved, `Whistle.Scale.pending, `Whistle.Scale.selected, `Whistle.Scale.assigned_exact, `Whistle.Scale.standby, `Whistle.Scale.unchanged, `Whistle.Scale.stale, `Whistle.Scale.bounded_cleanup, `Whistle.Scale.independent,
+      `Whistle.PushContinue.stopped_reply, `Whistle.PushContinue.uncertain_stop,
+      `Whistle.PushContinue.stays_fenced, `Whistle.PushContinue.Examples.lost_then_restart,
+      `Whistle.PushContinue.marker_bound, `Whistle.PushContinue.ack_requires_settlement,
+      `Whistle.PushContinue.stalled, `Whistle.PushContinue.overflow,
+      `Whistle.PushContinue.exact_more, `Whistle.PushContinue.success_iff,
+      `Whistle.PushContinue.disabled, `Whistle.PushContinue.continuation,
+      `Whistle.PushContinue.no_retire, `Whistle.PushContinue.exhausted,
+      `Whistle.PushContinue.stale, `Whistle.PushContinue.conflict,
+      `Whistle.PushContinue.no_blind_retry, `Whistle.PushContinue.committed_more,
+      `Whistle.PushContinue.initial, `Whistle.PushContinue.stable,
+      `Whistle.PushContinue.failure_safe, `Whistle.PushContinue.close_safe,
+      `Whistle.PushContinue.settle_safe, `Whistle.PushContinue.preserves,
+      `Whistle.PushContinue.trace, `Whistle.PushContinue.bounded_attempt,
+      `Whistle.PushContinue.fresh, `Whistle.PushContinue.paused,
+      `Whistle.PushContinue.elapsed, `Whistle.PushContinue.duplicate,
+      `Whistle.PushContinue.old_cycle, `Whistle.PushContinue.old_attempt,
+      `Whistle.PushContinue.late, `Whistle.PushContinue.dispatch_fence,
+      `Whistle.PushContinue.Examples.long_run, `Whistle.PushContinue.Examples.interleaved,
+      `Whistle.PushContinue.Examples.protocol, `Whistle.PushContinue.Examples.uncertainty,
+      `Whistle.PushContinue.Examples.cutoff,
       `Whistle.Receiver.independent, `Whistle.Receiver.exact, `Whistle.Receiver.capacity,
       `Whistle.Receiver.bind_iff, `Whistle.Receiver.blocked, `Whistle.Receiver.returned,
       `Whistle.Receiver.parked_until_resume, `Whistle.Receiver.parked_free,
@@ -58,3 +79,36 @@ run_cmd do
               throwError "Theorem {name} depends on {a}"
           thms := thms + 1
   logInfo m!"{mods.size} modules, {thms} checked theorem declarations."
+
+-- Issue #58. Check key statements independently of declaration names.
+section
+open Whistle Whistle.PushContinue
+
+example (p : Policy) (s : Head) (f : Frame) (n : Nat) :
+    classify p s f = .more n ↔
+      f.obs.observed < DeliveryPolicy.pushDeadline f.obs.lease f.obs.sent f.obs.timeout ∧
+      f.obs.observedTick < f.obs.sentTick + f.obs.timeout ∧ f.obs.status = 409 ∧
+      s.continued < p.limit ∧ s.progress < n ∧ n = marker f.values :=
+  exact_more p s f n
+
+example (p : Policy) (s : Head) (f : Frame) (now sample n offset : Nat)
+    (more : classify p s f = .more n) :
+    let t := close p s f now sample
+    t.job = s.job ∧ t.cycle = s.cycle ∧ t.attempt = s.attempt ∧ t.phase = .idle ∧
+    t.due = now ∧ t.progress = n ∧ s.progress < n ∧ t.continued = s.continued + 1 ∧
+    t.failures = s.failures ∧ watermark t offset = offset :=
+  continuation p s f now sample n offset more
+
+example (p : Policy) (j : Job) (as : List Action) :
+    (run p { job := j } as).attempt ≤ 65567 :=
+  bounded_attempt p j as
+
+example (p : Policy) (s : Head) (f : Frame) (sample : Nat)
+    (r : Settlement.PushRead) (rs : List Settlement.PushRead) (other : r.reply ≠ .conflict) :
+    settle p s f sample (r :: rs) = settle p s f sample [r] :=
+  no_blind_retry p s f sample r rs other
+
+example (p : Policy) (s : Head) (as : List Action) (ok : Safe p s) :
+    Fenced s.cycle s.attempt (run p (stop s) as) :=
+  stays_fenced p (stop s) as ok _ _ (by simp [Fenced, stop])
+end

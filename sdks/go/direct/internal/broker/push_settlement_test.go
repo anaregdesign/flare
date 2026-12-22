@@ -190,10 +190,10 @@ func TestPushDeadlineBeforeSettlementApply(t *testing.T) {
 
 type pushDeadlineProbe struct{ budget time.Duration }
 
-func (p *pushDeadlineProbe) Send(ctx context.Context, _ []byte) (int, error) {
+func (p *pushDeadlineProbe) Send(ctx context.Context, _ []byte, _ *uint64) (int, uint64, error) {
 	d, _ := ctx.Deadline()
 	p.budget = time.Until(d)
-	return 204, nil
+	return 204, 0, nil
 }
 
 func TestPushHTTPBudgetIncludesReservationDelay(t *testing.T) {

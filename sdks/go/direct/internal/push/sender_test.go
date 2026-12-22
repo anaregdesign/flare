@@ -57,7 +57,7 @@ func TestSend(t *testing.T) {
 				}
 				got, err := io.ReadAll(r.Body)
 				if err != nil || string(got) != body || r.Method != http.MethodPost ||
-					r.Header.Get("Authorization") != "Bearer secret" || r.Header.Get("Content-Type") != "application/json" {
+					r.Header.Get("Authorization") != "Bearer secret" || r.Header.Get("Content-Type") != "application/json" || r.Header.Values("Whistle-Progress") != nil {
 					t.Errorf("unexpected delivery %v %v %q %v", r.Method, r.Header, got, err)
 				}
 				w.Header().Set("Location", "/other")
@@ -71,7 +71,7 @@ func TestSend(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 			defer cancel()
-			got, err := s.Send(ctx, []byte(body))
+			got, _, err := s.Send(ctx, []byte(body), nil)
 			if got != status {
 				t.Fatalf("status=%d", got)
 			}
@@ -117,10 +117,10 @@ func TestGoogleIDToken(t *testing.T) {
 	s.client.Transport = target.Client().Transport
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	if _, err := s.Send(ctx, []byte("{}")); err == nil || strings.Contains(err.Error(), "secret") || delivered.Load() != 0 {
+	if _, _, err := s.Send(ctx, []byte("{}"), nil); err == nil || strings.Contains(err.Error(), "secret") || delivered.Load() != 0 {
 		t.Fatalf("failed token lookup must stop delivery, got %v", err)
 	}
-	if _, err := s.Send(ctx, []byte("{}")); err != nil || delivered.Load() != 1 {
+	if _, _, err := s.Send(ctx, []byte("{}"), nil); err != nil || delivered.Load() != 1 {
 		t.Fatalf("authenticated delivery failed, got %v", err)
 	}
 }
@@ -139,17 +139,45 @@ func TestSendDeadlineAndCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Send(t.Context(), []byte("{}")); err == nil {
+	if _, _, err := s.Send(t.Context(), []byte("{}"), nil); err == nil {
 		t.Fatal("accepted unbounded dispatch")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	cancel()
-	if _, err := s.Send(ctx, []byte("{}")); !errors.Is(err, context.Canceled) {
+	if _, _, err := s.Send(ctx, []byte("{}"), nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled delivery = %v", err)
 	}
 	ctx, cancel = context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	if _, err := s.Send(ctx, []byte("{}")); !errors.Is(err, context.DeadlineExceeded) {
+	if _, _, err := s.Send(ctx, []byte("{}"), nil); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("slow delivery = %v", err)
+	}
+}
+
+func TestContinueRequiresOfferAndHeader(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Whistle-Progress") == "" {
+			w.Header().Set("Whistle-Continue", "1")
+			w.WriteHeader(409)
+			return
+		}
+		// Neither a trailer nor the body authorizes partial success.
+		w.Header().Set("Trailer", "Whistle-Continue")
+		w.WriteHeader(409)
+		_, _ = io.WriteString(w, "1")
+		w.Header().Set("Whistle-Continue", "1")
+	}))
+	defer server.Close()
+	s, err := New(server.URL, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	for _, offer := range []*uint64{nil, new(uint64)} {
+		status, marker, err := s.Send(ctx, []byte("{}"), offer)
+		if status != 409 || marker != 0 || err == nil {
+			t.Fatal(status, marker, err)
+		}
 	}
 }

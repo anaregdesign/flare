@@ -171,6 +171,7 @@ func (b *Broker) operate(ctx context.Context, caller string, req operation) (*pb
 				return err
 			}
 			x.Cycle++
+			x.Continued, x.Failures = 0, 0 // Preserve the checkpoint across Redrive.
 			x.Attempt, x.Delivery, x.Dead, x.Reserved, x.Deadline = 0, "", "", 0, 0
 			envelope := &pb.Delivery{Message: msg, Subscription: x.Group, Cycle: x.Cycle, PublicationId: x.ID, Origin: x.Origin}
 			if err = enqueue(tx, r.retry, rowKey(x.ID, x.Group), envelope, nil); err != nil {

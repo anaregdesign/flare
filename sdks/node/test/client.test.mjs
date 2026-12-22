@@ -82,6 +82,7 @@ test("reject inconsistent replies, including a mismatched Pull identity", async 
     ["setPaused", pause, { ...paused, revision: offset }],
     ["extendLease", { receipt, deadline: 60000n }, { deadline: 59999n }],
     ["pull", poll, { delivery, receipt: { ...receipt, consumer: "other" } }],
+    ["pull", poll, { delivery: { ...delivery, attempt: 33 }, receipt }],
     ["pull", poll, { delivery: { ...delivery, offset: 0n }, receipt }],
     ["pull", poll, { delivery: { ...delivery, pushDeadline: 500n }, receipt }],
     ...[{ lane: Lane.REDRIVE }, { partitions: 1 }, { hitchNext: offset + 2n }, { backlog: 0n },

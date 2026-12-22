@@ -4,10 +4,10 @@ cloud.google.com/go/compute/metadata v0.10.0 h1:pyKMUQSwchgkIBBJGdILqQbs/BNJXqwS
 cloud.google.com/go/compute/metadata v0.10.0/go.mod h1:rGFHRrIif570kSibjFTMbt6/4/tzgJWFGI/HVol4GIk=
 connectrpc.com/connect v1.21.1 h1:h2kacdlzXpZU2OQFSv98xkjYXNUSr/ptxmGVbS/+CRM=
 connectrpc.com/connect v1.21.1/go.mod h1:fhMcVJ5w6r/yTYhnkEbW6+sIF7OZ5Ay7KYgmfebh2ek=
-github.com/anaregdesign/whistle/pb v0.6.0 h1:gOh2tCbbPU93y3+LmcbA+uRjKWoQnB3Yi00x9hnLT4g=
-github.com/anaregdesign/whistle/pb v0.6.0/go.mod h1:9U9M8kXVrMtk6U+8wI/39dVEAhRgHyWE1CU8mRqdGKM=
-github.com/anaregdesign/whistle/sdks/go v0.10.0 h1:qDHEUmL+afoBDFxE76LhFFKdeplw2U+ECAqoiJajRzg=
-github.com/anaregdesign/whistle/sdks/go v0.10.0/go.mod h1:CzryeAFKhpRAjhVQ1axilbhmJKAePlNuYoA825OIQDg=
+github.com/anaregdesign/whistle/pb v0.7.0 h1:jnpYp1IqXUJUin1bUCnPooHt3SCH8dCrRZdlHFT4kns=
+github.com/anaregdesign/whistle/pb v0.7.0/go.mod h1:9U9M8kXVrMtk6U+8wI/39dVEAhRgHyWE1CU8mRqdGKM=
+github.com/anaregdesign/whistle/sdks/go v0.11.0 h1:Ce5WySobC6fKCnS7c9YsXsPBOUWXAFhkHfvuiAskfu4=
+github.com/anaregdesign/whistle/sdks/go v0.11.0/go.mod h1:sUxsQWUGQKTLJBuGLOf+HsyIUE/u9OuoATcMMSMnt1M=
 github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=
 github.com/cespare/xxhash/v2 v2.3.0/go.mod h1:VGX0DQ3Q6kWi7AoAeZDth3/j3BFtOZR5XLFGgcrjCOs=
 github.com/felixge/httpsnoop v1.1.0 h1:3YtUj32ZZkqZtt3sZZsClsymw/QDuVfpNhoA31zeORc=
