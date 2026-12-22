@@ -5,8 +5,11 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -338,6 +341,38 @@ func TestDedicatedTimeout(t *testing.T) {
 		cancel()
 		if err := <-done; err != nil || time.Since(start) != 7*time.Second || s.releases.Load() != 0 {
 			t.Fatalf("drain timeout: %v after %v, releases=%d", err, time.Since(start), s.releases.Load())
+		}
+	})
+}
+
+func TestScaleDeadline(t *testing.T) {
+	data, err := os.ReadFile("testdata/deadline.tsv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		var joined, remaining int64
+		if _, err := fmt.Sscan(line, &joined, &remaining); err != nil {
+			t.Fatal(err)
+		}
+		when := start.Add(time.Duration(joined) * time.Millisecond)
+		if got := cleanupDeadline(start).Sub(when); got != time.Duration(remaining)*time.Millisecond {
+			t.Fatal(line, got)
+		}
+	}
+	synctest.Test(t, func(t *testing.T) {
+		r, s := newTestRuntime(t)
+		s.blockRelease = true
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan error, 1)
+		go func() { done <- r.RunWorkers(ctx) }()
+		synctest.Wait()
+		began := time.Now()
+		cancel()
+		if err := <-done; err != nil || time.Since(began) != 9*time.Second || s.releases.Load() != 1 {
+			t.Fatal("unconfirmed release exceeded budget", err, time.Since(began), s.releases.Load())
 		}
 	})
 }

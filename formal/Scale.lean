@@ -110,6 +110,14 @@ theorem unchanged (e g r e' g' r' : Nat) (owner cluster : Bool) :
 theorem stale (e g r e' g' r' : Nat) (h : e ≠ e' ∨ g ≠ g' ∨ r ≠ r') :
     pinned e g r e' g' r' true true = false := by simp [pinned]; omega
 
+-- WH-RUN-02. Both phases use the original shutdown clock. Reclaim
+-- unused join time without extending the total budget by a millisecond.
+def remaining (elapsed : Nat) := 9000 - elapsed
+
+theorem bounded_cleanup (elapsed : Nat) (joined : elapsed ≤ 7000) :
+    elapsed + remaining elapsed = 9000 ∧ 2000 ≤ remaining elapsed := by
+  unfold remaining; omega
+
 -- WH-RUN-03. An additional route does not multiply logical credit.
 def payload (frames _destinations : Nat) := frames * 328192
 theorem independent (frames routes : Nat) (h : frames ≤ 8) :

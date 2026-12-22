@@ -58,7 +58,7 @@ WHISTLE_TEST_DIRECT=1 scripts/check-hitch.sh
 
 The [configuration and allocation contract](scaling.md) uses
 [Scale](../formal/Scale.lean). [CI](../scripts/check-hosting.sh) regenerates
-200 scale decisions and six partition boundaries, checks them against Go
+200 scale decisions, five shutdown budgets and six partition boundaries, checks them against Go
 and runs the following race tests. The TypeScript SDK consumes the same
 partition boundaries on Node.js and Bun.
 
@@ -68,7 +68,7 @@ partition boundaries on Node.js and Bun.
 | WH-CAP-02 | `exact`, `oversized` | `TestScaleRegistration` exercises exact and insufficient budgets. `TestManagedHitch` edits an unrelated Topic with active replicas. |
 | WH-CAP-03 | `preserved`, `pending` | `TestScaleCutover` rejects pending schedules, retained bodies, unmatched offsets, stale writes and mixed revisions. `TestManagedHitch` verifies expansion, saved publication and receipt replay. |
 | WH-RUN-01 | `selected`, `slot_roundtrip`, `slot_unique` | `TestScaleWireOrder` checks one-to-one membership through 8,194 positions. `TestManagedHitch` exercises a managed roster with live Pull and retrying Push. |
-| WH-RUN-02 | `standby`, `unchanged`, `stale` | `TestScaleAllocation` covers empty allocation, replacement and batched handoff. Handoff and receiver tests check uncertain outcomes and replays. |
+| WH-RUN-02 | `standby`, `unchanged`, `stale`, `bounded_cleanup` | `TestScaleDeadline` checks the original nine-second budget at five join times. `TestScaleAllocation` covers empty allocation, replacement and batched handoff. Handoff and receiver tests check uncertain outcomes and replays. |
 | WH-RUN-03 | `independent` and the Flow invariants | `TestScaleFlowContention` races 16 reservations for four shared permits. Receiver tests distinguish invalid configuration from retryable pressure. |
 
 The [live operator fixture](../server/integration/scale_test.go) runs from

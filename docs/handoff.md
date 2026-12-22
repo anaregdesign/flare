@@ -28,8 +28,9 @@ Reject Assignment release before quiescence. Use one pass per worker run and bou
 concurrency across all Namespaces. The host may escalate to Camp `Drain`
 on timeout and skip release. Closing a borrowed registration alone must
 never terminate the shared pool. An RPC-only host has nothing to release.
-A dedicated `RunWorkers` handles cancellation itself, allowing seven seconds
-to join and up to two seconds for release. On timeout cancel remaining work,
+A dedicated `RunWorkers` handles cancellation itself. Allow nine seconds
+for cleanup, up to seven seconds to join and the remaining budget for
+release. On timeout cancel remaining work,
 join and leave recovery to expiry. Cleanup depends on cooperative I/O.
 
 **WH-HO-02** Use batch controls to inspect the Assignment of each protected Group used by this worker run, including

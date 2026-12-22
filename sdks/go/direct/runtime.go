@@ -223,6 +223,10 @@ func (r *Runtime) RunWorkers(ctx context.Context) error {
 	return err
 }
 
+// Reclaim unused join time for conditional release without extending
+// the nine-second dedicated cleanup budget.
+func cleanupDeadline(start time.Time) time.Time { return start.Add(9 * time.Second) }
+
 // runDedicated separates shutdown from cancellation of admitted steps.
 // Closing Direct itself can still interrupt a blocked step with Drain.
 func (r *Runtime) runDedicated(ctx context.Context, pool *workerpool.Pool) error {
@@ -236,8 +240,9 @@ func (r *Runtime) runDedicated(ctx context.Context, pool *workerpool.Pool) error
 		return err
 	case <-ctx.Done():
 	}
+	started := time.Now()
 	pool.Quiesce()
-	drain, cancel := context.WithTimeout(context.WithoutCancel(ctx), 7*time.Second)
+	drain, cancel := context.WithDeadline(context.WithoutCancel(ctx), started.Add(7*time.Second))
 	defer cancel()
 	select {
 	case err := <-done:
@@ -252,7 +257,7 @@ func (r *Runtime) runDedicated(ctx context.Context, pool *workerpool.Pool) error
 		slog.Warn("Whistle worker drain timed out, leaving Assignments to expire")
 		return <-done
 	}
-	handoff, stop := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	handoff, stop := context.WithDeadline(context.WithoutCancel(ctx), cleanupDeadline(started))
 	defer stop()
 	if err := broker.ReleaseAssignments(handoff, r.brokers); err != nil {
 		slog.Warn("Whistle Assignment release unconfirmed, relying on expiry")

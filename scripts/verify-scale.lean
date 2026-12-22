@@ -6,6 +6,10 @@ def main (args : List String) : IO Unit := do
     for p in [0,255,256,4095,4294967294,4294967295] do
       IO.println s!"{p} {validPartition p}"
     return
+  if args == ["deadline"] then
+    for n in [0,1,1250,6999,7000] do
+      IO.println s!"{n} {remaining n}"
+    return
   for n in [0,1,33,34] do
     for s in [0,2,258,514,8194,8195,4294967296] do
       for b in [17,16781120,268435456] do

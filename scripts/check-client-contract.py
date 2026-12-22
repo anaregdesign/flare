@@ -110,7 +110,7 @@ HANDOFF_TERMS = {
     "WH-HOST-02": ["Hitch", "protected Group", "Group", "Topic", "principal", "generation", "incarnation"],
     "WH-HOST-06": ["shutdown", "drain", "drains", "cancellation", "timeout", "joins", "join"],
     "WH-HO-01": ["budget", "handoff", "cooperative", "I/O", "concurrency", "escalate", "seconds",
-                 "seven", "idle", "replacement", "replica", "cleanup", "bounded"],
+                 "seven", "nine", "idle", "replacement", "replica", "cleanup", "bounded"],
     "WH-HO-02": ["roster", "managed", "batch", "controls", "routing", "revision", "conditional", "stale", "protected", "static", "pinned", "cluster", "ambiguous",
                  "Attempt", "inspect", "settled", "fences", "fencing", "commits", "current",
                  "outstanding", "unconfirmed", "native", "Consumer", "lease", "token", "ACK",
