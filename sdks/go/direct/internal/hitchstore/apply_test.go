@@ -49,7 +49,7 @@ func guarded() storage.Change {
 
 func TestApplySingleGuardedDecision(t *testing.T) {
 	space := &writeSpace{applyResult: &sdk.ApplyResponse{Result: &sdk.ApplyResponse_Applied{Applied: &sdk.Applied{}}}}
-	store := Store{space: space}
+	store := Store{space: space, bindings: map[string]*sdk.TopicMetadata{"jobs": {Revision: 3}}}
 	if err := store.Apply(t.Context(), guarded()); err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestApplySingleGuardedDecision(t *testing.T) {
 			sdk.CheckRevision([]byte("old"), []byte("revision")),
 		},
 		Mutations:    []*sdk.Mutation{sdk.PutMutation([]byte("new"), []byte("descriptor")), sdk.DeleteMutation([]byte("old"))},
-		Publications: []*sdk.Publication{{TopicId: "jobs", Key: []byte("new"), Payload: []byte("payload")}},
+		Publications: []*sdk.Publication{{TopicId: "jobs", RoutingRevision: 3, Key: []byte("new"), Payload: []byte("payload")}},
 	}
 	if space.prepares != 1 || space.applies != 1 || space.lookups != 0 || !proto.Equal(space.applied, want) {
 		t.Fatalf("expected one prepared Apply, got %+v", space)
@@ -99,7 +99,7 @@ func TestApplyReconcilesExactOperation(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			space := &writeSpace{applyResult: tc.result, applyErr: tc.err, lookupResult: tc.lookup, lookupErr: tc.lookupErr}
-			store := Store{space: space}
+			store := Store{space: space, bindings: map[string]*sdk.TopicMetadata{"jobs": {Revision: 3}}}
 			err := store.Apply(t.Context(), guarded())
 			if !errors.Is(err, tc.want) || space.prepares != 1 || space.applies != 1 || space.lookups != tc.lookups ||
 				space.applied != space.prepared || tc.lookups != 0 && space.lookedUp != space.prepared {
@@ -126,7 +126,7 @@ func TestRejectInvalidTransactionsBeforeDispatch(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			space := &writeSpace{}
-			store := Store{space: space}
+			store := Store{space: space, bindings: map[string]*sdk.TopicMetadata{"jobs": {Revision: 3}}}
 			c := guarded()
 			change(&c)
 			if err := store.Apply(t.Context(), c); err == nil || space.prepares != 0 || space.applies != 0 {
@@ -135,7 +135,7 @@ func TestRejectInvalidTransactionsBeforeDispatch(t *testing.T) {
 		})
 	}
 	space := &writeSpace{prepareErr: sdk.ErrResourceExhausted}
-	store := Store{space: space}
+	store := Store{space: space, bindings: map[string]*sdk.TopicMetadata{"jobs": {Revision: 3}}}
 	if err := store.Apply(t.Context(), guarded()); !errors.Is(err, storage.ErrFull) || space.applies != 0 {
 		t.Fatalf("invalid PrepareApply = %v, calls %+v", err, space)
 	}

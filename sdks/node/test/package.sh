@@ -9,7 +9,7 @@ case "${1:-}" in
     anaregdesign-whistle-sdk@*|/*) artifact=$1 ;;
     *) artifact="$sdk/$1" ;;
 esac
-cp test/{client.test.mjs,push.test.mjs,server.mjs,pki.mjs,consumer.ts} "$consumer/"
+cp test/{client.test.mjs,push.test.mjs,partition.tsv,server.mjs,pki.mjs,consumer.ts} "$consumer/"
 cp test/tls.mjs "$consumer/tls.test.mjs"
 cd "$consumer"
 printf '%s\n' '{"private":true,"type":"module"}' > package.json

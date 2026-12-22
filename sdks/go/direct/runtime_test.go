@@ -49,7 +49,7 @@ func (s *blockingStore) Inspect(_ context.Context, scope storage.Scope) (storage
 	return storage.Progress{Owner: owner, Epoch: 7, Partitions: 1, Principals: []string{"coordinator"}, Incarnation: []byte("cluster")}, nil
 }
 func (s *blockingStore) Scan(ctx context.Context, prefix string, _ string, _ int) ([]storage.Record, error) {
-	if prefix == "" {
+	if prefix == "" || prefix == "lane/" {
 		return nil, nil
 	}
 	s.waits.Add(1)
@@ -307,7 +307,7 @@ func TestHandoffLifecycle(t *testing.T) {
 		if err := r.ReleaseAssignments(expired); !errors.Is(err, context.DeadlineExceeded) || time.Since(started) != time.Second {
 			t.Fatalf("shutdown budget ignored: %v", err)
 		}
-		if err := r.Close(); err != nil || s.releases.Load() != 2 {
+		if err := r.Close(); err != nil || s.releases.Load() != 1 {
 			t.Fatalf("timeout cleanup replayed: %v", err)
 		}
 	})

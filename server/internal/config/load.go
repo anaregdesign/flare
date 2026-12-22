@@ -60,16 +60,31 @@ func loadProduct(env *environment) (Product, error) {
 	c := Product{
 		ClientCAFile: read(env, tlsClientCA),
 		Config: direct.Config{
-			Hitch:             sdk.DirectConfig{SeedStores: route.Seeds},
-			Namespaces:        read(env, namespaces),
+			Hitch:      sdk.DirectConfig{SeedStores: route.Seeds},
+			Namespaces: read(env, namespaces), ConsumerID: read(env, consumerID),
+			NamespaceBudget: read(env, namespaceBudget), ScopeBudget: read(env, scopeBudget), MetadataBytes: read(env, metadataBytes),
 			MetricsClientURIs: read(env, tlsMetricsClientURIs),
 			ReadCredential:    func(path string) ([]byte, error) { return readFile(path, 4098) },
 		},
 	}
+	file := read(env, namespacesFile)
 	certPath, keyPath := read(env, hitchCert), read(env, hitchKey)
 	caPath, policyPath := read(env, hitchCA), read(env, hitchPolicy)
 	if env.err != nil {
 		return Product{}, env.err
+	}
+	if (c.Namespaces == nil) == (file == "") {
+		return Product{}, errors.New("exactly one of WHISTLE_NAMESPACES and WHISTLE_NAMESPACES_FILE is required")
+	}
+	if file != "" {
+		data, err := readFile(file, int64(c.MetadataBytes))
+		if err != nil {
+			return Product{}, errors.New("cannot load WHISTLE_NAMESPACES_FILE")
+		}
+		c.Namespaces, err = direct.ParseNamespaces(string(data))
+		if err != nil {
+			return Product{}, errors.New("invalid WHISTLE_NAMESPACES_FILE")
+		}
 	}
 	clients, err := loadCAs(c.ClientCAFile, tlsClientCA.name)
 	if err != nil {
@@ -85,7 +100,7 @@ func loadProduct(env *environment) (Product, error) {
 		return Product{}, err
 	}
 	c.Hitch.Credentials = sdk.Credentials{Certificate: cert, RootCAs: roots}
-	c.Policy, err = readFile(policyPath, 1<<20)
+	c.Policy, err = readFile(policyPath, int64(c.MetadataBytes))
 	if err != nil {
 		return Product{}, fmt.Errorf("cannot load %s", hitchPolicy.name)
 	}

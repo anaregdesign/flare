@@ -147,7 +147,7 @@ func TestLoadRejectsInvalid(t *testing.T) {
 		"WHISTLE_HITCH_SEEDS":       {"1=https://a,2=https://b:443,3=https://c:443", "1=https://a:8443,2=https://b:8443,3=https://c:8443?q=x"},
 		"WHISTLE_HITCH_CA_FILE":     {fixture["WHISTLE_HITCH_KEY_FILE"]},
 		"WHISTLE_HITCH_KEY_FILE":    {fixture["WHISTLE_HITCH_CERT_FILE"], "/sensitive-path"},
-		"WHISTLE_HITCH_POLICY_FILE": {write(t, make([]byte, 1<<20+1)), "/sensitive-path"},
+		"WHISTLE_HITCH_POLICY_FILE": {"/sensitive-path"},
 		"WHISTLE_HITCH_MODE":        {"gateway", "unknown"},
 		"WHISTLE_HITCH_ENDPOINT":    {"https://gateway:8443"},
 

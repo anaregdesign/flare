@@ -15,7 +15,7 @@ worker run and readiness.
 | ID | Term | Meaning | Use |
 | --- | --- | --- | --- |
 | MR01 | receiver | One long-lived Camp Task per Whistle worker run, using the Hitch Direct SDK to receive across Keyspaces. | WH-MANY-01, WH-MANY-02, WH-MANY-03, WH-MANY-04 |
-| MR02 | member | One fixed index in a receiver, bound to one delivery scope and one unique Consumer. | WH-MANY-01, WH-MANY-02, WH-MANY-03, WH-MANY-04 |
+| MR02 | member | One fixed index in a receiver, bound to one delivery scope and the worker Consumer. | WH-MANY-01, WH-MANY-02, WH-MANY-03, WH-MANY-04 |
 | MR03 | frame credit | One place in the bounded set of outstanding deliveries, independent of the event and byte limits. | WH-MANY-02, WH-MANY-03 |
 | MR04 | park | Return frame credit and drop the body while suspending one member. The returned function resumes it from durable Group progress. | WH-MANY-03, WH-MANY-04 |
 
@@ -24,18 +24,13 @@ worker run and readiness.
 **WH-MANY-01** Register one receiver across all configured Namespaces
 before starting Camp. Standalone and shared hosts register the same work.
 An RPC-only host starts none. Each source and private redrive partition
-of each Subscription contributes a distinct member. Keep the existing
-limits of 32 Namespaces and 256 delivery scopes per Namespace. Accept a
-nonempty list of up to 8192 members. Reject overflow before activation.
-Never truncate, merge scopes or start an extra pool to fit a configuration.
-
-One set can cover at most eight distinct Store destinations across all
-members. Each destination needs at least one event, one frame credit and
-328,192 bytes. The SDK resolves these routes when opening the set and
-after routing changes. If the SDK reports `InvalidArgument` on open or
-receive, stop the pool with a visible configuration error. Do not retry
-an invalid plan indefinitely. Registration checks the member count before
-activation. Route feasibility depends on the live cluster.
+of each Subscription contributes a distinct position. Apply the
+[registration and assignment contract](scaling.md) before activation.
+Use one nonempty set of assigned members or wait on the assignment watch.
+Never truncate or create an extra pool to fit a configuration. Membership
+is paged by Hitch. The SDK grants credit on demand across all destinations.
+Physical stream admission uses separate transport limits. Stop the pool on
+invalid input. Retry temporary pressure under bounded backoff.
 
 **WH-MANY-02** The receiver opens one logical SubscribeMany set with one
 event and one native range per member. Use a fresh inspection at open to
@@ -78,7 +73,7 @@ queued bodies and join active binds before opening a replacement.
 ## Accepted and rejected examples
 
 - WH-MANY-01. Two Namespaces with four scopes each share one receiver.
-  Reject an empty set and 8193 members.
+  An empty allocation waits without a set. Admit 8,194 assigned scopes when budgets permit.
 - WH-MANY-02. Waiting idle for 30 seconds produces no extra open or scan
   for delivery. A later remote publication needs no local wake.
 - WH-MANY-03. Eight held Pull heads return all frame credits. A ninth

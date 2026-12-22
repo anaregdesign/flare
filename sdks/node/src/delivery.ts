@@ -25,7 +25,7 @@ export function validDelivery(d: Delivery | undefined): d is VerifiedDelivery {
   if (!d || !validNamespace(d.namespace) || !m || !o || !name.test(m.topic) || !name.test(m.id) || !name.test(d.subscription) ||
       m.data.length === 0 || m.data.length > (256 << 10) ||
       toBinary(MessageSchema, m).length - m.data.length > (16 << 10) ||
-      d.partition >= 256 || o.partition >= 256 || d.transportEventId.length !== 32 || o.eventId.length !== 32 ||
+      d.partition >= 0xffff_ffff || o.partition >= 0xffff_ffff || d.transportEventId.length !== 32 || o.eventId.length !== 32 ||
       d.attempt < 1 || d.attempt > 32 || m.notBefore < 0n || d.deadline <= m.notBefore ||
       (m.expiresAt !== 0n && d.deadline > m.expiresAt) ||
       !validOpaqueId(d.publicationId) || !validOpaqueId(d.deliveryId)) {

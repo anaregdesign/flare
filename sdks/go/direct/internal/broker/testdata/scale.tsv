@@ -123,6 +123,33 @@ index 1 true
 index 10 true
 index 8193 true
 index 8194 false
+slot 1 0 0
+slot 1 0 0
+slot 1 0 0
+slot 7 0 0
+slot 7 3 3
+slot 7 6 6
+slot 8 0 0
+slot 8 4 4
+slot 8 7 7
+slot 9 0 0
+slot 9 4 2
+slot 9 8 4
+slot 32 0 0
+slot 32 16 4
+slot 32 31 31
+slot 33 0 0
+slot 33 16 11
+slot 33 32 22
+slot 256 0 0
+slot 256 128 4
+slot 256 255 255
+slot 8192 0 0
+slot 8192 4096 4
+slot 8192 8191 8191
+slot 8194 0 0
+slot 8194 4097 8179
+slot 8194 8193 8151
 pin 0 0 1 false false false
 pin 0 0 1 false true false
 pin 0 0 1 true false false

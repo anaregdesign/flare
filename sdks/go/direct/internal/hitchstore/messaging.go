@@ -23,7 +23,11 @@ const (
 func (s *Store) subscription(scope storage.Scope, owner string) sdk.Subscription {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return sdk.Subscription{
+	var rev uint64
+	if def := s.bindings[scope.Topic]; def != nil {
+		rev = def.Revision
+	}
+	return sdk.Subscription{Generation: s.generation[scope], RoutingRevision: rev,
 		TopicID: scope.Topic, Partition: scope.Partition, Group: scope.Group, Consumer: owner,
 		ClusterIncarnation: s.incarnation, MaxInFlight: 1,
 	}
@@ -32,28 +36,31 @@ func (s *Store) subscription(scope storage.Scope, owner string) sdk.Subscription
 func protectedBootstrap(info *sdk.ClusterInspectResponse) bool {
 	p := info.GetPolicy()
 	return info.GetExists() && p.GetProtected() && len(p.Principals) > 0 &&
-		info.Generation == 0 && info.Revision == 0 && info.Assignment == nil &&
+		((info.Generation == 0 && info.Revision == 0 && info.Assignment == nil) || (info.Generation > 0 && info.Revision > 0 && info.Assignment != nil && info.Assignment.Revision > 0)) &&
 		len(p.KeyPrefix) == 0 && p.Kind == sdk.ClusterEventKind_EVENT_KIND_UNSPECIFIED &&
 		p.MaxNacks == 0 && p.ReplayMillis == 0 && p.ReplayBytes == 0
 }
 
-// Inspect checks the cluster-wide bootstrap policy, rejects mutable Group
-// policies and pins this process to one cluster incarnation.
+// Inspect verifies the pinned definition and protected Group policy.
 func (s *Store) Inspect(ctx context.Context, scope storage.Scope) (storage.Progress, error) {
 	info, err := s.space.Inspect(ctx, s.subscription(scope, ""))
 	if err != nil {
 		return storage.Progress{}, assignmentError(err)
 	}
-	if !protectedBootstrap(info) {
+	return s.progress(scope, info)
+}
+func (s *Store) progress(scope storage.Scope, info *sdk.ClusterInspectResponse) (storage.Progress, error) {
+	if info == nil || !protectedBootstrap(info) {
 		return storage.Progress{}, fmt.Errorf("expected protected bootstrap Group %q on Topic %q partition %d", scope.Group, scope.Topic, scope.Partition)
 	}
-	if !bytes.Equal(info.PolicyDigest, s.policyDigest[:]) {
-		return storage.Progress{}, errors.New("Hitch bootstrap policy digest does not match WHISTLE_HITCH_POLICY_FILE")
+	def := s.bindings[scope.Topic]
+	if def == nil || !bytes.Equal(info.PolicyDigest, def.Digest) || info.RoutingRevision != def.Revision || info.Partitions != def.Partitions || !bytes.Equal(info.Incarnation, def.Incarnation) || !slices.Equal(info.Policy.Principals, def.Groups[scope.Group]) {
+		return storage.Progress{}, errors.New("Hitch Topic or Group binding changed")
 	}
 	if info.CapacityBytes < MinimumRetentionBytes {
 		return storage.Progress{}, fmt.Errorf("Topic %q requires at least %d retained bytes per partition", scope.Topic, MinimumRetentionBytes)
 	}
-	if scope.Partition >= info.Partitions || info.Partitions > 256 || len(info.Incarnation) == 0 ||
+	if scope.Partition >= info.Partitions || len(info.Incarnation) == 0 ||
 		info.OldestOffset > info.NextOffset || info.NextOffset > info.EndOffset || info.OldestAgeMillis < 0 ||
 		info.OffsetExpired || info.OutstandingRanges > 1 || info.CompletedRanges != 0 {
 		return storage.Progress{}, errors.New("invalid Hitch Group state")
@@ -65,7 +72,12 @@ func (s *Store) Inspect(ctx context.Context, scope storage.Scope) (storage.Progr
 	} else if !bytes.Equal(s.incarnation, info.Incarnation) {
 		return storage.Progress{}, errors.New("Hitch cluster incarnation changed")
 	}
+	if s.generation == nil {
+		s.generation = map[storage.Scope]uint64{}
+	}
+	s.generation[scope] = max(s.generation[scope], info.Generation)
 	return storage.Progress{
+		LeaseActive: info.LeaseActive, Managed: info.Assignment != nil, Assigned: info.Assignment.GetConsumer(), Generation: info.Generation, RoutingRevision: info.RoutingRevision,
 		Owner: info.Owner, Epoch: info.Epoch, Partitions: info.Partitions, Next: info.NextOffset, End: info.EndOffset, OldestAgeMillis: info.OldestAgeMillis,
 		Principals: slices.Clone(info.Policy.Principals), Incarnation: bytes.Clone(info.Incarnation),
 	}, nil

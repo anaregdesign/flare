@@ -75,6 +75,13 @@ func (s *Store) Apply(ctx context.Context, change storage.Change) error {
 	if err != nil {
 		return err
 	}
+	for _, pub := range req.Publications {
+		def := s.bindings[pub.TopicId]
+		if def == nil {
+			return errors.New("unbound Hitch publication")
+		}
+		pub.RoutingRevision = def.Revision
+	}
 	prepared, err := s.space.PrepareApply(ctx, req)
 	if err != nil {
 		return storageError(err)

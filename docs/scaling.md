@@ -24,7 +24,10 @@ Namespace and 2,048 bytes per scope. These are accounting units, separate
 from payload credit and RSS. Bound file reads, decode one definition at a time,
 and use paged TopicMetadata for live definitions. An inline Namespace array
 or its mounted file describes the entire selection. Hitch controls native
-partition, Group, Topic and retention limits.
+partition, Group, Topic and retention limits. A client can see both the
+current and original zero-based partition number. Each must fit below some
+positive uint32 partition count, so the inclusive range is 0 to 4,294,967,294.
+Validate both on Pull and Push, preserving the normal lane equality rule.
 
 **WH-CAP-02** Reject quota excess, arithmetic overflow, duplicate or invalid
 identities, partial declarations, mismatched source and private lanes,
@@ -41,8 +44,8 @@ mount the complete matching declaration and restart. Require the same cluster
 and history, matching revisions on both sides of a pair, settled cursors at
 the native end and no live obligations. Reject mixed generations of the
 routing plan or a revision rollback. Commit the manifest under a revision
-guard. A stale actor cannot apply a publication against a different routing
-revision. A failed restart never deletes history or silently creates a
+guard. Every write checks the observed manifest revision. Native
+publication also checks the Topic routing revision. A failed restart never deletes history or silently creates a
 replacement. Operator exclusion during cutover is an assumption.
 
 **WH-RUN-01** A worker run borrows one Camp Receiver with 8 MiB, at most
@@ -52,12 +55,20 @@ identity per process. Choose unique roster names externally. Omission selects
 a fresh identity for unmanaged Groups. Rebalance stays with the operator.
 Inspect and subscribe only assigned positions at runtime. Apply a fresh
 snapshot after a gap. Close and join the old set before replacing the
-selection, retain durable attempts and suppress removed work. An empty
+selection, retain durable attempts and suppress removed work. The selection
+is partitioned into eight consecutive rows of width ⌈size/8⌉ and read column
+by column, skipping empty cells. This permutation spreads adjacent grants
+across the selection without topology knowledge. Local credit, assignment
+identity and per-lane order do not change. An empty
 selection waits on WatchAssignments without opening an empty set.
 
 **WH-RUN-02** Use batch inspections for startup and handoff, including
 attempted lanes with no readiness frame. After Quiesce and join, release
-only confirmed local owners. After ambiguity, reinspect and retry only
+only confirmed local owners. For more than 1,024 pins apply the same
+eight-row permutation as the Receiver. Submit consecutive slices of at
+most 1,024 under the same absolute deadline, one SDK call at a time.
+Retain the original position index when collecting each result. Hitch
+may split each call further by destination and encoded size. After ambiguity, reinspect and retry only
 unchanged original pins under WH-HO limits. Never ACK uncommitted work.
 Treat fenced ownership separately from confirmation of a release.
 Unconfirmed handoff reports failure under the original deadline and relies

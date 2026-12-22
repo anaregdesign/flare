@@ -13,7 +13,7 @@ Use the [common vocabulary](specification.md#common-glossary),
 
 | ID | Term | Meaning | Use |
 | --- | --- | --- | --- |
-| HO01 | Assignment | Hitch's temporary exclusive right to receive for one protected Group on one Topic partition in a Keyspace. The native Consumer is unique to this scope and worker run. | WH-HO-01, WH-HO-02, WH-HO-03, WH-HO-04 |
+| HO01 | Assignment | Hitch's temporary exclusive right to receive for one protected Group on one Topic partition in a Keyspace. The native Consumer is unique to this live worker run. | WH-HO-01, WH-HO-02, WH-HO-03, WH-HO-04 |
 | HO02 | epoch | Positive unsigned 64-bit Hitch Assignment number within this scope and pinned cluster incarnation. Reopening a stream under the same live Assignment retains it. | WH-HO-02, WH-HO-03, WH-HO-04 |
 | HO03 | quiescence | Camp admission has stopped and every admitted Step has returned. A cancellation request alone does not establish quiescence. | WH-HO-01 |
 | HO04 | release | A conditional Hitch operation that clears the current Assignment and outstanding transport token, preserving Group progress. | WH-HO-01, WH-HO-02, WH-HO-03 |
@@ -32,19 +32,19 @@ A dedicated `RunWorkers` handles cancellation itself, allowing seven seconds
 to join and up to two seconds for release. On timeout cancel remaining work,
 join and leave recovery to expiry. Cleanup depends on cooperative I/O.
 
-**WH-HO-02** Inspect the Assignment of each protected Group used by this worker run, including
-idle and redrive lanes. Attempt release only for its own Consumer and
-positive observed epoch. Hitch must check the same principal, scope,
-Consumer, epoch, static generation zero and pinned incarnation at commit.
+**WH-HO-02** Use batch controls to inspect the Assignment of each protected Group used by this worker run, including
+idle and redrive lanes. Attempt release only for a live Assignment
+(`LeaseActive`), the same Consumer, generation, roster owner when managed
+and a positive observed epoch. Hitch must check the same principal, scope,
+Consumer, epoch, observed generation, routing revision and pinned incarnation at commit.
 A competing acquisition after inspection fences a stale release. A lost reply
 may hide a successful commit. Confirm ownership again before repeating the
 same release. Retry only an `Unavailable` result, at most twice per inspection
 or release with delays of 50 then 100 ms within the original shutdown budget.
 Keep the same Consumer and epoch. A changed owner or epoch completes cleanup
-for this worker. A fenced release followed by a successful inspection of
-the same static Group and pinned incarnation confirms no Assignment can be
-released by the original Consumer at this epoch, even if the expired owner
-is still present. This does not confirm a release commit. Never retry a
+for this worker. A successful inspection with the same Group, routing
+revision and pinned incarnation also confirms an expired lease when
+`LeaseActive` is false, even if the expired owner is still present. This does not confirm a release commit. Never retry a
 fenced request or repeat a release after a failed inspection. Report unconfirmed cleanup for recovery at expiry.
 No release advances the native offset, issues an
 ACK, changes a Whistle lease or alters the durable settled prefix or history.

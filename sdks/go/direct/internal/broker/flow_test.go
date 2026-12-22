@@ -429,3 +429,37 @@ func TestFlowReservationClockCannotAdvanceRetry(t *testing.T) {
 		t.Fatalf("early retry after rollback: %v, wait %v", x, delay)
 	}
 }
+
+// Two replicas contend for one durable four-permit window, with no
+// process-local semaphore to hide a conflict at the transaction boundary.
+func TestScaleFlowContention(t *testing.T) {
+	f := flowFixture(t, 4, 0)
+	a := f.b
+	f.restart()
+	ready := make(chan struct{})
+	var group sync.WaitGroup
+	wins := make(chan bool, 16)
+	for i := range cap(wins) {
+		b := []*Broker{a, f.b}[i%2]
+		group.Go(func() {
+			<-ready
+			var reserved int64
+			if err := b.update(f.ctx, func(tx *transaction) error {
+				var err error
+				reserved, _, err = reserveFlow(tx, b.routes["mail"], f.db.now, 0)
+				return err
+			}); err != nil {
+				t.Error(err)
+				return
+			}
+			if reserved != 0 {
+				wins <- true
+			}
+		})
+	}
+	close(ready)
+	group.Wait()
+	if len(wins) != 4 || f.flow().InFlight != 4 {
+		t.Fatalf("wins=%d flow=%v", len(wins), f.flow())
+	}
+}

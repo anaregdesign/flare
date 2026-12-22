@@ -4,7 +4,7 @@ x-image: &image ghcr.io/anaregdesign/hitch-store@sha256:7edea250b094cd0192b83659
 x-seeds: &seeds 1=https://store-1:8443,2=https://store-2:8443,3=https://store-3:8443
 x-store-env: &store-env
   HITCH_STORE_SEEDS: *seeds
-  HITCH_STORE_KEYSPACE_GRANTS: coordinator/whistle-fixture=whistle.flint,coordinator/whistle-fixture=whistle.preview
+  HITCH_STORE_KEYSPACE_GRANTS: coordinator/whistle-fixture=whistle.flint,coordinator/whistle-fixture=whistle.preview${WHISTLE_FIXTURE_MORE_GRANTS:-}
   HITCH_STORE_BOOTSTRAP: "true"
   HITCH_CLUSTER_INCARNATION: ${WHISTLE_FIXTURE_INCARNATION:?run scripts/check-hitch.sh}
   HITCH_STORE_DATA_DIR: /var/lib/hitch

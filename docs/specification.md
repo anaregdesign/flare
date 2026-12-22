@@ -119,22 +119,20 @@ publisher wall time. An explicit redrive is new work on its own lane.
 Provision the routing table before traffic. Use the [Hitch Store image](../deploy/compose/compose.yaml)
 and [Hitch SDK version](../sdks/go/direct/go.mod) pinned for this Server release. Grant the Whistle
 coordinator its [dedicated Keyspace](configuration.md#hitch-bootstrap) on
-every Store. Use fixed partitions, unfiltered protected bootstrap Groups and
+every Store. Pin routing revisions, unfiltered protected bootstrap Groups and
 `retain_until_ack`. Use a unique private Topic per Subscription, with the
 same partition count as its source. A requeued event can hash to a different
 partition. Use disjoint names and operator-managed grants. Reject aliases,
-missing Groups, mismatched grants/configuration, mutable policy overrides,
+missing Groups, mismatched grants/configuration, unsafe Group policy overrides,
 and any redrive Topic exposed as a publish target. Check the operator's
 manifest against the provisioned policy and verify available live Group
-fields using Inspect. Match the full bootstrap PolicyDigest because
-Inspect alone cannot enumerate publisher grants, other Groups or CDC.
-Verify each Namespace's routing manifest before serving. Never reset history after a failed check.
+fields using InspectMany. Match each binding to the authorized TopicMetadata
+definition. Verify every Namespace's routing manifest before serving.
+Use [WH-CAP-03](scaling.md) for quiescent partition expansion. Never reset
+history after a failed check.
 
-[Hitch policy limits](https://github.com/anaregdesign/hitch/blob/v0.22.0/store/internal/messaging/policy.go)
-apply to the whole cluster. Count other workloads, original Topics and
-private Topics together against 64 Topics. A Topic supports at most 128
-bootstrap Groups and 256 partitions. Each partition has at most 1,572,864
-retained bytes. Provision room for the largest encoded event including
+Apply explicit configuration and transport budgets. Reserve room for
+the largest encoded event including
 internal metadata. Refuse startup if a legal event could never fit. Bound
 in-flight requests, worker concurrency, response sizes and page sizes.
 Reserve separate admission for ACKs, recovery and operations. Require [mTLS](authentication.md)
@@ -473,7 +471,7 @@ or in a redrive cycle. Treating all retired offsets as successes would be wrong.
 | Redrive committed before relay | The protected publication obligation and queued row survive. Recover by operation ID. |
 | GC races with an old worker | Require observed state and prefix. Reject stale writes. A removed row never reopens from an old transport replay. |
 
-Hitch's [native quarantine](https://github.com/anaregdesign/hitch/blob/v0.22.0/docs/design/subscriptions.md)
+Hitch's [native quarantine](https://github.com/anaregdesign/hitch/blob/v0.23.0/docs/design/subscriptions.md)
 holds a single failure per Group partition. A second poison event can block
 the head. AckWithEffects requires anchor-shard locality and forbids a new
 Publication. Whistle uses multiple durable DLQ records, guarded ordinary Apply

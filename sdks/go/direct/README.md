@@ -4,7 +4,7 @@ Use Direct in a trusted Go process that can hold the Hitch coordinator identity
 and authenticate its callers. Install the separate module with
 
 ```sh
-go get github.com/anaregdesign/whistle/sdks/go/direct@v0.12.0
+go get github.com/anaregdesign/whistle/sdks/go/direct@v0.13.0
 ```
 
 For a service that only needs a Whistle client certificate, use the
@@ -14,10 +14,10 @@ See the [shared contract](../contract.md).
 
 ## Open the Runtime
 
-Use the [same dedicated Keyspace and bootstrap policy](../../../docs/configuration.md#hitch-bootstrap)
+Use the [same dedicated Keyspace and scoped Topic policy](../../../docs/configuration.md#hitch-bootstrap)
 as the Server. Pass the public Hitch SDK's `DirectConfig` with the coordinator
-certificate, trusted roots and seed Stores. Supply the full policy as JSON
-bytes. `direct.ParseNamespaces` accepts the [Whistle routes JSON](../../../docs/configuration.md#topics-and-credentials).
+certificate, trusted roots and seed Stores. Supply the configured source and
+redrive bindings as JSON bytes. `direct.ParseNamespaces` accepts the [Whistle routes JSON](../../../docs/configuration.md#topics-and-credentials).
 Set `publish_client_uri`, `pull_client_uri`, `history_client_uri` and each
 operator's `client_uri` to the caller URIs granted those roles. A URI may
 hold multiple explicit grants. Each Subscription maps a given URI to at
@@ -117,9 +117,13 @@ commit can shorten the wait. A worker reads the durable indexes at startup
 and waits up to five seconds after an idle pass or one second after due
 work or a failed scan. A remote write or an uncertain reply may therefore
 wait until recovery. These bounds exclude storage calls and processing.
-Hitch Subscribe continues to drive delivery. No CDC grant is required.
+Hitch WatchAssignments and SubscribeMany drive delivery. No CDC grant is required.
 For [separate replicas](../../../docs/hosting.md#separate-replicas), keep
-the Keyspace, coordinator, full cluster policy and URI grants consistent.
+the Keyspace, coordinator, selected Topic bindings and URI grants consistent.
+Set `Config.ConsumerID` to a unique live process identity for managed
+Groups. The external operator controls the roster for both lanes. Zero
+`NamespaceBudget`, `ScopeBudget` and `MetadataBytes` values select the
+[registration defaults](../../../docs/scaling.md).
 Cancel the worker context and wait for the call to return before restarting
 workers. Stop admission and drain any HTTP server at the host.
 `Close` cancels and joins workers and active calls and closes the owned Hitch

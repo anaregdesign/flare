@@ -77,7 +77,7 @@ HOST_TERMS = {
 }
 HOST_LITERALS = {
     "ReleaseAssignments(ctx)", "Quiesce", "RunWorkers", "Load", "LoadServer", "Drain", "Close", "LookupPublish",
-    "github.com/anaregdesign/whistle/server/hosting@v0.13.0", "StorageReady", "ClientCAFile", "Keyspaces",
+    "github.com/anaregdesign/whistle/server/hosting@v0.14.0", "StorageReady", "ClientCAFile", "Keyspaces",
     "Run", "RegisterWorkers(pool)", "pool.Run(ctx)", "RunWorkers(ctx)", "NewClient(callerURI, namespace)",
     "Open", "Handler", "/whistle.v1.WhistleService/", "Metrics", "Ready", "NewClient",
 }
@@ -111,7 +111,7 @@ HANDOFF_TERMS = {
     "WH-HOST-06": ["shutdown", "drain", "drains", "cancellation", "timeout", "joins", "join"],
     "WH-HO-01": ["budget", "handoff", "cooperative", "I/O", "concurrency", "escalate", "seconds",
                  "seven", "idle", "replacement", "replica", "cleanup", "bounded"],
-    "WH-HO-02": ["conditional", "stale", "protected", "static", "pinned", "cluster", "ambiguous",
+    "WH-HO-02": ["roster", "managed", "batch", "controls", "routing", "revision", "conditional", "stale", "protected", "static", "pinned", "cluster", "ambiguous",
                  "Attempt", "inspect", "settled", "fences", "fencing", "commits", "current",
                  "outstanding", "unconfirmed", "native", "Consumer", "lease", "token", "ACK",
                  "settled prefix", "commit", "committed", "inspection", "Inspect", "expiry", "offset",
@@ -127,7 +127,7 @@ HANDOFF_TERMS = {
                  "UTC", "slots"],
 }
 HANDOFF_LITERALS = HOST_LITERALS | {
-    "ExpectedAssignmentEpoch", "WaitForAssignment", "Unavailable", "tick_on_assignment", "tick_interval",
+    "ExpectedAssignmentEpoch", "LeaseActive", "WaitForAssignment", "Unavailable", "tick_on_assignment", "tick_interval",
     "id", "whistle.tick.v1/assignment/7", "data", '{"assignment_epoch":7}',
     "source", "type", "content_type",
 }
@@ -151,7 +151,7 @@ RECEIVER_TERMS = {
     "MR03": ["frame credit", "frame credits", "credit", "byte", "event", "frames"],
     "MR04": ["park", "resume", "bind", "binding", "replay", "ACK", "resumes", "acknowledges",
              "acknowledging", "attempts", "heads", "range", "ranges"],
-    "WH-MANY-01": ["destinations", "destination", "routes", "plan", "Route", "routing", "Registration",
+    "WH-MANY-01": ["position", "assignment", "assigned", "watch", "Membership", "paged", "Physical", "allocation", "budgets", "destinations", "destination", "routes", "plan", "Route", "routing", "Registration",
                    "Subscription", "activation", "hosts", "scopes", "index", "indexes"],
     "WH-MANY-02": ["Event-driven", "backlog", "deadlines", "maintenance", "pin", "queue",
                    "renewal", "rotation", "sample", "sampling", "scan", "scheduled"],
@@ -160,7 +160,7 @@ RECEIVER_TERMS = {
     "WH-MANY-04": ["callback", "reconnect", "refreshing", "fenced", "Reinspect"],
 }
 RECEIVER_PROSE = set("""
-multiple update cover resolves these reports visible invalid indefinitely feasibility accepting spare proceed queued bodies 048 100 192 250 256 30 328 576 8192 8193 eight limit reserve validate wait acquire awaiting
+admit create demand input pressure 194 multiple update cover resolves these reports visible invalid indefinitely feasibility accepting spare proceed queued bodies 048 100 192 250 256 30 328 576 8192 8193 eight limit reserve validate wait acquire awaiting
 behind blocking closes confers confirm confirmed trigger contributes could discovers drop eligible extra fit former
 four grow held interrupt list long-lived merge ninth none nonempty nor opens permits persistent
 place produces prompt remain remote removed share suspending truncate unrelated using

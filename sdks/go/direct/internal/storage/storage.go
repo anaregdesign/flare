@@ -45,13 +45,16 @@ type Frame struct {
 }
 
 type Progress struct {
-	Owner           string
-	Epoch           uint64
-	Partitions      uint32
-	Next, End       uint64
-	OldestAgeMillis int64
-	Principals      []string
-	Incarnation     []byte
+	Owner, Assigned             string
+	LeaseActive                 bool
+	Managed                     bool
+	Generation, RoutingRevision uint64
+	Epoch                       uint64
+	Partitions                  uint32
+	Next, End                   uint64
+	OldestAgeMillis             int64
+	Principals                  []string
+	Incarnation                 []byte
 }
 
 type Store interface {

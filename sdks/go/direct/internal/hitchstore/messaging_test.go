@@ -54,7 +54,7 @@ func group() *sdk.ClusterInspectResponse {
 
 func TestInspectProtectedGroupPinsIncarnation(t *testing.T) {
 	space := &messageSpace{info: group()}
-	store := Store{space: space, policyDigest: testPolicyDigest}
+	store := Store{space: space, bindings: map[string]*sdk.TopicMetadata{"jobs": {Digest: testPolicyDigest[:], Partitions: 2, Incarnation: []byte("cluster"), Groups: map[string][]string{"mail": {"whistle"}}}}}
 	scope := storage.Scope{Topic: "jobs", Group: "mail", Partition: 1}
 	want := storage.Progress{Partitions: 2, Next: 2, End: 5, OldestAgeMillis: 650, Principals: []string{"whistle"}, Incarnation: []byte("cluster")}
 	got, err := store.Inspect(t.Context(), scope)
@@ -89,7 +89,7 @@ func TestInspectRejectsUnsupportedPolicyAndProgress(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			space := &messageSpace{info: group()}
 			change(space.info)
-			store := Store{space: space, policyDigest: testPolicyDigest}
+			store := Store{space: space, bindings: map[string]*sdk.TopicMetadata{"jobs": {Digest: testPolicyDigest[:], Partitions: 2, Incarnation: []byte("cluster"), Groups: map[string][]string{"mail": {"whistle"}}}}}
 			scope := storage.Scope{Topic: "jobs", Group: "mail", Partition: 1}
 			if _, err := store.Inspect(t.Context(), scope); err == nil || store.incarnation != nil {
 				t.Fatal("accepted incompatible partition")
@@ -100,7 +100,7 @@ func TestInspectRejectsUnsupportedPolicyAndProgress(t *testing.T) {
 
 func TestTransportUsesOneHeadAndPreservesOwner(t *testing.T) {
 	space := &messageSpace{info: group()}
-	store := Store{space: space, policyDigest: testPolicyDigest}
+	store := Store{space: space, bindings: map[string]*sdk.TopicMetadata{"jobs": {Digest: testPolicyDigest[:], Partitions: 2, Incarnation: []byte("cluster"), Groups: map[string][]string{"mail": {"whistle"}}}}}
 	scope := storage.Scope{Topic: "jobs", Group: "mail", Partition: 1}
 	token := bytes.Repeat([]byte{3}, 32)
 	if err := store.Ack(t.Context(), scope, "worker", token); err == nil {

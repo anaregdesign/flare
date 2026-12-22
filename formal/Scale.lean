@@ -21,6 +21,15 @@ theorem oversized (n s raw ln ls b : Nat) (h : b < raw + n * 65536 + s * 2048) :
 
 theorem large : fits 33 8194 131072 33 8194 268435456 = true := by decide
 
+def validPartition (p : Nat) := decide (p < 4294967295)
+
+theorem partition_range (p : Nat) :
+    validPartition p ↔ ∃ n : Nat, p < n ∧ n ≤ 4294967295 := by
+  simp only [validPartition, decide_eq_true_eq]
+  exact ⟨fun h => ⟨4294967295, h, Nat.le_refl _⟩, fun ⟨_, h, k⟩ => Nat.lt_of_lt_of_le h k⟩
+
+theorem high_partition : validPartition 4095 = true := by decide
+
 -- WH-CAP-03. The durable Namespace carries one unchanged history id,
 -- signing key and vector of settled cursors. Growth changes only the pins.
 def grow (old next prior rev privateRev : Nat) (same quiet : Bool) : Bool :=
@@ -62,6 +71,34 @@ def assigned (eligible : Nat → Bool) (xs : List Nat) := xs.filter eligible
 theorem assigned_exact (eligible : Nat → Bool) (xs : List Nat) (i : Nat) :
     i ∈ assigned eligible xs ↔ i ∈ xs ∧ eligible i := by simp [assigned]
 theorem standby (xs : List Nat) : assigned (fun _ => false) xs = [] := by simp [assigned]
+
+-- WH-RUN-01. An eight-row transpose limits adjacent partition runs.
+-- Empty trailing cells are removed only after placement. The inverse on
+-- every valid index guarantees that placement loses no member.
+def width (n : Nat) := (n + 7) / 8
+def slot (n i : Nat) := i % width n * 8 + i / width n
+def unplace (n s : Nat) := s / 8 + s % 8 * width n
+
+theorem slot_roundtrip {n i : Nat} (h : i < n) :
+    slot n i < width n * 8 ∧ unplace n (slot n i) = i := by
+  have hw : 0 < width n := by unfold width; omega
+  have hr : i / width n < 8 := by
+    apply (Nat.div_lt_iff_lt_mul hw).2
+    unfold width; omega
+  have hc := Nat.mod_lt i hw
+  have separated : ∀ c r : Nat, r < 8 →
+      (c * 8 + r) / 8 = c ∧ (c * 8 + r) % 8 = r := by
+    intros; constructor <;> omega
+  have hs := separated (i % width n) (i / width n) hr
+  constructor
+  · unfold slot; omega
+  · unfold unplace slot
+    rw [hs.1, hs.2, Nat.mul_comm (i / width n), Nat.mod_add_div]
+
+theorem slot_unique {n i j : Nat} (hi : i < n) (hj : j < n)
+    (same : slot n i = slot n j) : i = j := by
+  exact (slot_roundtrip hi).2.symm.trans
+    ((congrArg (unplace n) same).trans (slot_roundtrip hj).2)
 
 -- WH-RUN-02. Original epoch, generation, routing revision and
 -- incarnation must survive ambiguous retries.

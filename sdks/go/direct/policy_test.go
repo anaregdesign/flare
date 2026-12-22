@@ -1,7 +1,6 @@
 package direct
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"os"
 	"strings"
@@ -28,35 +27,12 @@ func fixtureManifest(t *testing.T) []policyTopic {
 
 func match(t *testing.T, list []topic, manifestTopics []policyTopic) error {
 	t.Helper()
-	policy, err := manifest([]byte(encode(t, manifestTopics)), "whistle.flint", coordinatorName)
+	defs, err := policies([]byte(encode(t, manifestTopics)), map[string]bool{"whistle.flint": true}, coordinatorName)
 	if err != nil {
 		return err
 	}
-	_, err = routes(encode(t, list), policy.topics, coordinatorName, testCredentials())
+	_, err = routes(encode(t, list), defs["whistle.flint"], coordinatorName, testCredentials())
 	return err
-}
-
-func TestManifestDigestMatchesHitch(t *testing.T) {
-	const raw = `[
-		{"id":"jobs","keyspace":"whistle.flint","partitions":1,"publishers":["broker"],
-		 "groups":{"pull":["broker"]},"retention_bytes":524288,"retain_until_ack":true,"protected_groups":[]},
-		{"keyspace":"application","id":"events","partitions":2,"groups":{"b":["b"],"a":["z","a"]},
-		 "retention_bytes":1024,"retention_millis":500,"retain_until_ack":false,
-		 "protected_groups":["b","a"],"cdc":{"end":"Yg==","start":"YQ=="}}
-	]`
-	// Hitch Store marshals the complete array after sorting protection
-	// sets. Missing publishers remain null and retention_millis defaults to 0.
-	const canonical = `[{"keyspace":"whistle.flint","id":"jobs","partitions":1,"publishers":["broker"],` +
-		`"groups":{"pull":["broker"]},"retention_bytes":524288,"retention_millis":0,"retain_until_ack":true},` +
-		`{"keyspace":"application","id":"events","partitions":2,"publishers":null,"groups":{"a":["z","a"],"b":["b"]},` +
-		`"retention_bytes":1024,"retention_millis":500,"protected_groups":["a","b"],"cdc":{"start":"YQ==","end":"Yg=="}}]`
-	policy, err := manifest([]byte(raw), "whistle.flint", "broker")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := sha256.Sum256([]byte(canonical)); policy.digest != want {
-		t.Fatalf("policy digest = %x, want %x", policy.digest, want)
-	}
 }
 
 func TestManifest(t *testing.T) {
@@ -74,7 +50,6 @@ func TestManifest(t *testing.T) {
 		"zero partitions":           func(p []policyTopic) { p[0].Partitions = 0 },
 		"oversized partition count": func(p []policyTopic) { p[0].Partitions = 257 },
 		"too little retention":      func(p []policyTopic) { p[1].RetentionBytes = hitchstore.MinimumRetentionBytes - 1 },
-		"too much retention":        func(p []policyTopic) { p[1].RetentionBytes = (1536 << 10) + 1 },
 		"unprotected":               func(p []policyTopic) { p[0].RetainUntilAck = false },
 		"time expiry":               func(p []policyTopic) { p[0].RetentionMillis = 100 },
 		"selective protection":      func(p []policyTopic) { p[0].ProtectedGroups = []string{"pull"} },
@@ -104,8 +79,8 @@ func TestManifest(t *testing.T) {
 	for len(p) < 65 {
 		p = append(p, other)
 	}
-	if _, err := manifest([]byte(encode(t, p)), "whistle.flint", coordinatorName); err == nil {
-		t.Fatal("ignored cluster-wide Topic limit")
+	if err := match(t, list, p); err != nil {
+		t.Fatal("unrelated Topics changed scoped policy", err)
 	}
 }
 
@@ -119,11 +94,11 @@ func TestTickInterval(t *testing.T) {
 	}
 	for raw, want := range map[string]time.Duration{"": 0, `"1s"`: time.Second, `"60s"`: time.Minute, `"24h"`: 24 * time.Hour} {
 		list[0].TickInterval = json.RawMessage(raw)
-		policy, err := manifest([]byte(encode(t, fixtureManifest(t))), "whistle.flint", coordinatorName)
+		defs, err := policies([]byte(encode(t, fixtureManifest(t))), map[string]bool{"whistle.flint": true}, coordinatorName)
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := routes(encode(t, list), policy.topics, coordinatorName, testCredentials())
+		got, err := routes(encode(t, list), defs["whistle.flint"], coordinatorName, testCredentials())
 		if err != nil || len(got) != 1 || got[0].TickInterval != want {
 			t.Fatalf("tick_interval %q failed: %v", raw, err)
 		}
@@ -135,11 +110,11 @@ func TestSubscriptionPolicy(t *testing.T) {
 	list := settings(t)
 	load := func(raw string) ([]broker.Topic, error) {
 		t.Helper()
-		policy, err := manifest(manifestJSON, "whistle.flint", coordinatorName)
+		defs, err := policies(manifestJSON, map[string]bool{"whistle.flint": true}, coordinatorName)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return routes(raw, policy.topics, coordinatorName, testCredentials())
+		return routes(raw, defs["whistle.flint"], coordinatorName, testCredentials())
 	}
 	defaults, err := load(encode(t, list))
 	if err != nil {

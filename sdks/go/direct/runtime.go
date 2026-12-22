@@ -4,6 +4,7 @@ package direct
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -59,17 +60,34 @@ func Open(ctx context.Context, c Config) (*Runtime, error) {
 	}
 	m := metrics.New(c.MetricsClientURIs)
 	brokers := make(map[string]*broker.Broker, len(cfg))
+	stores := map[string]*hitchstore.Store{}
+	consumer := c.ConsumerID
+	if consumer == "" {
+		consumer = "whistle-" + rand.Text()
+	}
+	control := hitchstore.Controls(client, consumer, stores)
 	for _, ns := range cfg {
 		space, err := client.Keyspace(ns.keyspace)
 		if err != nil {
 			client.Close()
 			return nil, err
 		}
-		var store storage.Store = hitchstore.New(space, ns.digest)
+		defs, err := ns.bindings(ctx, space)
+		if err != nil {
+			client.Close()
+			return nil, err
+		}
+		bindings := map[string]broker.Binding{}
+		for id, d := range defs {
+			bindings[id] = broker.Binding{Partitions: d.Partitions, Revision: d.Revision}
+		}
+		native := hitchstore.New(space, defs)
+		stores[ns.keyspace] = native
+		var store storage.Store = native
 		if m != nil {
 			store = m.Store(store, ns.namespace)
 		}
-		b, err := broker.New(ctx, store, ns.namespace, ns.topics)
+		b, err := broker.Configured(ctx, store, ns.namespace, ns.topics, bindings, control)
 		if err != nil {
 			client.Close()
 			return nil, err

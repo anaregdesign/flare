@@ -7,18 +7,18 @@ import (
 
 // All member routes share a fixed credit budget. The SDK resolves
 // physical Store destinations at activation and when routes change.
-var ErrInvalidReceiver = errors.New("invalid Whistle SubscribeMany plan (at most 8192 members and 8 distinct Store destinations)")
+var ErrInvalidReceiver = errors.New("invalid Whistle SubscribeMany plan")
 
 // Keyspace is shared by reservation, storage and the receiver membership.
 func Keyspace(namespace string) string { return "whistle." + namespace }
 
 // Member is an immutable binding for the lifetime of one subscription set.
 type Member struct {
-	Keyspace    string
-	Scope       Scope
-	Owner       string
-	Incarnation []byte
-	Epoch       uint64
+	Keyspace                           string
+	Scope                              Scope
+	Owner                              string
+	Incarnation                        []byte
+	Epoch, Generation, RoutingRevision uint64
 }
 
 // Delivery carries either one member error without credit, or an optional
@@ -39,3 +39,16 @@ type Receiver interface {
 }
 
 type OpenReceiver func(context.Context, []Member) (Receiver, error)
+
+// Controls joins the same cross-Keyspace selection for discovery and cleanup.
+// The caller checks individual outcomes, even on a transport error.
+type Controls struct {
+	Consumer string
+	Inspect  func(context.Context, []Member) ([]Progress, error)
+	Watch    func(context.Context, []Member) (Watch, error)
+	Release  func(context.Context, []Member) []error
+}
+type Watch interface {
+	Receive() ([]int, error)
+	Close() error
+}

@@ -12,11 +12,11 @@ opens a broker in the host and returns the same `*sdk.Client` through
 ## Install
 
 ```sh
-go get github.com/anaregdesign/whistle/sdks/go@v0.9.0
+go get github.com/anaregdesign/whistle/sdks/go@v0.10.0
 ```
 
 GitHub tags use the module directory as a prefix, for example
-`sdks/go/v0.9.0`. Use the version alone after `@` in Go commands.
+`sdks/go/v0.10.0`. Use the version alone after `@` in Go commands.
 
 ## Connect and publish
 
