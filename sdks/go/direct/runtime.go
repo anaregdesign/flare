@@ -27,6 +27,7 @@ import (
 // Clients share one runtime. Do not copy a Runtime.
 type Runtime struct {
 	client    *hitch.Client
+	receive   storage.OpenReceiver
 	brokers   map[string]*broker.Broker
 	active    sync.WaitGroup
 	pool      *workerpool.Pool
@@ -78,7 +79,7 @@ func Open(ctx context.Context, c Config) (*Runtime, error) {
 		}
 		brokers[ns.namespace] = b
 	}
-	return &Runtime{client: client, brokers: brokers, service: connectapi.New(brokers, m), metrics: m}, nil
+	return &Runtime{client: client, receive: hitchstore.SubscribeMany(client), brokers: brokers, service: connectapi.New(brokers, m), metrics: m}, nil
 }
 
 // NewClient binds the trusted host's asserted client URI to a Direct client.
@@ -164,6 +165,10 @@ func (r *Runtime) register(ctx context.Context, pool *workerpool.Pool) error {
 			cancel()
 			return err
 		}
+	}
+	if err := broker.RegisterReceiver(pool, r.brokers, r.receive, register); err != nil {
+		cancel()
+		return err
 	}
 	r.pool = pool
 	r.stop = cancel

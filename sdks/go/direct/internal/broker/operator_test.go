@@ -18,7 +18,7 @@ func (f *fixture) cleanup(lane pb.Lane) {
 	scope := f.b.routes["mail"].lane(lane, 1)
 	ctx, cancel := context.WithTimeout(f.ctx, time.Second)
 	defer cancel()
-	if err := f.b.process(ctx, scope, "native"); err != nil {
+	if err := f.process(ctx, scope, "native"); err != nil {
 		f.t.Fatal(err)
 	}
 }

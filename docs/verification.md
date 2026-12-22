@@ -9,6 +9,7 @@ with the evidence at the same revision.
 
 | Requirements | Lean or structural check | Executable evidence |
 | --- | --- | --- |
+| WH-MANY-01 to WH-MANY-04 | [Receiver](../formal/Receiver.lean) models capacity, frame decisions and parked progress. | [Go vectors](../scripts/check-hosting.sh), [Hitch integration](../server/integration/hitch_test.go) |
 | WH-HO-01 to WH-HO-04 | [Handoff](../formal/Handoff.lean) models quiescence, stale release, recovery and acquisition Tick decisions. | [Go vectors](../scripts/check-hosting.sh) and [live integration](../server/integration/hitch_test.go) |
 | WH-NS-01 to WH-NS-05 | [Namespace](../formal/Namespace.lean) models exact names, injectivity, routing, origin checks and guarded initialization. | [Go vectors](../scripts/check-hosting.sh), [Node.js vectors](../sdks/node/test/lean.mjs), [Hitch isolation](../server/integration/namespace_test.go) |
 | WH-EVT-01 to WH-EVT-03 | [Hosting](../formal/Hosting.lean) models deadline selection, recovery and storage readiness. | [Worker and replica checks](#hosting-whistle) |
@@ -51,19 +52,34 @@ WHISTLE_TEST_DIRECT=1 scripts/check-hitch.sh
 
 ## Product evidence
 
+### Event-driven delivery
+
+[WH-MANY-01 through WH-MANY-04](receiver.md) use the [Receiver
+model](../formal/Receiver.lean). The [generator](../scripts/verify-receiver.lean)
+enumerates seven membership sizes and sixteen combinations of index, frame kind
+and active work. CI compares the 23 vectors with the production Go decisions.
+
+| ID | Proven in Lean | Tested in Go | Assumed | Unverified by the model |
+| --- | --- | --- | --- | --- |
+| WH-MANY-01 | `exact`, `capacity` and `route_limit` characterize membership and the route budget. | `TestReceiverVectors` checks the limits. `TestReceiverInvalidPlan` injects errors on open and receive. `TestNamespaceReceiver` runs 40 scopes across ten Namespaces on one receiver and one worker. | Complete scope registration | Memory cost of the largest configuration |
+| WH-MANY-02 | `bind_iff` requires a data frame for an idle member. | `TestNamespaceReceiver` checks 30 idle seconds without another set open or Inspect, then injects data. `TestHitch` and `TestDirectHitch` exercise live delivery. | Hitch publishes committed data and wakes eligible members. | Network latency and Store fairness |
+| WH-MANY-03 | `returned`, `parked_until_resume`, `parked_free`, `spare` and `bytes` bound the modeled credits. `independent` preserves unrelated member states. | `TestNamespaceReceiver` holds ten Pull heads, verifies payload removal and resumes each after physical ACK. `TestReceiverBlockedBind` stalls storage for one member and checks another can finish with a spare worker or wait and drop its queued body on shutdown. | The SDK enforces aggregate credit and drops payloads after park. | Process memory, wire encoding and runtime scheduling |
+| WH-MANY-04 | `blocked` yields park, release or refresh for an occupied member. | `TestReceiverReplay` injects a bind failure and disconnect. `TestSubscriptionMember` checks the opening identity. `TestReceiveDoesNotExposeMalformedFrames` rejects invalid events. | The SDK joins readers on Close and resumes at durable Group progress. | Storage durability and crash timing |
+
 ### Assignment handoff
 
 [WH-HO-01 through WH-HO-04](handoff.md) use the [Handoff
-model](../formal/Handoff.lean) and [48 vectors](../scripts/verify-handoff.lean).
+model](../formal/Handoff.lean) and [72 vectors](../scripts/verify-handoff.lean).
 The generator enumerates the release request guard after join for all
 budget and owner combinations at epochs 0, 1, 2 and the unsigned 64-bit
 maximum. It also compares the acquisition hint with every pair of those
-epochs, enabled and disabled.
+epochs, enabled and disabled. Another 24 vectors cover all combinations
+of retry number, remaining budget, transient failure and matching ownership.
 
 | ID | Proven in Lean | Tested in Go | Assumed | Unverified by the model |
 | --- | --- | --- | --- | --- |
 | WH-HO-01 | `drained` requires sealed admission and zero active Steps after any release request in the modeled run. | `TestHandoffLifecycle` and `TestDedicatedTimeout` check early rejection, cancellation, join, bounded cleanup and repeated calls. | Camp joins admitted Steps. | Uncooperative I/O |
-| WH-HO-02 | `exact`, `stale` and `unchanged` characterize requests and preserve the modeled native offset, settled prefix and attempt. | `TestHandoffVectors`, `TestHandoffUnconfirmed` and `TestTransportUsesOneHeadAndPreservesOwner` check identity, ambiguity and the SDK call. | Hitch serializes conditional release within one scope, generation, principal and incarnation. | Storage durability and network partitions |
+| WH-HO-02 | `exact`, `stale`, `retry_exact`, `retry_committed` and `unchanged` characterize requests and preserve the modeled native offset, settled prefix and attempt. | `TestHandoffVectors`, `TestHandoffUnconfirmed`, `TestHandoffRetry` and `TestTransportUsesOneHeadAndPreservesOwner` check identity, ambiguity and the SDK call. | Hitch serializes conditional release within one scope, generation, principal and incarnation. | Storage durability and network partitions |
 | WH-HO-03 | `fencedOpen` rules out a matching old epoch after release. `takeover` characterizes lease availability after commit or expiry. | `TestFencedTransport` checks recovery without a hard retry delay. `TestHitch` and `TestDirectHitch` require a new acquisition Tick within 12 seconds of restart readiness while preserving a pending Pull until expiry. A competing worker also starts before shutdown in the Direct test. | Store availability, scheduling fairness and remaining epoch capacity | End-to-end latency and infinite executions |
 | WH-HO-04 | `trigger` and `coalesce` characterize monotone hint selection. | `TestAcquisitionTick`, `TestAssignmentConfiguration`, `TestReceiveSkipsEmptyFrames` and live Push check inputs, bytes and recovery. | An admitted publication follows the ordinary delivery rules. | Application reconciliation and external effects |
 
@@ -75,7 +91,7 @@ ASCII syntax, mapping, origin checks and guarded creation or restart.
 32 manifest cases and eight settlement outcomes. The Go tests compare all
 57 cases. Node.js checks the 17 name decisions. The [broker tests](../sdks/go/direct/internal/broker/namespace_test.go)
 force a lost manifest reply during concurrent startup, exercise token
-isolation and rotate ten Namespaces with one stream, control and worker.
+isolation and drive ten Namespaces with one receiver, control and worker.
 The [three-Store tests](../server/integration/namespace_test.go) reject
 cross-Namespace ACKs while two matching producer IDs are active. The
 hosted run limits the queue, worker and stream capacities to one. These
@@ -162,8 +178,8 @@ Push, Pull, Ack, restart and scrapes. With `WHISTLE_TEST_DIRECT=1` the
 a temporary external Go module using the checkout and `GOWORK=off`.
 The [release job](../.github/workflows/release.yml) runs the separate
 published-module check without replacements. After publishing, run
-`WHISTLE_SERVER_VERSION=v0.12.0 scripts/check-hosting-consumer.sh` and
-`WHISTLE_SERVER_VERSION=v0.12.0 WHISTLE_TEST_DIRECT=1 scripts/check-hitch.sh`.
+`WHISTLE_SERVER_VERSION=v0.13.0 scripts/check-hosting-consumer.sh` and
+`WHISTLE_SERVER_VERSION=v0.13.0 WHISTLE_TEST_DIRECT=1 scripts/check-hitch.sh`.
 Pre-release runs cannot establish that the tag or image is available.
 
 ## Server environment

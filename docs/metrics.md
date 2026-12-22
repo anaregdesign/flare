@@ -68,8 +68,11 @@ dead-letter and delivery alerts.
 Method names come from generated procedures. A source is a Direct or Remote method or
 `background` for bootstrap, sampling, periodic and acquisition Tick publications, maintenance and transport workers.
 A storage operation measures one call at the [Store boundary](../sdks/go/direct/internal/storage/storage.go).
-An Apply may include reconciliation. Receive includes the epoch inspection and idle time. These totals
-cannot establish disk I/O or count internal Hitch requests. Failed decoding,
+An Apply may include reconciliation. The [shared receiver](receiver.md)
+attributes one Receive wait to the Namespace of the returned member frame or
+member error, including idle time. Epoch inspections are counted separately.
+A failure of the entire set appears in worker logs. These totals cannot
+establish disk I/O or count internal Hitch requests. Failed decoding,
 route misses and full pools do not enter the unary handler. Monitor HTTP
 errors at ingress as well. Serialization or transport can fail after an
 `ok` result.

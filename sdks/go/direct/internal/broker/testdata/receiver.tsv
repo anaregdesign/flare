@@ -1,0 +1,23 @@
+size	0	false
+size	1	true
+size	256	true
+size	4096	true
+size	8191	true
+size	8192	true
+size	8193	false
+handle	0	empty	false	release
+handle	0	empty	true	release
+handle	0	data	false	bind
+handle	0	data	true	park
+handle	0	fenced	false	refresh
+handle	0	fenced	true	refresh
+handle	0	failure	false	stop
+handle	0	failure	true	stop
+handle	1	empty	false	reject
+handle	1	empty	true	reject
+handle	1	data	false	reject
+handle	1	data	true	reject
+handle	1	fenced	false	reject
+handle	1	fenced	true	reject
+handle	1	failure	false	reject
+handle	1	failure	true	reject

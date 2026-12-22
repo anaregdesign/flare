@@ -1,4 +1,5 @@
 import Lean
+import Receiver
 import Handoff
 import Namespace
 import Hosting
@@ -24,11 +25,16 @@ open Lean
 -- dependency outside Lean's three standard logical assumptions.
 run_cmd do
   let env ← getEnv
-  let mods := #[`Handoff, `Namespace, `Hosting, `Authentication, `ServiceOperations, `Configuration, `Publication, `Dispatch, `Recovery, `Transport, `Whistle, `Schedule, `DeliveryPolicy, `Flow, `Settlement, `History, `Sdk, `ClientParity]
+  let mods := #[`Receiver, `Handoff, `Namespace, `Hosting, `Authentication, `ServiceOperations, `Configuration, `Publication, `Dispatch, `Recovery, `Transport, `Whistle, `Schedule, `DeliveryPolicy, `Flow, `Settlement, `History, `Sdk, `ClientParity]
   let allowed := #[`propext, `Classical.choice, `Quot.sound]
-  -- Keep the observed Push retry contract in the checked inventory.
-  for required in #[`Whistle.Handoff.preserved, `Whistle.Handoff.drained, `Whistle.Handoff.exact,
+  -- Require public contract lemmas as well as checking their dependencies.
+  for required in #[`Whistle.Receiver.independent, `Whistle.Receiver.exact, `Whistle.Receiver.capacity,
+      `Whistle.Receiver.bind_iff, `Whistle.Receiver.blocked, `Whistle.Receiver.returned,
+      `Whistle.Receiver.parked_until_resume, `Whistle.Receiver.parked_free,
+      `Whistle.Receiver.route_limit, `Whistle.Receiver.spare, `Whistle.Receiver.bytes,
+      `Whistle.Handoff.preserved, `Whistle.Handoff.drained, `Whistle.Handoff.exact,
       `Whistle.Handoff.unchanged, `Whistle.Handoff.stale, `Whistle.Handoff.fencedOpen, `Whistle.Handoff.takeover,
+      `Whistle.Handoff.retry_exact, `Whistle.Handoff.retry_committed,
       `Whistle.Handoff.trigger, `Whistle.Handoff.coalesce,
       `Whistle.Namespace.exact, `Whistle.Namespace.ascii, `Whistle.Namespace.injective,
       `Whistle.Namespace.selected, `Whistle.Namespace.advances, `Whistle.Namespace.fresh,

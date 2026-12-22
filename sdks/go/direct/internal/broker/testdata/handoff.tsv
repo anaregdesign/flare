@@ -46,3 +46,27 @@ release	true	true	0	false
 release	true	true	1	true
 release	true	true	2	true
 release	true	true	18446744073709551615	true
+retry	1	false	false	false	false
+retry	1	false	false	true	false
+retry	1	false	true	false	false
+retry	1	false	true	true	false
+retry	1	true	false	false	false
+retry	1	true	false	true	false
+retry	1	true	true	false	false
+retry	1	true	true	true	true
+retry	2	false	false	false	false
+retry	2	false	false	true	false
+retry	2	false	true	false	false
+retry	2	false	true	true	false
+retry	2	true	false	false	false
+retry	2	true	false	true	false
+retry	2	true	true	false	false
+retry	2	true	true	true	true
+retry	3	false	false	false	false
+retry	3	false	false	true	false
+retry	3	false	true	false	false
+retry	3	false	true	true	false
+retry	3	true	false	false	false
+retry	3	true	false	true	false
+retry	3	true	true	false	false
+retry	3	true	true	true	false

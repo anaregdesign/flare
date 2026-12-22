@@ -84,6 +84,24 @@ theorem unchanged (g : Group) (e t : Nat) :
   unfold release
   split <;> simp
 
+-- WH-MANY-04 and WH-HO-02. Attempt numbers are one-based. A new
+-- inspection checks the original identity and cannot supply a new pin.
+def retry (attempt : Nat) (budget unavailable same : Bool) : Bool :=
+  decide (attempt < 3) && budget && unavailable && same
+
+theorem retry_exact (n : Nat) (b u s : Bool) :
+    retry n b u s = true ↔ n < 3 ∧ b = true ∧ u = true ∧ s = true := by
+  simp [retry, and_assoc]
+
+-- Even if a confirmation races an earlier successful commit, a delayed
+-- identical request is stale.
+theorem retry_committed (g : Group) (e t later : Nat) (h : release g e t ≠ g) :
+    release (release g e t) e later = release g e t := by
+  apply stale
+  left
+  unfold release at *
+  split <;> simp_all
+
 -- WH-HO-03. A waiter needs a fresh observation, even after a wake.
 -- A missing commit models a crash or failed attempt. A lost reply can
 -- also accompany a committed release.

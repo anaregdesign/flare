@@ -55,13 +55,6 @@ func (b *Broker) apply(ctx context.Context, change storage.Change) error {
 	if err := b.store.Apply(ctx, change); err != nil {
 		return err
 	}
-	if change.Publish != nil && b.pool.Load() != nil {
-		for _, scope := range b.scopes {
-			if scope.Topic == change.Publish.Topic {
-				b.wake(b.scopeID("receive", scope))
-			}
-		}
-	}
 	var next int64
 	for key, value := range change.Writes {
 		if value == nil {

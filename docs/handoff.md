@@ -37,19 +37,26 @@ idle and redrive lanes. Attempt release only for its own Consumer and
 positive observed epoch. Hitch must check the same principal, scope,
 Consumer, epoch, static generation zero and pinned incarnation at commit.
 A competing acquisition after inspection fences a stale release. A lost reply
-may hide a successful commit. Report unconfirmed cleanup and never retry it
-against a refreshed epoch. No release advances the native offset, issues an
+may hide a successful commit. Confirm ownership again before repeating the
+same release. Retry only an `Unavailable` result, at most twice per inspection
+or release with delays of 50 then 100 ms within the original shutdown budget.
+Keep the same Consumer and epoch. A changed owner or epoch completes cleanup
+for this worker. A fenced release followed by a successful inspection of
+the same static Group and pinned incarnation confirms no Assignment can be
+released by the original Consumer at this epoch, even if the expired owner
+is still present. This does not confirm a release commit. Never retry a
+fenced request or repeat a release after a failed inspection. Report unconfirmed cleanup for recovery at expiry.
+No release advances the native offset, issues an
 ACK, changes a Whistle lease or alters the durable settled prefix or history.
 
-**WH-HO-03** On each bounded Hitch Subscribe call, set
+**WH-HO-03** On each [receiver](receiver.md) open, set
 `ExpectedAssignmentEpoch` from Inspect, including zero for a fresh Group,
 and enable `WaitForAssignment`. A release increments the epoch, fencing
 a delayed opening request. A rejected opening requires fresh inspection.
 Hitch rejects release at the top two unsigned 64-bit values to avoid
 overflow during release or the next acquisition.
 A competing live Assignment waits inside Hitch for a committed change or
-expiry. Recheck authority on wake. Rotate stream capacity after 350 ms,
-with a short interruptible delay on an idle timeout. Keep transport error
+expiry. Recheck authority on wake. Keep transport error
 backoff for failures. A crash, missed signal or skipped release still
 allows acquisition at the native deadline under fair scheduling and a
 healthy Store. A replacement must follow the [existing settlement
@@ -58,7 +65,7 @@ head. A live application attempt stays protected through handoff.
 
 **WH-HO-04** The optional Topic boolean `tick_on_assignment` defaults to
 false. Enabling it requires `tick_interval` and exactly one Push Group on
-one partition. Only a successful source Subscribe observation, including
+one partition. Only a successful source receiver observation, including
 an empty readiness frame, may request an acquisition Tick. Ignore zero,
 repeated and older epochs and redrive observations. Coalesce hints to the
 largest pending epoch. Use the same serial Camp task, publisher grant,

@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 
 	"connectrpc.com/connect"
@@ -43,7 +42,7 @@ func protectedBootstrap(info *sdk.ClusterInspectResponse) bool {
 func (s *Store) Inspect(ctx context.Context, scope storage.Scope) (storage.Progress, error) {
 	info, err := s.space.Inspect(ctx, s.subscription(scope, ""))
 	if err != nil {
-		return storage.Progress{}, storageError(err)
+		return storage.Progress{}, assignmentError(err)
 	}
 	if !protectedBootstrap(info) {
 		return storage.Progress{}, fmt.Errorf("expected protected bootstrap Group %q on Topic %q partition %d", scope.Group, scope.Topic, scope.Partition)
@@ -72,28 +71,15 @@ func (s *Store) Inspect(ctx context.Context, scope storage.Scope) (storage.Progr
 	}, nil
 }
 
-// Receive resumes at the durable Group head. Closing the stream releases only
-// the transport. The Assignment survives until expiry or explicit release,
-// independently of any application lease persisted by Whistle.
-func (s *Store) Receive(ctx context.Context, scope storage.Scope, owner string, observe func(uint64)) (storage.Frame, error) {
-	sub := s.subscription(scope, owner)
-	if len(sub.ClusterIncarnation) == 0 {
-		return storage.Frame{}, errors.New("Hitch inspection required before delivery")
+func assignmentError(err error) error {
+	switch connect.CodeOf(err) {
+	case connect.CodeUnavailable:
+		return errors.Join(storage.ErrUnavailable, err)
+	case connect.CodeAborted:
+		return errors.Join(storage.ErrAssignmentChanged, err)
+	default:
+		return storageError(err)
 	}
-	// Fence even a delayed initial RPC. A concurrent release changes the
-	// epoch and the next bounded attempt takes a fresh observation.
-	p, err := s.Inspect(ctx, scope)
-	if err != nil {
-		return storage.Frame{}, err
-	}
-	sub.ExpectedAssignmentEpoch = &p.Epoch
-	sub.WaitForAssignment = true
-	stream, err := s.space.Subscribe(ctx, sub, nil, 1, MinimumRetentionBytes)
-	if err != nil {
-		return storage.Frame{}, transportError(err)
-	}
-	defer stream.Close()
-	return receive(scope.Topic, observe, stream.Receive)
 }
 
 func transportError(err error) error {
@@ -103,41 +89,6 @@ func transportError(err error) error {
 	return storageError(err)
 }
 
-func receive(topic string, observe func(uint64), next func() (*sdk.Delivery, error)) (storage.Frame, error) {
-	for {
-		d, err := next()
-		if err != nil {
-			return storage.Frame{}, transportError(err)
-		}
-		if d == nil {
-			return storage.Frame{}, errors.New("missing Hitch delivery")
-		}
-		if len(d.Events) == 0 && len(d.AckToken) == 0 {
-			if observe != nil {
-				observe(d.AssignmentEpoch)
-			}
-			continue // readiness or heartbeat
-		}
-		if len(d.Events) != 1 || len(d.AckToken) != 32 {
-			return storage.Frame{}, errors.New("invalid Hitch delivery range")
-		}
-		e := d.Events[0]
-		p := e.GetPublication()
-		if len(e.GetEventId()) != 32 || e.Change != nil || e.Offset != d.NextOffset || e.Offset >= d.EndOffset ||
-			e.SourceUnixMillis > math.MaxInt64 || e.AcceptedUnixMillis <= 0 || p.GetTopicId() != topic ||
-			len(p.GetKey()) == 0 || len(p.Key) > maxPublicationKey || len(p.Payload) == 0 || len(p.Payload) > maxPayloadBytes {
-			return storage.Frame{}, errors.New("invalid Hitch publication")
-		}
-		if observe != nil {
-			observe(d.AssignmentEpoch)
-		}
-		return storage.Frame{
-			ID: e.EventId, Payload: p.Payload, Token: d.AckToken, Key: string(p.Key),
-			Offset: e.Offset, Published: int64(e.SourceUnixMillis), Appended: e.AcceptedUnixMillis,
-		}, nil
-	}
-}
-
 // Release is conditional at Hitch commit. Never ACK pending work, even
 // if the client cannot determine the outcome of this request.
 func (s *Store) Release(ctx context.Context, scope storage.Scope, owner string, epoch uint64) error {
@@ -145,7 +96,7 @@ func (s *Store) Release(ctx context.Context, scope storage.Scope, owner string, 
 	if len(sub.ClusterIncarnation) == 0 || owner == "" || epoch == 0 {
 		return errors.New("missing Assignment identity")
 	}
-	return storageError(s.space.ReleaseAssignment(ctx, sub, epoch))
+	return assignmentError(s.space.ReleaseAssignment(ctx, sub, epoch))
 }
 
 // Ack performs physical cleanup. Call only after confirming a settled prefix

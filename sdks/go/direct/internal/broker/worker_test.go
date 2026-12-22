@@ -61,7 +61,7 @@ func TestPushWorkerReadsAndRetryDeadlines(t *testing.T) {
 				f.db.loseAckReply = true // reconcile native cleanup via Inspect
 				ctx, cancel := context.WithTimeout(f.ctx, 20*time.Second)
 				defer cancel()
-				if err := f.b.process(ctx, s, "native"); err != nil {
+				if err := f.process(ctx, s, "native"); err != nil {
 					t.Fatal(err)
 				}
 				if !slices.Equal(times, tc.times) || f.db.next[s] != 1 {
@@ -109,7 +109,7 @@ func TestPushWorkerRequiresConfirmedSettlement(t *testing.T) {
 				f.publish("one")
 				ctx, cancel := context.WithTimeout(f.ctx, 750*time.Millisecond)
 				defer cancel()
-				err := f.b.process(ctx, s, "native")
+				err := f.process(ctx, s, "native")
 				if !errors.Is(err, tc.want) || db.next[s] != 0 || calls != 1 {
 					t.Fatalf("err=%v native next=%d dispatches=%d", err, db.next[s], calls)
 				}
@@ -154,8 +154,9 @@ func TestPushWorkerRechecksActiveHeadAfterRemoteSettlement(t *testing.T) {
 }
 
 // Execute exactly one frame with a fixed Consumer for storage fault tests.
-func (b *Broker) process(ctx context.Context, s storage.Scope, owner string) error {
-	f, err := b.store.Receive(ctx, s, owner, nil)
+func (fixture *fixture) process(ctx context.Context, s storage.Scope, owner string) error {
+	b := fixture.b
+	f, err := fixture.db.Receive(ctx, s, owner, nil)
 	if err != nil {
 		return err
 	}

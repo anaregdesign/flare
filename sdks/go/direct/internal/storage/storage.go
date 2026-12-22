@@ -8,6 +8,7 @@ import (
 )
 
 var (
+	ErrUnavailable       = errors.New("assignment route unavailable")
 	ErrAssignmentChanged = errors.New("native Assignment changed")
 	ErrConflict          = errors.New("storage revision changed")
 	ErrUnknown           = errors.New("commit outcome unknown")
@@ -63,8 +64,6 @@ type Store interface {
 	// uncertain operation. Return ErrConflict on a rejected precondition.
 	Apply(ctx context.Context, change Change) error
 	Inspect(ctx context.Context, scope Scope) (Progress, error)
-	// Receive reports observed ownership synchronously, including idle frames.
-	Receive(ctx context.Context, scope Scope, owner string, observe func(uint64)) (Frame, error)
 	Release(ctx context.Context, scope Scope, owner string, epoch uint64) error
 	Ack(ctx context.Context, scope Scope, owner string, token []byte) error
 }

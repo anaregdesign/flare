@@ -43,3 +43,8 @@ def main : IO Unit := do
     for mine in [false, true] do
       for e in epochs do
         IO.println s!"release\t{budget}\t{mine}\t{e}\t{request true budget mine e}"
+  for attempt in [1, 2, 3] do
+    for budget in [false, true] do
+      for unavailable in [false, true] do
+        for same in [false, true] do
+          IO.println s!"retry\t{attempt}\t{budget}\t{unavailable}\t{same}\t{retry attempt budget unavailable same}"

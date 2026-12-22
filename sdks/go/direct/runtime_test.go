@@ -67,14 +67,26 @@ func (s *blockingStore) Release(ctx context.Context, scope storage.Scope, owner 
 	}
 	return nil
 }
-func (s *blockingStore) Receive(ctx context.Context, scope storage.Scope, owner string, _ func(uint64)) (storage.Frame, error) {
-	s.owners.Store(scope, owner)
+func (s *blockingStore) open(ctx context.Context, members []storage.Member) (storage.Receiver, error) {
+	for _, m := range members {
+		s.owners.Store(m.Scope, m.Owner)
+	}
+	s.waits.Add(int32(len(members)))
 	s.receiving.Add(1)
-	defer s.receiving.Add(-1)
-	s.waits.Add(1)
-	<-ctx.Done()
-	return storage.Frame{}, ctx.Err()
+	return &blockedReceiver{ctx: ctx, s: s}, nil
 }
+
+type blockedReceiver struct {
+	ctx context.Context
+	s   *blockingStore
+}
+
+func (b *blockedReceiver) Receive() (*storage.Delivery, error) {
+	<-b.ctx.Done()
+	return nil, b.ctx.Err()
+}
+func (b *blockedReceiver) Refresh(int, uint64) error { return errors.New("unexpected refresh") }
+func (b *blockedReceiver) Close() error              { b.s.receiving.Add(-1); return nil }
 
 func newTestRuntime(t *testing.T) (*Runtime, *blockingStore) {
 	t.Helper()
@@ -89,7 +101,7 @@ func newTestRuntime(t *testing.T) (*Runtime, *blockingStore) {
 		t.Fatal(err)
 	}
 	brokers := map[string]*broker.Broker{"flint": b}
-	r := &Runtime{brokers: brokers, service: connectapi.New(brokers, nil)}
+	r := &Runtime{brokers: brokers, receive: store.open, service: connectapi.New(brokers, nil)}
 	t.Cleanup(func() { r.Close() })
 	return r, store
 }

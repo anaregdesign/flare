@@ -18,24 +18,16 @@ import (
 
 type messageSpace struct {
 	*sdk.Keyspace
-	info          *sdk.ClusterInspectResponse
-	sub           sdk.Subscription
-	token         []byte
-	epoch         uint64
-	count, credit uint32
-	start         *uint64
-	err           error
-	subscribeErr  error
+	info  *sdk.ClusterInspectResponse
+	sub   sdk.Subscription
+	token []byte
+	epoch uint64
+	err   error
 }
 
 func (s *messageSpace) Inspect(_ context.Context, sub sdk.Subscription) (*sdk.ClusterInspectResponse, error) {
 	s.sub = sub
 	return s.info, s.err
-}
-
-func (s *messageSpace) Subscribe(_ context.Context, sub sdk.Subscription, start *uint64, count, credit uint32) (*sdk.SubscriptionStream, error) {
-	s.sub, s.start, s.count, s.credit = sub, start, count, credit
-	return nil, s.subscribeErr
 }
 
 func (s *messageSpace) ReleaseAssignment(_ context.Context, sub sdk.Subscription, epoch uint64) error {
@@ -111,33 +103,18 @@ func TestTransportUsesOneHeadAndPreservesOwner(t *testing.T) {
 	store := Store{space: space, policyDigest: testPolicyDigest}
 	scope := storage.Scope{Topic: "jobs", Group: "mail", Partition: 1}
 	token := bytes.Repeat([]byte{3}, 32)
-	if _, err := store.Receive(t.Context(), scope, "worker", nil); err == nil {
-		t.Fatal("received without pin")
-	}
 	if err := store.Ack(t.Context(), scope, "worker", token); err == nil {
 		t.Fatal("acked without pin")
 	}
 	if _, err := store.Inspect(t.Context(), scope); err != nil {
 		t.Fatal(err)
 	}
-	space.subscribeErr = errors.New("network")
-	space.info.Epoch = 4
-	want := sdk.Subscription{ExpectedAssignmentEpoch: &space.info.Epoch, WaitForAssignment: true, TopicID: "jobs", Group: "mail", Partition: 1, Consumer: "worker", MaxInFlight: 1, ClusterIncarnation: []byte("cluster")}
-	if _, err := store.Receive(t.Context(), scope, "worker", nil); !errors.Is(err, space.subscribeErr) || space.start != nil ||
-		space.count != 1 || space.credit != MinimumRetentionBytes || !reflect.DeepEqual(space.sub, want) {
-		t.Fatalf("unexpected Receive = %v, %+v", err, space)
-	}
-	space.subscribeErr = connect.NewError(connect.CodeAborted, errors.New("changed epoch"))
-	if _, err := store.Receive(t.Context(), scope, "worker", nil); !errors.Is(err, storage.ErrAssignmentChanged) {
-		t.Fatal(err)
-	}
-	space.err = space.subscribeErr
+	want := sdk.Subscription{TopicID: "jobs", Group: "mail", Partition: 1, Consumer: "worker", MaxInFlight: 1, ClusterIncarnation: []byte("cluster")}
+	space.err = connect.NewError(connect.CodeAborted, errors.New("changed epoch"))
 	if err := store.Ack(t.Context(), scope, "worker", token); !errors.Is(err, storage.ErrAssignmentChanged) {
 		t.Fatal(err)
 	}
 	space.err = errors.New("fenced")
-	want.ExpectedAssignmentEpoch = nil
-	want.WaitForAssignment = false
 	if err := store.Release(t.Context(), scope, "worker", 4); !errors.Is(err, space.err) || space.epoch != 4 || !reflect.DeepEqual(space.sub, want) {
 		t.Fatalf("wrong release precondition: %v %+v", err, space)
 	}
@@ -158,21 +135,27 @@ func delivery() *sdk.Delivery {
 
 func TestReceiveSkipsEmptyFrames(t *testing.T) {
 	d := delivery()
-	d.AssignmentEpoch = 9
-	frames := []*sdk.Delivery{{AssignmentEpoch: 7}, {AssignmentEpoch: 8}, d}
-	var epochs []uint64
-	got, err := receive("jobs", func(epoch uint64) { epochs = append(epochs, epoch) }, func() (*sdk.Delivery, error) {
-		f := frames[0]
-		frames = frames[1:]
-		return f, nil
-	})
-	want := storage.Frame{ID: d.Events[0].EventId, Payload: []byte("payload"), Token: d.AckToken, Key: "publication/key", Offset: 41, Published: 1000, Appended: 1010}
-	if err != nil || !reflect.DeepEqual(got, want) || !reflect.DeepEqual(epochs, []uint64{7, 8, 9}) {
-		t.Fatalf("receive = %v, %v", got, err)
+	got, err := decodeFrame("jobs", d)
+	want := &storage.Frame{ID: d.Events[0].EventId, Payload: d.Events[0].Publication.Payload, Token: d.AckToken, Key: "publication/key", Offset: 41, Published: 1000, Appended: 1010}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("%v: %v", got, err)
 	}
-	_, err = receive("jobs", nil, func() (*sdk.Delivery, error) { return nil, context.Canceled })
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("receive = %v", err)
+	if empty, err := decodeFrame("jobs", &sdk.Delivery{AssignmentEpoch: 7}); err != nil || empty != nil {
+		t.Fatal("readiness frame became an event")
+	}
+	if _, err := decodeFrame("jobs", nil); err == nil {
+		t.Fatal("missing delivery")
+	}
+}
+
+func TestSubscriptionMember(t *testing.T) {
+	for _, epoch := range []uint64{0, 7} {
+		m := storage.Member{Keyspace: "whistle.flint", Owner: "worker", Scope: storage.Scope{Topic: "jobs", Group: "mail", Partition: 1}, Incarnation: []byte("cluster"), Epoch: epoch}
+		got := subscriptionMember(m)
+		want := sdk.Subscription{TopicID: "jobs", Partition: 1, Group: "mail", Consumer: "worker", ClusterIncarnation: m.Incarnation, MaxInFlight: 1, WaitForAssignment: true, ExpectedAssignmentEpoch: &epoch}
+		if !reflect.DeepEqual(got.Subscription, want) || got.Keyspace != m.Keyspace || got.MaxEvents != 1 || got.MaxBytes != 328192 {
+			t.Fatal(got)
+		}
 	}
 }
 
@@ -193,8 +176,8 @@ func TestReceiveDoesNotExposeMalformedFrames(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			d := delivery()
 			change(d)
-			frame, err := receive("jobs", nil, func() (*sdk.Delivery, error) { return d, nil })
-			if err == nil || frame.Token != nil || frame.Payload != nil {
+			frame, err := decodeFrame("jobs", d)
+			if err == nil || frame != nil {
 				t.Fatal("accepted malformed delivery")
 			}
 		})
@@ -210,5 +193,37 @@ func TestRetentionFitsLargestPublication(t *testing.T) {
 	}
 	if proto.Size(largest)+32 > MinimumRetentionBytes {
 		t.Fatal("insufficient retention or stream credit")
+	}
+}
+
+func TestAssignmentError(t *testing.T) {
+	for code, want := range map[connect.Code]error{
+		connect.CodeUnavailable:      storage.ErrUnavailable,
+		connect.CodeAborted:          storage.ErrAssignmentChanged,
+		connect.CodePermissionDenied: nil,
+		connect.CodeDeadlineExceeded: nil,
+	} {
+		source := connect.NewError(code, errors.New("assignment"))
+		got := assignmentError(source)
+		if !errors.Is(got, source) || connect.CodeOf(got) != code ||
+			errors.Is(got, storage.ErrUnavailable) != (want == storage.ErrUnavailable) ||
+			errors.Is(got, storage.ErrAssignmentChanged) != (want == storage.ErrAssignmentChanged) {
+			t.Fatalf("status %s returned %v", code, got)
+		}
+	}
+}
+
+func TestReceiverLimits(t *testing.T) {
+	limits := receiverLimits()
+	if limits.MaxInFlight != 8 || limits.MaxEvents != 8 || limits.MaxBytes != 4<<20 || limits.MaxInFlight*MinimumRetentionBytes > limits.MaxBytes {
+		t.Fatal(limits)
+	}
+	for _, err := range []error{sdk.ErrInvalidArgument, connect.NewError(connect.CodeInvalidArgument, errors.New("plan"))} {
+		if !errors.Is(receiverError(err), storage.ErrInvalidReceiver) {
+			t.Fatal("retryable invalid plan", err)
+		}
+	}
+	if errors.Is(receiverError(sdk.ErrUnavailable), storage.ErrInvalidReceiver) {
+		t.Fatal("unavailable classified as invalid plan")
 	}
 }

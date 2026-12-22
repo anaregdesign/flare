@@ -218,9 +218,8 @@ func TestMetricsRunWorkerAndSampler(t *testing.T) {
 		defer cancel()
 		go f.b.Run(ctx)
 		synctest.Wait()
-		// The fake Receive fails immediately on an empty log. Every worker
-		// enters backoff, while the independent sampler visits a single scope.
-		checkMetric(t, m.workerRetries.WithLabelValues("mail", "redrive", "1"), 1)
+		// Empty logs no longer generate transport retries. The sampler is independent.
+		checkMetric(t, m.workerRetries.WithLabelValues("mail", "redrive", "1"), 0)
 		checkMetric(t, m.queueSample.WithLabelValues("mail", "normal", "0"), float64(f.db.now)/1000)
 		checkMetric(t, m.queueSample.WithLabelValues("mail", "normal", "1"), 0)
 		cancel()

@@ -4,7 +4,7 @@ Use Direct in a trusted Go process that can hold the Hitch coordinator identity
 and authenticate its callers. Install the separate module with
 
 ```sh
-go get github.com/anaregdesign/whistle/sdks/go/direct@v0.11.0
+go get github.com/anaregdesign/whistle/sdks/go/direct@v0.12.0
 ```
 
 For a service that only needs a Whistle client certificate, use the
