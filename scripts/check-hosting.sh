@@ -23,12 +23,14 @@ trap 'rm -rf "$out"' EXIT
         cat "$out/hosting" >&2
         exit 1
     }
+    lake env lean -DwarningAsError=true --run ../scripts/verify-hosting.lean workers > "$out/workers"
 )
 cat server/internal/config/testdata/hosting.tsv \
     sdks/go/direct/internal/connectapi/testdata/hosting.tsv \
     sdks/go/direct/internal/broker/testdata/maintenance.tsv \
     server/hosting/testdata/hosting.tsv > "$out/expected"
 diff -u "$out/expected" "$out/hosting"
+diff -u sdks/go/direct/internal/broker/testdata/workers.tsv "$out/workers"
 diff -u sdks/go/direct/testdata/deadline.tsv "$out/deadline"
 diff -u sdks/go/testdata/partition.tsv "$out/partition"
 diff -u sdks/node/test/partition.tsv "$out/partition"
@@ -41,7 +43,9 @@ tests=(
     ScaleDeadline ScaleBatchSpread ScaleBatchRetry ScalePressure ScaleWireOrder ScaleConfiguration ScaleFlowContention ScalePartition ScaleVectors ScaleRegistration ScaleCutover ScaleAllocation
     HandoffVectors HandoffRetry FencedTransport HandoffUnconfirmed AcquisitionTick HandoffLifecycle DedicatedTimeout AssignmentConfiguration
     NamespaceVectors NamespaceHistory NamespaceRestart NamespaceReceiver ReceiverVectors ReceiverReplay ReceiverBlockedBind ReceiverInvalidPlan BorrowedReady
-    MaintenanceVectors MaintenanceDeadlines MaintenanceRecovery MaintenanceRollback
+    MaintenanceVectors MaintenanceDeadlines MaintenanceRecovery MaintenanceRollback MaintenancePrefixReadBudget
+    WorkerSchedulingVectors PushSharedWorkerProgress PushOneWorkerTimeoutProgress PushRemoteReadBudget PushPermitRefusalChecksSettlement PushPermitFailureRecovery PushCursorConflictDiscardsObservation SharedConcurrentBytes SharedRegistrationFit
+    SamplerRequiresMountedMetrics WorkerCountForwarded AutonomousEntryPointInventory
     StorageReady HostingLifecycle HostingTrust HostingScope HostingPools
     ReadyAcrossWorkerChanges DrainAndConcurrentClose SharedAdmission
     PullPressurePreservesSettlementAndOperatorAdmission

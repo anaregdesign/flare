@@ -47,7 +47,11 @@ run_cmd do
                     `Hosting.pressure, `Hosting.readiness, `Hosting.preserved, `Hosting.after_drain,
                     `Hosting.closed, `Hosting.progress, `Hosting.coalesce, `Hosting.recovery_bound,
                     `Hosting.deadline_reached, `Hosting.no_postponement, `Hosting.storage_readiness,
-                    `Hosting.drained_probes, `Hosting.rpc_only]
+                    `Hosting.drained_probes, `Hosting.rpc_only, `Hosting.push_spare,
+                    `Hosting.push_restore, `Hosting.push_refused, `Hosting.push_boundaries,
+                    `Hosting.ack_independent, `Hosting.reusable_exact, `Hosting.hint_selected,
+                    `Hosting.hint_independent, `Hosting.prefix_no_postponement,
+                    `Hosting.prefix_bounded, `Hosting.rotation_bounded]
   let mut checked := #[]
   for decl in env.header.moduleData[idx]!.constants do
     if decl.isAxiom then throwError "Unexpected assumption {decl.name}"
@@ -58,7 +62,22 @@ run_cmd do
   for n in required do
     unless checked.contains n do throwError "Missing theorem {n}"
 
-def main : IO Unit := do
+def main (args : List String) : IO Unit := do
+  if args == ["workers"] then
+    for workers in [1, 2, 8] do
+      for used in List.range (pushCapacity workers + 1) do
+        let held := acquirePush workers used
+        IO.println s!"permit {workers} {used} {held.isSome} {held.map (· - 1) |>.getD used}"
+    for index in List.finRange 8 do
+      for other in List.finRange 8 do
+        for hint in [0, 9999, 10000, 10001] do
+          let due := hintPrefix (fun _ => 10000) index hint other
+          IO.println s!"prefix {index.val} {other.val} {hint} {due}"
+    for checks in [0, 1, 2] do
+      for writes in [0, 1] do
+        for failed in [false, true] do
+          IO.println s!"reuse {checks} {writes} {failed} {reusable checks writes failed}"
+    return
   let slots := [("missing", Slot.missing), ("empty", .empty), ("invalid", .invalid), ("valid", .valid)]
   for standalone in [false,true] do
     for (a, ca) in slots do

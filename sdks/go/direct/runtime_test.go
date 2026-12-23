@@ -23,6 +23,7 @@ import (
 	sdk "github.com/anaregdesign/whistle/sdks/go"
 	"github.com/anaregdesign/whistle/sdks/go/direct/internal/broker"
 	"github.com/anaregdesign/whistle/sdks/go/direct/internal/connectapi"
+	"github.com/anaregdesign/whistle/sdks/go/direct/internal/metrics"
 	"github.com/anaregdesign/whistle/sdks/go/direct/internal/storage"
 )
 
@@ -34,6 +35,87 @@ type blockingStore struct {
 	owners              sync.Map
 	receiving, releases atomic.Int32
 	blockRelease        bool
+}
+
+type samplingStore struct {
+	*blockingStore
+	gets, inspections, deadScans atomic.Int32
+}
+
+func (s *samplingStore) Get(context.Context, string) (storage.Record, error) {
+	s.gets.Add(1)
+	return storage.Record{}, nil
+}
+func (s *samplingStore) Inspect(context.Context, storage.Scope) (storage.Progress, error) {
+	s.inspections.Add(1)
+	return storage.Progress{Partitions: 2, Principals: []string{"coordinator"}, Incarnation: []byte("cluster")}, nil
+}
+func (s *samplingStore) Scan(_ context.Context, prefix, _ string, _ int) ([]storage.Record, error) {
+	if strings.HasPrefix(prefix, "dead/") {
+		s.deadScans.Add(1)
+	}
+	return nil, nil
+}
+
+func TestSamplerRequiresMountedMetrics(t *testing.T) {
+	for _, mount := range []bool{false, true} {
+		t.Run(fmt.Sprint(mount), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				store := &samplingStore{blockingStore: new(blockingStore)}
+				b, err := broker.New(t.Context(), store, "flint", []broker.Topic{{
+					Name: "jobs", PublishClientURI: "publisher", Subscriptions: []broker.Subscription{{
+						Name: "mail", PullClientURI: "receiver", RedriveTopic: "retry", Principal: "coordinator", Partitions: 2,
+						Operators: []broker.Operator{{Name: "admin", ClientURI: "operator"}},
+					}},
+				}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				m := metrics.New([]string{"spiffe://test/metrics"})
+				b.EnableMetrics(m.Registry)
+				brokers := map[string]*broker.Broker{"flint": b}
+				r := &Runtime{brokers: brokers, receive: store.open, metrics: m, service: connectapi.New(brokers, m)}
+				defer r.Close()
+				store.gets.Store(0)
+				store.inspections.Store(0)
+				if mount && r.Metrics() == nil {
+					t.Fatal("configured metrics unavailable")
+				}
+				limits := workerpool.DefaultLimits()
+				pool, err := workerpool.New(limits)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := r.RegisterWorkers(pool, limits.Workers); err != nil {
+					t.Fatal(err)
+				}
+				if store.gets.Load() != 0 || store.inspections.Load() != 0 {
+					t.Fatal("autonomous reads before pool start")
+				}
+				done := make(chan error, 1)
+				go func() { done <- pool.Run(t.Context()) }()
+				synctest.Wait()
+				time.Sleep(30001 * time.Millisecond)
+				synctest.Wait()
+				if mount {
+					if store.gets.Load() != 18 || store.inspections.Load() != 13 || store.deadScans.Load() != 3 {
+						t.Fatalf("all-role sampling: Gets=%d Inspects=%d dead Scans=%d", store.gets.Load(), store.inspections.Load(), store.deadScans.Load())
+					}
+				} else if store.gets.Load() != 0 || store.inspections.Load() != 4 || store.deadScans.Load() != 0 {
+					t.Fatalf("worker-only sampler reads: Gets=%d Inspects=%d dead Scans=%d", store.gets.Load(), store.inspections.Load(), store.deadScans.Load())
+				}
+				pool.Quiesce()
+				if err := <-done; err != nil {
+					t.Fatal(err)
+				}
+				gets, inspections, deadScans := store.gets.Load(), store.inspections.Load(), store.deadScans.Load()
+				time.Sleep(time.Minute)
+				if store.gets.Load() != gets || store.inspections.Load() != inspections || store.deadScans.Load() != deadScans {
+					t.Fatal("autonomous reads after join")
+				}
+			})
+		})
+	}
 }
 
 func (s *blockingStore) Get(context.Context, string) (storage.Record, error) {
@@ -271,7 +353,7 @@ func TestHandoffLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err = r.RegisterWorkers(pool); err != nil {
+		if err = r.RegisterWorkers(pool, workerpool.DefaultLimits().Workers); err != nil {
 			t.Fatal(err)
 		}
 		go func() { done <- pool.Run(t.Context()) }()
@@ -297,7 +379,7 @@ func TestHandoffLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err = r.RegisterWorkers(pool); err != nil {
+		if err = r.RegisterWorkers(pool, workerpool.DefaultLimits().Workers); err != nil {
 			t.Fatal(err)
 		}
 		go func() { _ = pool.Run(t.Context()) }()
@@ -329,7 +411,7 @@ func TestDedicatedTimeout(t *testing.T) {
 		}}); err != nil {
 			t.Fatal(err)
 		}
-		if err := r.register(t.Context(), pool); err != nil {
+		if err := r.register(t.Context(), pool, workerpool.DefaultLimits().Workers); err != nil {
 			t.Fatal(err)
 		}
 		ctx, cancel := context.WithCancel(t.Context())

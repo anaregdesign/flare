@@ -29,9 +29,9 @@ func TestMaintenanceVectors(t *testing.T) {
 			t.Fatal(row, err)
 		}
 		alarm := maintenanceAlarm{}
-		alarm.hint(a)
-		alarm.hint(b)
-		if got := maintenanceDelay(10000, alarm.next, recoveryDelay(busy)); got != time.Duration(want)*time.Millisecond {
+		alarm.hint("lease", a)
+		alarm.hint("lease", b)
+		if got := maintenanceDelay(10000, alarm.next[0], recoveryDelay(busy)); got != time.Duration(want)*time.Millisecond {
 			t.Fatalf("%s: got %v", row, got)
 		}
 	}
@@ -42,10 +42,18 @@ type maintenanceStore struct {
 	passes    atomic.Int32
 	fail      bool
 	afterScan func()
+	scans     map[string]int
+	order     []string
+	badLimit  bool
 }
 
 func (s *maintenanceStore) Scan(ctx context.Context, prefix, after string, limit int) ([]storage.Record, error) {
-	if prefix == "lease/" {
+	if s.scans != nil {
+		s.scans[prefix]++
+		s.order = append(s.order, prefix)
+		s.badLimit = s.badLimit || limit != 32
+	}
+	if prefix == "schedule/" {
 		s.passes.Add(1)
 	}
 	if prefix == "schedule/" && s.fail {
@@ -59,6 +67,63 @@ func (s *maintenanceStore) Scan(ctx context.Context, prefix, after string, limit
 		run()
 	}
 	return rows, err
+}
+
+func TestMaintenancePrefixReadBudget(t *testing.T) {
+	for _, scheduled := range []bool{false, true} {
+		t.Run(fmt.Sprint(scheduled), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newFixture(t)
+				store := &maintenanceStore{Store: f.db, scans: map[string]int{}}
+				f.b.now, f.b.store = wallMillis, store
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				go f.b.runMaintenance(ctx)
+				synctest.Wait()
+				if scheduled {
+					f.schedule("deadline", wallMillis()+250, 0)
+					synctest.Wait()
+					time.Sleep(249 * time.Millisecond)
+					synctest.Wait()
+					if f.db.publications() != 0 {
+						t.Fatal("early scheduled publication")
+					}
+					time.Sleep(time.Millisecond)
+					synctest.Wait()
+					if f.db.publications() != 1 {
+						t.Fatal("publication missing at equality")
+					}
+					for _, prefix := range maintenanceIndexes {
+						want := 1
+						if prefix == "schedule" {
+							want++
+						}
+						if got := store.scans[prefix+"/"]; got != want {
+							t.Errorf("%s scans=%d want=%d", prefix, got, want)
+						}
+					}
+				} else {
+					time.Sleep(30001 * time.Millisecond)
+					synctest.Wait()
+					total := 0
+					for _, n := range store.scans {
+						total += n
+					}
+					if total != 56 {
+						t.Fatalf("idle Scans=%d want=56", total)
+					}
+					for pass := 0; pass < 7; pass++ {
+						if got := store.order[pass*8]; got != maintenanceIndexes[pass%8]+"/" {
+							t.Fatalf("equal-due rotation pass %d starts at %s", pass, got)
+						}
+					}
+				}
+				if store.badLimit {
+					t.Fatal("maintenance scan exceeded its 32-row page")
+				}
+			})
+		})
+	}
 }
 
 func (m *memoryStore) publications() int {
@@ -101,7 +166,7 @@ func TestMaintenanceDeadlines(t *testing.T) {
 			t.Fatal("earliest local write did not advance the timer")
 		}
 		// An early wake must recheck KV, then wait for the remaining deadline.
-		f.b.alarm.hint(wallMillis())
+		f.b.alarm.hint("schedule", wallMillis())
 		synctest.Wait()
 		if f.db.publications() != 1 || store.passes.Load() != 3 {
 			t.Fatal("trusted a stale hint")
@@ -160,7 +225,7 @@ func TestMaintenanceRecovery(t *testing.T) {
 					// Far-future hints may arrive while another replica has
 					// due work. They must never extend the recovery budget.
 					time.Sleep(2 * time.Second)
-					worker.alarm.hint(wallMillis() + 20000)
+					worker.alarm.hint("schedule", wallMillis()+20000)
 					synctest.Wait()
 					wait -= 2 * time.Second
 				}
@@ -199,11 +264,11 @@ func TestMaintenanceRollback(t *testing.T) {
 		defer cancel()
 		go b.runMaintenance(ctx)
 		synctest.Wait()
-		b.alarm.hint(10250)
+		b.alarm.hint("schedule", 10250)
 		synctest.Wait()
 		time.Sleep(100 * time.Millisecond)
 		wall.Store(9000)
-		b.alarm.hint(10100)
+		b.alarm.hint("schedule", 10100)
 		synctest.Wait()
 		time.Sleep(150 * time.Millisecond)
 		synctest.Wait()

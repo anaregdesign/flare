@@ -153,4 +153,83 @@ theorem drained_probes (p : Phase) (es : List Event) (hs : stopped p) (h t : Boo
 theorem rpc_only :
     storageReady .idle true true = true ∧ ready .idle true true true = false := by decide
 
+-- CAR-WORK-03 / WH-EVT-04. These are local admission decisions, not a
+-- proof of Go scheduling, termination, transport, or external effects.
+def pushCapacity (workers : Nat) : Nat := max 1 (workers - 1)
+
+def acquirePush (workers used : Nat) : Option Nat :=
+  if used < pushCapacity workers then some (used + 1) else none
+
+theorem push_spare (workers used : Nat) (hw : 1 < workers)
+    (hu : used ≤ pushCapacity workers) : used < workers := by
+  unfold pushCapacity at hu
+  omega
+
+theorem push_restore (w used acquired : Nat)
+    (h : acquirePush w used = some acquired) : acquired - 1 = used := by
+  unfold acquirePush at h
+  split at h
+  · cases h
+    omega
+  · contradiction
+
+def offerPush (w used attempts history : Nat) : Nat × Nat × Nat :=
+  match acquirePush w used with
+  | none => (used, attempts, history)
+  | some held => (held, attempts + 1, history + 1)
+
+theorem push_refused (w used attempts history : Nat)
+    (h : acquirePush w used = none) :
+    offerPush w used attempts history = (used, attempts, history) := by
+  simp [offerPush, h]
+
+theorem push_boundaries :
+    pushCapacity 1 = 1 ∧ pushCapacity 2 = 1 ∧ pushCapacity 8 = 7 := by decide
+
+def nativeAck (settled currentToken _permit : Bool) : Bool := settled && currentToken
+
+theorem ack_independent (s t p : Bool) :
+    nativeAck s t p = true ↔ s = true ∧ t = true := by
+  simp [nativeAck]
+
+def reusable (checks writes : Nat) (failed : Bool) : Bool :=
+  checks == 1 && writes == 0 && !failed
+
+theorem reusable_exact (c w : Nat) (f : Bool) :
+    reusable c w f = true ↔ c = 1 ∧ w = 0 ∧ f = false := by
+  simp [reusable, and_assoc]
+
+-- Each prefix has its own pending hint and monotonic remaining cutoff.
+def hintPrefix (due : Fin 8 → Nat) (index : Fin 8) (hint : Nat) : Fin 8 → Nat :=
+  fun selected => if selected = index then earliest (due selected) hint else due selected
+
+theorem hint_selected (due : Fin 8 → Nat) (index : Fin 8) (hint : Nat) :
+    hintPrefix due index hint index = earliest (due index) hint := by
+  simp [hintPrefix]
+
+theorem hint_independent (due : Fin 8 → Nat) (index other : Fin 8) (hint : Nat)
+    (h : other ≠ index) : hintPrefix due index hint other = due other := by
+  simp [hintPrefix, h]
+
+theorem prefix_no_postponement (due : Fin 8 → Nat) (index other : Fin 8)
+    (now hint budget : Nat) :
+    waitMillis now (hintPrefix due index hint other) budget ≤
+      waitMillis now (due other) budget := by
+  by_cases h : other = index
+  · subst other
+    rw [hint_selected]
+    exact no_postponement now (due index) hint budget budget (Nat.le_refl budget)
+  · simp [hint_independent due index other hint h]
+
+def prefixPage (rows : List Nat) := rows.take 32
+
+theorem prefix_bounded (rows : List Nat) : (prefixPage rows).length ≤ 32 := by
+  simp only [prefixPage, List.length_take]
+  exact Nat.min_le_left _ _
+
+def rotatePrefix (index : Nat) := (index + 1) % 8
+
+theorem rotation_bounded (index : Nat) : rotatePrefix index < 8 :=
+  Nat.mod_lt _ (by decide)
+
 end Hosting

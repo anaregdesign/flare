@@ -98,6 +98,11 @@ Hitch Direct connections and delivery decisions.
 A Step releases its slot after persisting a delivery for Pull or recording
 a delayed retry. Acquire send capacity before reserving a Push attempt.
 Preserve the [maintenance deadlines and recovery delay](hosting.md#separate-replicas).
+The host forwards its configured Worker count unchanged. Direct shares
+`max(1, W-1)` nonblocking Push permits across all Runtime brokers; a refused
+head still checks remote settlement without reserving an attempt. See
+[WH-EVT-04 through WH-EVT-06](hosting.md#separate-replicas) for progress,
+read reuse and mounted-metrics requirements.
 A Wake triggers a fresh check. Use one [receiver](receiver.md) across Namespaces. A pending head awaiting settlement must
 not monopolize reception. Keep the Hitch Consumer stable for the [Assignment](handoff.md#glossary)
 when Steps change workers. A Hitch takeover alone cannot invalidate an active

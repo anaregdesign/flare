@@ -34,7 +34,7 @@ func Example() {
 		if err != nil {
 			return err
 		}
-		if err := rt.RegisterWorkers(pool); err != nil {
+		if err := rt.RegisterWorkers(pool, workerpool.DefaultLimits().Workers); err != nil {
 			return err
 		}
 		// Register other products before activating this host-owned pool.

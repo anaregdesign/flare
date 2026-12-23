@@ -28,6 +28,7 @@ type testService struct {
 	handler http.Handler
 	metrics http.Handler
 	closed  int
+	workers int
 }
 
 func (s *testService) WorkersReady() bool { return true }
@@ -270,7 +271,8 @@ func TestStorageReady(t *testing.T) {
 	})
 }
 
-func (s *testService) RegisterWorkers(p *workerpool.Pool) error {
+func (s *testService) RegisterWorkers(p *workerpool.Pool, workers int) error {
+	s.workers = workers
 	return p.Register(workerpool.Task{ID: "whistle", Step: func(context.Context) workerpool.Result { return workerpool.Result{} }})
 }
 
@@ -287,12 +289,13 @@ func TestBorrowedReady(t *testing.T) {
 			return nil
 		}}
 		r := newRuntime(service, nil)
-		if err = r.RegisterWorkers(p); err != nil {
+		if err = r.RegisterWorkers(p, workerpool.DefaultLimits().Workers); err != nil {
 			t.Fatal(err)
 		}
-		if r.Ready(t.Context()) || r.RegisterWorkers(p) == nil || r.RunWorkers(t.Context()) == nil {
+		if r.Ready(t.Context()) || r.RegisterWorkers(p, workerpool.DefaultLimits().Workers) == nil || r.RunWorkers(t.Context()) == nil {
 			t.Fatal("unstarted or duplicate pool")
 		}
+
 		done := make(chan error, 1)
 		go func() { done <- p.Run(t.Context()) }()
 		<-p.Started()
@@ -312,6 +315,25 @@ func TestBorrowedReady(t *testing.T) {
 		p.Drain()
 		if err = <-done; err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+func TestWorkerCountForwarded(t *testing.T) {
+	for _, workers := range []int{1, 2, 8} {
+		limits := workerpool.DefaultLimits()
+		limits.Workers = workers
+		pool, err := workerpool.New(limits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := &testService{}
+		r := newRuntime(s, nil)
+		if err := r.RegisterWorkers(pool, 0); err == nil || s.workers != 0 {
+			t.Fatal("invalid worker count reached Direct")
+		}
+		if err := r.RegisterWorkers(pool, workers); err != nil || s.workers != workers {
+			t.Fatalf("configured=%d forwarded=%d err=%v", workers, s.workers, err)
 		}
 	}
 }

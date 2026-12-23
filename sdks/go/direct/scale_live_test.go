@@ -142,7 +142,7 @@ func TestScaleLive(t *testing.T) {
 				must(err)
 				done := make(chan error, 1)
 				if shared {
-					must(r.RegisterWorkers(pool))
+					must(r.RegisterWorkers(pool, limits.Workers))
 					go func() { done <- pool.Run(ctx) }()
 				} else {
 					go func() { done <- r.RunWorkers(ctx) }()

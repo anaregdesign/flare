@@ -37,6 +37,7 @@ type Runtime struct {
 	mu        sync.Mutex
 	closed    bool
 	released  bool
+	scrape    bool
 	closeOnce sync.Once
 	stop      context.CancelFunc
 	done      chan struct{}
@@ -122,11 +123,16 @@ func (r *Runtime) NewClient(caller, namespace string) (*sdk.Client, error) {
 // a verified client URI cannot access RPCs.
 func (r *Runtime) Handler() (string, http.Handler) { return r.service.Handler() }
 
-// Metrics returns the protected scrape handler or nil if disabled.
+// Metrics returns the protected scrape handler or nil if disabled. Obtain it
+// before registering workers only when mounting a scrape endpoint; this enables
+// queue sampling for that worker run. Worker-only hosts must not call Metrics.
 func (r *Runtime) Metrics() http.Handler {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if r.metrics == nil {
 		return nil
 	}
+	r.scrape = true
 	return r.metrics
 }
 
@@ -141,21 +147,22 @@ func (r *Runtime) Ping(ctx context.Context) error {
 	return r.client.Ping(ctx)
 }
 
-// RegisterWorkers borrows a host pool. Call before Run. Discard the pool
-// on any registration failure. The host owns its lifecycle and drain order.
-func (r *Runtime) RegisterWorkers(pool *workerpool.Pool) error {
+// RegisterWorkers borrows a host pool. Pass its unchanged configured Workers
+// count. Call before Run. Discard the pool on any registration failure.
+// The host owns its lifecycle and drain order.
+func (r *Runtime) RegisterWorkers(pool *workerpool.Pool, workers int) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.register(context.Background(), pool)
+	return r.register(context.Background(), pool, workers)
 }
 
 // register gates callbacks by generation. Close joins even a callback in a
 // borrowed pool without canceling other products or admitting late callbacks.
-func (r *Runtime) register(ctx context.Context, pool *workerpool.Pool) error {
+func (r *Runtime) register(ctx context.Context, pool *workerpool.Pool, workers int) error {
 	if r.closed {
 		return errClosed
 	}
-	if pool == nil || r.stop != nil {
+	if pool == nil || workers < 1 || r.stop != nil {
 		return errors.New("invalid or duplicate Whistle worker pool")
 	}
 	lifetime, cancel := context.WithCancel(ctx)
@@ -178,8 +185,9 @@ func (r *Runtime) register(ctx context.Context, pool *workerpool.Pool) error {
 		}
 		return pool.Register(t)
 	}
+	permits := broker.NewPushPermits(workers)
 	for _, b := range r.brokers {
-		if err := b.Register(pool, register); err != nil {
+		if err := b.Register(pool, register, permits, r.scrape); err != nil {
 			cancel()
 			return err
 		}
@@ -199,12 +207,13 @@ func (r *Runtime) RunWorkers(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	pool, err := workerpool.New(workerpool.DefaultLimits())
+	limits := workerpool.DefaultLimits()
+	pool, err := workerpool.New(limits)
 	if err != nil {
 		return err
 	}
 	r.mu.Lock()
-	if err = r.register(context.WithoutCancel(ctx), pool); err != nil {
+	if err = r.register(context.WithoutCancel(ctx), pool, limits.Workers); err != nil {
 		r.mu.Unlock()
 		return err
 	}

@@ -22,7 +22,7 @@ type service interface {
 	Ping(context.Context) error
 	RunWorkers(context.Context) error
 	WorkersReady() bool
-	RegisterWorkers(*workerpool.Pool) error
+	RegisterWorkers(*workerpool.Pool, int) error
 	ReleaseAssignments(context.Context) error
 	NewClient(string, string) (*sdk.Client, error)
 	Close() error
@@ -84,6 +84,8 @@ func (r *Runtime) Handler() (string, http.Handler) {
 }
 
 // Metrics returns the separately protected scrape handler, or nil if disabled.
+// Call before worker registration only when mounting this endpoint. Worker-only
+// hosts omit this call even when their configuration contains scrape grants.
 func (r *Runtime) Metrics() http.Handler {
 	h := r.service.Metrics()
 	if h == nil {
@@ -138,17 +140,18 @@ func (r *Runtime) protect(next http.Handler, rpc bool) http.Handler {
 }
 
 // RegisterWorkers installs this Runtime in a host-owned pool before Run.
+// workers is the host pool's unchanged configured Workers count.
 // A failed registration requires discarding the unstarted pool.
-func (r *Runtime) RegisterWorkers(pool *workerpool.Pool) error {
+func (r *Runtime) RegisterWorkers(pool *workerpool.Pool, workers int) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.drain.Err() != nil {
 		return errDraining
 	}
-	if pool == nil || r.run != nil || r.borrowed != nil {
+	if pool == nil || workers < 1 || r.run != nil || r.borrowed != nil {
 		return errors.New("invalid or duplicate Whistle pool")
 	}
-	if err := r.service.RegisterWorkers(pool); err != nil {
+	if err := r.service.RegisterWorkers(pool, workers); err != nil {
 		return err
 	}
 	r.borrowed = pool

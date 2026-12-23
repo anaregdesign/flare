@@ -30,19 +30,22 @@ func earlier(a, b int64) int64 {
 	return a
 }
 
-// One pending deadline and one wake per broker, including RPC-only replicas.
-// Further writes only wake the worker if they move the deadline earlier.
+// One pending hint per prefix, including on RPC-only replicas.
 type maintenanceAlarm struct {
 	mu   sync.Mutex
-	next int64
+	next [len(maintenanceIndexes)]int64
 	wake func()
 }
 
-func (a *maintenanceAlarm) hint(at int64) {
+func (a *maintenanceAlarm) hint(prefix string, at int64) {
+	index := slices.Index(maintenanceIndexes[:], prefix)
+	if index < 0 || at <= 0 {
+		return
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if earlier(a.next, at) != a.next {
-		a.next = at
+	if earlier(a.next[index], at) != a.next[index] {
+		a.next[index] = at
 		if a.wake != nil {
 			a.wake()
 		}
@@ -55,24 +58,18 @@ func (b *Broker) apply(ctx context.Context, change storage.Change) error {
 	if err := b.store.Apply(ctx, change); err != nil {
 		return err
 	}
-	var next int64
 	for key, value := range change.Writes {
 		if value == nil {
 			continue
 		}
 		prefix, suffix, _ := strings.Cut(key, "/")
 		if prefix == "purge" {
-			next = b.now()
-			break
-		}
-		if slices.Contains(maintenanceIndexes[:], prefix) {
+			b.alarm.hint(prefix, b.now())
+		} else if slices.Contains(maintenanceIndexes[:], prefix) {
 			if at, ok := indexMillis(suffix); ok {
-				next = earlier(next, at)
+				b.alarm.hint(prefix, at)
 			}
 		}
-	}
-	if next != 0 {
-		b.alarm.hint(next)
 	}
 	return nil
 }
@@ -95,25 +92,50 @@ func maintenanceDelay(now, next int64, remaining time.Duration) time.Duration {
 
 // Hints can shorten, never postpone, a monotonic recovery cutoff.
 func (b *Broker) maintenanceStep() func(context.Context) workerpool.Result {
-	var end time.Time
+	var ends [len(maintenanceIndexes)]time.Time
+	rotation := 0
 	b.alarm.mu.Lock()
 	b.alarm.wake = func() { b.wake(b.id("maintenance")) }
 	b.alarm.mu.Unlock()
 	return func(ctx context.Context) workerpool.Result {
 		now := time.Now()
+		var due [len(maintenanceIndexes)]bool
 		b.alarm.mu.Lock()
-		if d := maintenanceDelay(b.now(), b.alarm.next, end.Sub(now)); d > 0 {
-			b.alarm.mu.Unlock()
-			end = now.Add(d)
-			return workerpool.Result{Next: end}
+		for i := range maintenanceIndexes {
+			d := maintenanceDelay(b.now(), b.alarm.next[i], ends[i].Sub(now))
+			ends[i] = now.Add(d)
+			if d <= 0 {
+				due[i] = true
+				// Only hints present before this pass are consumed.
+				b.alarm.next[i] = 0
+			}
 		}
-		// Preserve hints racing the scan, including writes to visited indexes.
-		b.alarm.next = 0
 		b.alarm.mu.Unlock()
 		pass, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		next, busy := b.sweep(pass)
-		end = time.Now().Add(maintenanceDelay(b.now(), next, recoveryDelay(busy)))
+		for offset := range maintenanceIndexes {
+			i := (rotation + offset) % len(maintenanceIndexes)
+			if !due[i] {
+				continue
+			}
+			if pass.Err() != nil {
+				ends[i] = time.Now().Add(time.Second)
+				continue
+			}
+			next, busy := b.sweepPrefix(pass, maintenanceIndexes[i])
+			ends[i] = time.Now().Add(maintenanceDelay(b.now(), next, recoveryDelay(busy)))
+		}
+		rotation = (rotation + 1) % len(maintenanceIndexes)
+		now = time.Now()
+		var end time.Time
+		b.alarm.mu.Lock()
+		for i := range maintenanceIndexes {
+			ends[i] = now.Add(maintenanceDelay(b.now(), b.alarm.next[i], ends[i].Sub(now)))
+			if end.IsZero() || ends[i].Before(end) {
+				end = ends[i]
+			}
+		}
+		b.alarm.mu.Unlock()
 		return workerpool.Result{Next: end}
 	}
 }

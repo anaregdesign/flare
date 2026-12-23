@@ -14,8 +14,8 @@ github.com/anaregdesign/whistle/pb v0.7.0 h1:jnpYp1IqXUJUin1bUCnPooHt3SCH8dCrRZd
 github.com/anaregdesign/whistle/pb v0.7.0/go.mod h1:9U9M8kXVrMtk6U+8wI/39dVEAhRgHyWE1CU8mRqdGKM=
 github.com/anaregdesign/whistle/sdks/go v0.11.0 h1:Ce5WySobC6fKCnS7c9YsXsPBOUWXAFhkHfvuiAskfu4=
 github.com/anaregdesign/whistle/sdks/go v0.11.0/go.mod h1:sUxsQWUGQKTLJBuGLOf+HsyIUE/u9OuoATcMMSMnt1M=
-github.com/anaregdesign/whistle/sdks/go/direct v0.14.0 h1:ZCMQMgw/QpXz/fFBiOlrGCpqRVpO8BxYnqbv3Z/DMrw=
-github.com/anaregdesign/whistle/sdks/go/direct v0.14.0/go.mod h1:pv/HJSH1ue/mXyBz66pjAj8tqGnjxg6M5XnbFENnz0Q=
+github.com/anaregdesign/whistle/sdks/go/direct v0.15.0 h1:iybblRRUKQDnptlF0L0uC9Rc71jilRAyGF+9HsaNrn4=
+github.com/anaregdesign/whistle/sdks/go/direct v0.15.0/go.mod h1:pv/HJSH1ue/mXyBz66pjAj8tqGnjxg6M5XnbFENnz0Q=
 github.com/beorn7/perks v1.0.1 h1:VlbKKnNfV8bJzeqoa4cOKqO6bYr3WgKZxO8Z16+hsOM=
 github.com/beorn7/perks v1.0.1/go.mod h1:G2ZrVWU2WbWT9wwq4/hrbKbnv/1ERSJQ0ibhJ6rlkpw=
 github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=

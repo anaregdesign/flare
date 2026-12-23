@@ -35,7 +35,7 @@ func (b *Broker) signal(s storage.Scope) { b.wake(b.scopeID("head", s)) }
 // Register installs metadata only. Camp owns scheduling and all timers.
 // Each task is serial. Each assignment retains just its stable Consumer
 // and at most one head. Only members holding a credit may retain a body.
-func (b *Broker) Register(pool *workerpool.Pool, register func(workerpool.Task) error) error {
+func (b *Broker) Register(pool *workerpool.Pool, register func(workerpool.Task) error, permits *PushPermits, sample bool) error {
 	b.pool.Store(pool)
 	add := func(id, kind string, cost workerpool.Cost, step func(context.Context) workerpool.Result) error {
 		return register(workerpool.Task{ID: id, Path: []string{b.namespace, "whistle", kind, id}, Cost: cost, Step: step})
@@ -58,7 +58,7 @@ func (b *Broker) Register(pool *workerpool.Pool, register func(workerpool.Task) 
 			}
 		}
 	}
-	if b.metrics != nil {
+	if sample && b.metrics != nil {
 		idx := 0
 		if err := add(b.id("sample"), "sample", workerpool.Cost{Controls: 1, Bytes: 1 << 20}, func(ctx context.Context) workerpool.Result {
 			b.sampleQueue(ctx, b.scopes[idx])
@@ -70,7 +70,7 @@ func (b *Broker) Register(pool *workerpool.Pool, register func(workerpool.Task) 
 	}
 	b.assignments = nil
 	for _, scope := range b.scopes {
-		a := &assignment{b: b, scope: scope, tick: acquisitions[scope.Topic], owner: "whistle-" + rand.Text()}
+		a := &assignment{b: b, scope: scope, permits: permits, tick: acquisitions[scope.Topic], owner: "whistle-" + rand.Text()}
 		if b.control != nil {
 			a.owner = b.control.Consumer
 			a.disabled.Store(true)
@@ -101,6 +101,7 @@ type assignment struct {
 	disabled   atomic.Bool
 	attempted  bool // receive task writes, cleanup reads only after join
 	tick       *acquisition
+	permits    *PushPermits
 	head       atomic.Pointer[transportHead]
 }
 
@@ -176,6 +177,9 @@ func (a *assignment) progress(ctx context.Context) workerpool.Result {
 }
 
 func (a *assignment) unpark() {
+	if a.permits != nil {
+		a.permits.forget(a)
+	}
 	a.mu.Lock()
 	a.head.Store(nil)
 	resume := a.resume
@@ -208,8 +212,16 @@ func workerErrorClass(err error) string {
 func (a *assignment) advance(ctx context.Context, h *transportHead) (bool, time.Duration, error) {
 	b, s, owner, f := a.b, a.scope, a.owner, h.frame
 	r := b.routes[s.Group]
+	var observed *cursor
 	if !h.settled && r.push != nil {
-		claim, retryWait, err := b.reserve(ctx, r, r.laneFor(s), s.Partition, owner, &f)
+		if a.permits != nil && !a.permits.try(a) {
+			return a.retire(ctx, h, nil)
+		}
+		if a.permits != nil {
+			defer a.permits.release()
+		}
+		claim, retryWait, c, err := b.reserveObserved(ctx, r, r.laneFor(s), s.Partition, owner, &f, time.Time{})
+		observed = c
 		if err != nil {
 			return false, 0, err
 		}
@@ -229,8 +241,16 @@ func (a *assignment) advance(ctx context.Context, h *transportHead) (bool, time.
 			return false, retryWait, nil
 		}
 	}
+	return a.retire(ctx, h, observed)
+}
+
+func (a *assignment) retire(ctx context.Context, h *transportHead, c *cursor) (bool, time.Duration, error) {
+	b, s, f := a.b, a.scope, h.frame
 	if !h.settled {
-		c, err := cursorFor(b.transaction(ctx), s)
+		var err error
+		if c == nil {
+			c, err = cursorFor(b.transaction(ctx), s)
+		}
 		if err != nil {
 			return false, 0, err
 		}
@@ -241,7 +261,7 @@ func (a *assignment) advance(ctx context.Context, h *transportHead) (bool, time.
 			return false, 0, errInvariant
 		}
 	}
-	if err := b.store.Ack(ctx, s, owner, f.Token); err != nil {
+	if err := b.store.Ack(ctx, s, a.owner, f.Token); err != nil {
 		info, inspectErr := b.store.Inspect(ctx, s)
 		if inspectErr != nil || info.Next <= f.Offset {
 			return false, 0, err

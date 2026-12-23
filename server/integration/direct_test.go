@@ -144,7 +144,7 @@ func (f *fixture) startEmbedded() {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = worker.RegisterWorkers(pool); err != nil {
+	if err = worker.RegisterWorkers(pool, limits.Workers); err != nil {
 		t.Fatal(err)
 	}
 	if worker.Ready(ctx) {

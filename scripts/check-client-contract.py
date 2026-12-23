@@ -51,13 +51,15 @@ writer writes package trust together closing binds
 # Technical vocabulary shared with the authentication, configuration,
 # delivery and operations references linked from docs/specification.md.
 HOST_NAMES = set("""CA TLS HTTP HTTPS JSON URI RPCs Topic Topics Push Pull Ack Publish
-Gateway Keyspace Issue 1 2 3 4 16 32 503 Camp 350 ms 30-second""".split())
+Gateway Keyspace Issue 1 2 3 4 16 32 500 503 Camp 350 ms 30-second W""".split())
 HOST_TERMS = {
-    "MR01": ["receiver"], "WH-HO-02": ["committed"],
-    "HO01": ["Assignment"], "WN03": ["histories"], "WN04": ["scopes"],
-    "WH-NS-04": ["activation", "pool", "registrations", "registration", "tasks", "Worker",
-                 "callbacks", "stream", "Step", "Steps", "frame", "dispatch", "attempts",
-                 "acknowledge", "prefixes", "inspection", "takeover", "backoff"],
+    "MR01": ["receiver"],
+    "HO01": ["Assignment"], "WN03": ["histories"],
+    "WN04": ["scopes", "Subscription", "flow", "lane", "leases"],
+    "WH-NS-04": ["activation", "pool", "registrations", "registration", "tasks", "Task",
+                 "Tasks", "Worker", "callbacks", "stream", "Step", "Steps", "frame",
+                 "dispatch", "attempt", "attempts", "acknowledge", "prefixes",
+                 "inspection", "takeover", "backoff", "autonomous"],
     "AT01": ["TLS", "certificate", "certificates", "certificate-free", "client", "CA"],
     "AT02": ["verified client leaf", "leaf", "chain"], "AT03": ["URI"],
     "AT04": ["identity"], "AT05": ["grants"],
@@ -69,16 +71,29 @@ HOST_TERMS = {
     "WH-HOST-04": ["operator", "receipts", "unary"],
     "WH-HOST-05": ["deadline", "seconds", "timeout", "worker", "cancellation", "Cancellation"],
     "WH10": ["rows", "Scan", "due", "index", "indexes", "scan", "passes", "maintenance passes"],
-    "WH11": ["confirmed", "transaction", "earliest", "hint", "hints", "wake", "deadlines"],
-    "WH12": ["Wait", "wait", "five seconds", "one second"],
+    "WH11": ["confirmed", "transaction", "earliest", "hint", "hints", "wake", "Wake", "deadlines"],
+    "WH12": ["Wait", "wait", "five seconds", "one second", "cutoff", "cutoffs"],
+    "WH13": ["maintenance", "scans", "schedule"],
+    "WH14": ["reservation", "permits", "refusal", "Refusal", "synchronous", "charged"],
+    "WH15": ["settled-prefix", "reusable", "conflict-free", "read-only", "conflict",
+             "remote-active", "Gets", "Get", "cache"],
+    "WH16": ["Host-selected", "nonnil", "handler", "queue", "sampling", "Sampling"],
+    "WH17": ["nonpositive"],
+    "WH-HO-02": ["committed", "native", "ACK", "settled", "current", "token", "history", "roster"],
+    "WH-HO-03": ["clock", "rollback", "fair", "scheduling", "head", "heads", "rotation"],
+    "WH-HO-01": ["budget"],
+    "WH-MANY-02": ["Ticks", "opted-in"],
     "WH08": ["RPC-only", "workers", "replica", "replicas"],
     "WH-EVT-01": ["scheduled", "retention"], "WH-EVT-03": ["settlement", "Keyspaces"],
     "WH-HOST-06": ["producer ID", "deduplication", "window", "restart", "join"],
 }
 HOST_LITERALS = {
     "ReleaseAssignments(ctx)", "Quiesce", "RunWorkers", "Load", "LoadServer", "Drain", "Close", "LookupPublish",
-    "github.com/anaregdesign/whistle/server/hosting@v0.15.0", "StorageReady", "ClientCAFile", "Keyspaces",
-    "Run", "RegisterWorkers(pool)", "pool.Run(ctx)", "RunWorkers(ctx)", "NewClient(callerURI, namespace)",
+    "github.com/anaregdesign/whistle/server/hosting@v0.17.0", "StorageReady", "ClientCAFile", "Keyspaces",
+    "Run", "RegisterWorkers(pool, workers)", "RegisterWorkers(pool, limits.Workers)",
+    "pool.Run(ctx)", "RunWorkers(ctx)", "NewClient(callerURI, namespace)",
+    "lease", "ttl", "retry", "schedule", "schedule-gc", "dedup-gc", "history-gc", "purge",
+    "Metrics()", "Limits.Workers", "max(1, W-1)", "Next", "all",
     "Open", "Handler", "/whistle.v1.WhistleService/", "Metrics", "Ready", "NewClient",
 }
 HOST_PROSE = set("""
@@ -98,6 +113,10 @@ registered set derived discard unstarted authenticating ownership drains product
 control rotates opportunities while waiting consumes outlive so
 about applications bounds checking deliver different early establish excluding extend failure future
 least maximum missed open per progress recover release requests shorten skip there unauthorized updates written
+acting adequate advance already among blocking capacities completion copies counts denoted dependencies
+earlier eight equally exactly exclude first hold idle monotonic nonnil obtain obtained obtains observing
+operation pass racing registering remote reset responsive retained reuse rotate rule selection send sequential
+recheck reserving shares terminating thereafter these try uncertain uncertain-outcome unchanged visited
 """.split())
 
 
@@ -174,10 +193,10 @@ def check(text, inventory=False, doc=DOC):
     host = doc in (HOST, HANDOFF, RECEIVER)
     receiver = doc == RECEIVER
     handoff = doc == HANDOFF
-    prefix, count = ("WH", 12) if host else ("GT", 22)
+    prefix, count = ("WH", 17) if host else ("GT", 22)
     ids = [f"{'WH-HOST' if host else 'GO'}-{i:02}" for i in range(1, 7)]
     if host:
-        ids += [f"WH-EVT-{i:02}" for i in range(1, 4)]
+        ids += [f"WH-EVT-{i:02}" for i in range(1, 7)]
     pattern = r"^\*\*(WH-(?:HOST|EVT)-\d+)\*\* " if host else r"^## (GO-\d+) "
     if handoff:
         prefix, count = "HO", 5

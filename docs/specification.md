@@ -28,7 +28,7 @@ defines handler and admission measurements. The [hosting glossary](hosting.md#gl
 | WH-MANY-01 to WH-MANY-04 | [Event-driven delivery](receiver.md) | Bound frame credit, park slow members and recover from stale ownership. |
 | WH-HO-01 to WH-HO-04 | [Assignment handoff](handoff.md) | Release after drain, wait for ownership and request an acquisition Tick. |
 | WH-NS-01 to WH-NS-05 | [Namespaces](namespace.md) | Bind clients, derive storage, isolate histories and schedule bounded workers. |
-| WH-EVT-01 to WH-EVT-03 | [Worker scheduling and RPC-only replicas](hosting.md) | Keep deadline recovery and readiness separate. |
+| WH-EVT-01 to WH-EVT-06 | [Worker scheduling and RPC-only replicas](hosting.md) | Keep per-prefix recovery, shared Push admission, cursor reads and role-selected sampling separate. |
 | WH-HOST-01 to WH-HOST-06 | [Hosting](hosting.md) | Reuse the Server configuration and supervise delivery on a shared listener. |
 | CFG-01 to CFG-07 | [Environment](environment.md) | Load and validate the command settings before startup. |
 | AUTH-01 to AUTH-03 | [Authentication](authentication.md) | Bind one verified URI SAN to exact grants. Leave user authorization to the application. |

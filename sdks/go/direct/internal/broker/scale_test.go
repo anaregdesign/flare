@@ -203,7 +203,7 @@ func TestScaleAllocation(t *testing.T) {
 			t.Fatal(err)
 		}
 		s := &receiverFixture{in: make(chan *storage.Delivery)}
-		if err = f.b.Register(p, p.Register); err != nil {
+		if err = f.b.Register(p, p.Register, NewPushPermits(workerpool.DefaultLimits().Workers), false); err != nil {
 			t.Fatal(err)
 		}
 		brokers := map[string]*Broker{"flint": f.b}

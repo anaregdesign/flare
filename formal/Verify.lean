@@ -31,6 +31,10 @@ run_cmd do
   let allowed := #[`propext, `Classical.choice, `Quot.sound]
   -- Require public contract lemmas as well as checking their dependencies.
   for required in #[ `Whistle.Scale.partition_range, `Whistle.Scale.high_partition, `Whistle.Scale.slot_roundtrip, `Whistle.Scale.slot_unique, `Whistle.Scale.quota, `Whistle.Scale.exact, `Whistle.Scale.oversized, `Whistle.Scale.large, `Whistle.Scale.preserved, `Whistle.Scale.pending, `Whistle.Scale.selected, `Whistle.Scale.assigned_exact, `Whistle.Scale.standby, `Whistle.Scale.unchanged, `Whistle.Scale.stale, `Whistle.Scale.bounded_cleanup, `Whistle.Scale.independent,
+      `Hosting.push_spare, `Hosting.push_restore, `Hosting.push_refused,
+      `Hosting.push_boundaries, `Hosting.ack_independent, `Hosting.reusable_exact,
+      `Hosting.hint_selected, `Hosting.hint_independent, `Hosting.prefix_no_postponement,
+      `Hosting.prefix_bounded, `Hosting.rotation_bounded,
       `Whistle.PushContinue.stopped_reply, `Whistle.PushContinue.uncertain_stop,
       `Whistle.PushContinue.stays_fenced, `Whistle.PushContinue.Examples.lost_then_restart,
       `Whistle.PushContinue.marker_bound, `Whistle.PushContinue.ack_requires_settlement,

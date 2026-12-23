@@ -20,7 +20,7 @@ Separate live tests exercise the Server and hosted workers with Hitch.
 | WH-MANY-01 to WH-MANY-04 | [Receiver](../formal/Receiver.lean) models capacity, frame decisions and parked progress. | [Go vectors](../scripts/check-hosting.sh), [Hitch integration](../server/integration/hitch_test.go) |
 | WH-HO-01 to WH-HO-04 | [Handoff](../formal/Handoff.lean) models quiescence, stale release, recovery and acquisition Tick decisions. | [Go vectors](../scripts/check-hosting.sh) and [live integration](../server/integration/hitch_test.go) |
 | WH-NS-01 to WH-NS-05 | [Namespace](../formal/Namespace.lean) models exact names, injectivity, routing, origin checks and guarded initialization. | [Go vectors](../scripts/check-hosting.sh), [Node.js vectors](../sdks/node/test/lean.mjs), [Hitch isolation](../server/integration/namespace_test.go) |
-| WH-EVT-01 to WH-EVT-03 | [Hosting](../formal/Hosting.lean) models deadline selection, recovery and storage readiness. | [Worker and replica checks](#hosting-whistle) |
+| WH-EVT-01 to WH-EVT-06 | [Hosting](../formal/Hosting.lean) models per-prefix hints, Push admission, observation reuse and storage readiness. | [Shared worker checks](#shared-worker-progress), [worker and replica checks](#hosting-whistle) |
 | WH-HOST-01 to WH-HOST-06 | [Hosting](../formal/Hosting.lean) models configuration, trust, admission and worker transitions. | [Hosting checks](../scripts/check-hosting.sh) and [live integration](#hosting-whistle) |
 | GO-01 to GO-06 | [ClientParity](../formal/ClientParity.lean) models selected traces. | [Client checks](../scripts/check-client-parity.sh) and live calls |
 | CFG-01 to CFG-07 | [Configuration](../formal/Configuration.lean) classifies settings and routes. | [Loader checks](../scripts/check-environment.sh) |
@@ -60,6 +60,72 @@ WHISTLE_TEST_DIRECT=1 scripts/check-hitch.sh
 - **Unverified** — The Lean model does not prove TLS, URI parsing, the complete Go implementation, application policy or deployment correctness.
 
 ## Product evidence
+
+### Shared worker progress
+
+[Whistle #62](https://github.com/anaregdesign/whistle/issues/62) implements
+CAR-WORK-03 and Whistle-owned CAR-WORK-05 for
+[anaregdesign/carabiner#23](https://github.com/anaregdesign/carabiner/issues/23).
+The regression baseline is `715ec5e23eae008a7a99a7056c8a1243820ebaf6`
+(Server v0.16.0). Before the fix, `TestPushSharedWorkerProgress` observed
+2 and 8 blocked sends with W=2 and W=8, with no woken peer progress.
+`TestMaintenancePrefixReadBudget` observed one unnecessary scan of each
+of the seven other prefixes at a scheduled publication's +250 ms deadline.
+
+| Level | Evidence and boundary |
+| --- | --- |
+| L0 | Direct and hosting suites exercise existing delivery, flow control, retries, history and shutdown behavior. |
+| L1 | `push_boundaries`, `push_restore`, `ack_independent`, `reusable_exact` and the generated comparison check admission/refusal, release and read-reuse boundaries. `TestPushPermitRefusalChecksSettlement` verifies no history on refusal and remote settled-prefix ACK. |
+| L2 | `push_spare`, `push_refused`, `hint_selected`, `hint_independent`, `prefix_no_postponement`, `prefix_bounded` and `rotation_bounded` cover the modeled invariants. `TestPushSharedWorkerProgress` uses real broker Steps, 1/2/8 Workers, queue capacity 1, two synthetic 8 MiB Receivers, blocked sends, actual bind/ACK/retry work and synthetic TTL/index peers. |
+| L3 | `scripts/check-hosting.sh` regenerates and compares 280 worker cases plus the existing 128 maintenance-delay cases. `TestPushRemoteReadBudget` separately counts two Gets on each unchanged remote-active check, one Get on remote completion and one native ACK. `TestPushCursorConflictDiscardsObservation` requires a fresh cursor after a conflict. |
+| L4 | `TestPushPermitFailureRecovery`, existing settlement/fencing/receiver tests and maintenance recovery tests exercise timeout, cancellation, conflict, unknown results, restart, reassignment, lost/remote/racing hints and rollback. Full module race checks and three-Store standalone, Direct/Remote, scale and managed integration passed before publication. |
+
+`TestMaintenancePrefixReadBudget` independently counts actual Store calls:
+56 Scans in 30.001 s including startup for one idle broker without metrics.
+The separate +250 ms case has zero early publications, one at equality,
+one additional `schedule/` Scan and no additional other-prefix Scan. Equally
+due checks rotate, and every maintenance Scan requests at most 32 rows.
+`TestSamplerRequiresMountedMetrics` uses four idle scopes for 30.001 s:
+worker-only with copied grants adds zero sampler Gets or Inspects; mounting
+the handler adds 18 Gets, 9 sampler Inspects (plus 4 Receiver startup Inspects)
+and 3 dead-letter Scans. Ticks are exercised separately in their owning tests.
+
+`TestSharedConcurrentBytes` keeps the issue's **synthetic** two-Receiver,
+2 MiB Push and 16 MiB index example separate: registration fits at 32 MiB,
+but a concurrent index waits at 34 MiB minus one byte and runs at 34 MiB.
+The progress fixture additionally budgets provisional external TTL (17 MiB)
+and managed index (20 MiB) task declarations. It does not execute Flashlight
+or prove Document deletion; cross-product qualification belongs to Carabiner.
+
+**Proven:** the named Lean decision predicates and arithmetic invariants.
+**Tested:** the named Go Steps, actual Store-call counts, concurrency and
+failure fixtures when the recorded qualification commands pass.
+**Assumed:** fair Camp admission, adequate bytes/other slots, terminating
+callbacks, responsive storage and Hitch token fencing.
+**Unverified:** production latency/memory, fleet-wide savings and untested
+cross-product interleavings. An abstract scheduling proof is not evidence
+that a hidden goroutine disappeared.
+
+Pre-publication qualification also passed the full module gate, external
+hosting consumer, Buf lint/format/generated-binding comparison, all owning
+contract comparison scripts, Node.js Lean comparisons, broker benchmark
+smoke, Lean kernel replay and the 21-module, 1,666-declaration axiom audit.
+The source-built Server image passed the live fixture and both CI workload
+smoke cases (4 events without dead-letter pairs, 8 events with 4 backlog
+partitions). Live runs used the fixture's explicit subnet option because
+the shared Docker daemon had exhausted its default address pools; no shared
+networks were removed. The immutable source revision and release workflow
+results are recorded on the tracking issue.
+
+The production ownership inventory is: maintenance and delivery heads each
+charge one Worker and 2 MiB; opted-in Ticks use the same charge; queue sampling
+charges one Control and 1 MiB; the single multiplexed Receiver charges one
+Receiver and 8 MiB. Its quiescence watcher, assignment watcher and selected
+receive helper are joined under that reservation. Direct's dedicated pool
+runner belongs to standalone lifecycle; `context.AfterFunc` hooks only
+propagate cancellation. Foreground RPC polling, readiness, startup validation,
+shutdown handoff and Hitch-owned protocol recovery are separate lifecycle
+owners, not autonomous product loops.
 
 ### Registration, cutover and allocation
 

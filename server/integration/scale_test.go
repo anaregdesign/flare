@@ -147,7 +147,7 @@ func TestManagedHitch(t *testing.T) {
 		limits.Workers, limits.Receivers = 1, 1
 		p, e := workerpool.New(limits)
 		must(e)
-		must(r.RegisterWorkers(p))
+		must(r.RegisterWorkers(p, limits.Workers))
 		done := make(chan error, 1)
 		go func() { done <- p.Run(ctx) }()
 		var once sync.Once

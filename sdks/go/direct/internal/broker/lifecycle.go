@@ -128,6 +128,15 @@ func (b *Broker) reserve(ctx context.Context, r route, l pb.Lane, p uint32, cons
 }
 
 func (b *Broker) reserveBefore(ctx context.Context, r route, l pb.Lane, p uint32, consumer string, head *storage.Frame, until time.Time) (*reservation, time.Duration, error) {
+	claim, wait, _, err := b.reserveObserved(ctx, r, l, p, consumer, head, until)
+	return claim, wait, err
+}
+
+func reusableObservation(checks, writes int, failed bool) bool {
+	return checks == 1 && writes == 0 && !failed
+}
+
+func (b *Broker) reserveObserved(ctx context.Context, r route, l pb.Lane, p uint32, consumer string, head *storage.Frame, until time.Time) (*reservation, time.Duration, *cursor, error) {
 	scope := r.lane(l, p)
 	nonce := randomBytes()
 	proof := hash(nonce)
@@ -136,9 +145,19 @@ func (b *Broker) reserveBefore(ctx context.Context, r route, l pb.Lane, p uint32
 	var claim *reservation
 	var elapsed bool
 	var retryWait time.Duration
-	err := b.updateBefore(ctx, until, func(tx *transaction) error {
+	var observed *cursor
+	checks := 0
+	err := b.updateBefore(ctx, until, func(tx *transaction) (err error) {
+		checks++
+		observed = nil
+		defer func() {
+			if !reusableObservation(checks, len(tx.change.Writes), err != nil || tx.err != nil) {
+				observed = nil
+			}
+		}()
 		claim, retryWait, elapsed = nil, 0, false
 		c, err := cursorFor(tx, scope)
+		observed = c
 		if err != nil || c.ID == "" {
 			return err
 		}
@@ -242,28 +261,31 @@ func (b *Broker) reserveBefore(ctx context.Context, r route, l pb.Lane, p uint32
 		b.notifyElapsed(r, l, p)
 	}
 	if claim == nil || err != nil && !errors.Is(err, storage.ErrUnknown) {
-		return nil, retryWait, err
+		if err != nil {
+			observed = nil
+		}
+		return nil, retryWait, observed, err
 	}
 	// Also fence an invocation stalled between selection and a successful Apply.
 	x, checkErr := read[lifecycle](b.transaction(ctx), rowKey(claim.delivery.PublicationId, r.group))
 	if checkErr != nil {
-		return nil, 0, checkErr
+		return nil, 0, nil, checkErr
 	}
 	if x == nil || x.State != active || x.Delivery != deliveryID || subtle.ConstantTimeCompare(x.Owner, proof) != 1 {
-		return nil, 0, err
+		return nil, 0, nil, err
 	}
 	checkedAt := time.Now()
 	checked := b.now()
 	if checked >= x.Deadline {
-		return nil, 0, err
+		return nil, 0, nil, err
 	}
 	if l := claim.pushLease; l != nil && (l.deadline != x.Deadline || !l.live(checkedAt, max(checked, x.Clock))) {
-		return nil, 0, err
+		return nil, 0, nil, err
 	}
 	if b.metrics != nil {
 		b.metrics.reservations.WithLabelValues(r.group, laneLabel(l)).Inc()
 	}
-	return claim, 0, nil
+	return claim, 0, nil, nil
 }
 
 func receiptHash(rec *pb.Receipt) []byte {

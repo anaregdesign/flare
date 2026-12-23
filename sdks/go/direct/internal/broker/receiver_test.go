@@ -164,6 +164,7 @@ func runReceiver(t *testing.T, workers int, names ...string) (*receiverFixture, 
 		t.Fatal(err)
 	}
 	brokers := map[string]*Broker{}
+	permits := NewPushPermits(workers)
 	fixtures := map[string]*fixture{}
 	for _, ns := range names {
 		f := newFixture(t)
@@ -173,7 +174,7 @@ func runReceiver(t *testing.T, workers int, names ...string) (*receiverFixture, 
 			t.Fatal(err)
 		}
 		f.b.now = func() int64 { return f.db.now }
-		if err = f.b.Register(pool, pool.Register); err != nil {
+		if err = f.b.Register(pool, pool.Register, permits, false); err != nil {
 			t.Fatal(err)
 		}
 		brokers[ns] = f.b
@@ -410,7 +411,7 @@ func TestReceiverInvalidPlan(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := f.b.Register(pool, pool.Register); err != nil {
+			if err := f.b.Register(pool, pool.Register, NewPushPermits(workerpool.DefaultLimits().Workers), false); err != nil {
 				t.Fatal(err)
 			}
 			calls := 0

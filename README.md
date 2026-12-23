@@ -27,7 +27,7 @@ Use Remote to call a Whistle Server over ConnectRPC. Use Direct to run the same 
 | Client | Install |
 | --- | --- |
 | [Go Remote](sdks/go) | `go get github.com/anaregdesign/whistle/sdks/go@v0.11.0` |
-| [Go Direct](sdks/go/direct) | `go get github.com/anaregdesign/whistle/sdks/go/direct@v0.14.0` |
+| [Go Direct](sdks/go/direct) | `go get github.com/anaregdesign/whistle/sdks/go/direct@v0.15.0` |
 | [Node.js and Bun](sdks/node) | `npm install --save-exact anaregdesign-whistle-sdk@0.4.0` |
 
 The Go and Node.js SDKs support all 16 RPCs and HTTP Push decoding. The TypeScript package supports Node.js 22+ and Bun 1.3.14. You can [install a local npm tarball](sdks/node/README.md#install-from-a-checkout) to test a checkout. A Go host can use the [hosting package](docs/hosting.md) to mount the same ConnectRPC Handler on a shared listener. See the [Go example](server/hosting/example_test.go).
@@ -102,8 +102,8 @@ with a Whistle Server and a local SMTP test sink. The [quick start](#quick-start
 Install the Server command or pull its image.
 
 ```sh
-go install github.com/anaregdesign/whistle/server/cmd/whistle@v0.15.0
-docker pull ghcr.io/anaregdesign/whistle:v0.15.0
+go install github.com/anaregdesign/whistle/server/cmd/whistle@v0.17.0
+docker pull ghcr.io/anaregdesign/whistle:v0.17.0
 ```
 
 Follow the [Server deployment guide](docs/configuration.md#run-whistle) to mount certificates, register Topics and start the process. For a first installation, use a fresh dedicated Keyspace.
@@ -345,8 +345,8 @@ consumers.
 | --- | --- | --- |
 | [`github.com/anaregdesign/whistle/pb`](pb/go.mod) | `pb/v0.7.0` | Protobuf messages and Connect bindings |
 | [`github.com/anaregdesign/whistle/sdks/go`](sdks/go/go.mod) | `sdks/go/v0.11.0` | Go client and Push decoder |
-| [`github.com/anaregdesign/whistle/sdks/go/direct`](sdks/go/direct/go.mod) | `sdks/go/direct/v0.14.0` | Trusted in-process broker, workers and RPC Handler |
-| [`github.com/anaregdesign/whistle/server`](server/go.mod) | `server/v0.15.0` | Hosting package, Server and container image |
+| [`github.com/anaregdesign/whistle/sdks/go/direct`](sdks/go/direct/go.mod) | `sdks/go/direct/v0.15.0` | Trusted in-process broker, workers and RPC Handler |
+| [`github.com/anaregdesign/whistle/server`](server/go.mod) | `server/v0.17.0` | Hosting package, Server and container image |
 
 The [release workflow](.github/workflows/release.yml) checks each tag
 against main and tests the tagged module in a fresh Go consumer. Only a

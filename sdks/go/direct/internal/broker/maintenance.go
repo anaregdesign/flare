@@ -25,46 +25,48 @@ func (b *Broker) sweep(ctx context.Context) (next int64, busy bool) {
 		if ctx.Err() != nil {
 			return
 		}
-		rows, err := b.store.Scan(ctx, prefix+"/", "", 32)
-		if err != nil {
-			busy = true
+		n, work := b.sweepPrefix(ctx, prefix)
+		next, busy = earlier(next, n), busy || work
+	}
+	return
+}
+
+func (b *Broker) sweepPrefix(ctx context.Context, prefix string) (next int64, busy bool) {
+	rows, err := b.store.Scan(ctx, prefix+"/", "", 32)
+	if err != nil {
+		if b.metrics != nil && ctx.Err() == nil {
+			b.metrics.maintenanceFailures.WithLabelValues(prefix).Inc()
+		}
+		slog.Warn("maintenance scan unavailable", "index", prefix)
+		return 0, true
+	}
+	if b.metrics != nil && prefix != "purge" {
+		if ts, ok := firstTimestamp(prefix, rows); ok {
+			b.metrics.oldestDue.WithLabelValues(prefix).Set(ts)
+		}
+	}
+	for _, row := range rows {
+		if ctx.Err() != nil {
+			return 0, true
+		}
+		observed := b.now()
+		if prefix != "purge" {
+			at, ok := indexMillis(strings.TrimPrefix(row.Key, prefix+"/"))
+			if !ok {
+				busy = true
+				break
+			}
+			if at > observed {
+				next = earlier(next, at)
+				break
+			}
+		}
+		busy = true
+		if err = b.maintain(ctx, prefix, row, observed); err != nil && !errors.Is(err, ErrStale) && !errors.Is(err, ErrMissing) && !errors.Is(err, storage.ErrConflict) {
 			if b.metrics != nil && ctx.Err() == nil {
 				b.metrics.maintenanceFailures.WithLabelValues(prefix).Inc()
 			}
-			slog.Warn("maintenance scan unavailable", "index", prefix)
-			continue
-		}
-		if b.metrics != nil && prefix != "purge" {
-			if ts, ok := firstTimestamp(prefix, rows); ok {
-				b.metrics.oldestDue.WithLabelValues(prefix).Set(ts)
-			}
-		}
-		for _, row := range rows {
-			if ctx.Err() != nil {
-				return
-			}
-			observed := b.now()
-			if prefix != "purge" {
-				at, ok := indexMillis(strings.TrimPrefix(row.Key, prefix+"/"))
-				if !ok {
-					busy = true
-					break
-				}
-				if at > observed {
-					// The index is ordered. Later rows cannot be due sooner.
-					next = earlier(next, at)
-					break
-				}
-			}
-			// The page may have a continuation, even if fewer than 32
-			// records were visible. Recheck after a bounded pause.
-			busy = true
-			if err = b.maintain(ctx, prefix, row, observed); err != nil && !errors.Is(err, ErrStale) && !errors.Is(err, ErrMissing) && !errors.Is(err, storage.ErrConflict) {
-				if b.metrics != nil && ctx.Err() == nil {
-					b.metrics.maintenanceFailures.WithLabelValues(prefix).Inc()
-				}
-				slog.Warn("maintenance delayed", "index", prefix)
-			}
+			slog.Warn("maintenance delayed", "index", prefix)
 		}
 	}
 	return next, busy

@@ -4,7 +4,7 @@ Use Direct in a trusted Go process that can hold the Hitch coordinator identity
 and authenticate its callers. Install the separate module with
 
 ```sh
-go get github.com/anaregdesign/whistle/sdks/go/direct@v0.14.0
+go get github.com/anaregdesign/whistle/sdks/go/direct@v0.15.0
 ```
 
 For a service that only needs a Whistle client certificate, use the
@@ -107,7 +107,11 @@ Opening a Runtime starts no listener or delivery worker. Keep at least one
 `RunWorkers` instance running for delivery, scheduled work, retries, expiry
 and ticks. Calling it twice concurrently on one Runtime returns an error.
 
-A shared host calls `RegisterWorkers(pool)` before running the [Camp pool](../../../docs/hosting.md#worker-ownership) and calls `pool.Quiesce()` at shutdown.
+A shared host calls `RegisterWorkers(pool, limits.Workers)` with the unchanged
+configured Worker count before running the [Camp pool](../../../docs/hosting.md#worker-ownership)
+and calls `pool.Quiesce()` at shutdown. Direct shares `max(1, W-1)` Push permits
+across every Namespace. Obtain `Metrics()` before registration only when
+mounting its handler; worker-only hosts omit it even with copied scrape grants.
 After joining the pool, call `rt.ReleaseAssignments(ctx)` once with the
 remaining shutdown budget, then `Close`. The dedicated `RunWorkers` handles
 [Assignment handoff](../../../docs/handoff.md) on cancellation.
